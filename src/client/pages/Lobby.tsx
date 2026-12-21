@@ -1,11 +1,10 @@
-import { CK_VP } from '../../shared/ck';
 import { InstallBanner } from '../InstallBanner';
 import { useEffect, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import type { RoomSummary } from '../../shared/api';
-import { ago, api, creds, listRooms, navigate, remaining, turnLabel } from '../api';
-import { PLAYER_COLOR_NAMES, PLAYER_COLORS, type ScenarioId } from '../../shared/types';
-import { SCENARIOS } from '../../shared/scenarios';
+import { ago, api, creds, listRooms, owners, navigate, remaining, turnLabel } from '../api';
+import { AdminRoom } from './AdminRoom';
+import { DEFAULT_SETTINGS, RoomFields, settingsBody, type RoomSettings } from './RoomForm';
 import { Icon, Logo, Modal } from '../ui';
 
 const STATUS: Record<RoomSummary['status'], string> = { waiting: 'En attente de joueurs', playing: 'En cours', ended: 'Terminée' };
@@ -14,6 +13,7 @@ export function Lobby() {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState<RoomSummary | null>(null);
+  const [admin, setAdmin] = useState<RoomSummary | null>(null);
   const mine = creds.allSeats();
 
   useEffect(() => {
@@ -28,7 +28,7 @@ export function Lobby() {
   }, []);
 
   const open = (r: RoomSummary) => {
-    if (mine[r.id] || creds.access(r.id)) navigate(`/r/${r.id}`);
+    if (!r.locked || mine[r.id] || creds.access(r.id)) navigate(`/r/${r.id}`);
     else setJoining(r);
   };
 
@@ -64,7 +64,7 @@ export function Lobby() {
         ) : myRooms.length === 0 ? (
           <div className="card muted">Tu n'as pas encore de siège. Crée un salon ou rejoins celui d'un ami.</div>
         ) : (
-          myRooms.map((r) => <RoomItem key={r.id} r={r} me={mine[r.id]?.name} onOpen={() => open(r)} />)
+          myRooms.map((r) => <RoomItem key={r.id} r={r} me={mine[r.id]?.name} onOpen={() => open(r)} onAdmin={() => setAdmin(r)} />)
         )}
       </section>
 
@@ -72,20 +72,22 @@ export function Lobby() {
         <section className="col" style={{ gap: 12 }}>
           <h2 style={{ fontSize: 18 }}>Autres salons</h2>
           {others.map((r) => (
-            <RoomItem key={r.id} r={r} onOpen={() => open(r)} />
+            <RoomItem key={r.id} r={r} onOpen={() => open(r)} onAdmin={() => setAdmin(r)} />
           ))}
         </section>
       )}
 
       {creating && <CreateRoom onClose={() => setCreating(false)} />}
+      {admin && <AdminRoom room={admin} onClose={() => setAdmin(null)} />}
       {joining && <JoinRoom room={joining} onClose={() => setJoining(null)} />}
     </div>
   );
 }
 
-function RoomItem({ r, me, onOpen }: { r: RoomSummary; me?: string; onOpen: () => void }) {
+function RoomItem({ r, me, onOpen, onAdmin }: { r: RoomSummary; me?: string; onOpen: () => void; onAdmin: () => void }) {
   const myTurn = me && r.waitingFor.includes(me);
   return (
+    <div className="room-row">
     <button className="room-item" onClick={onOpen}>
       <div className="seat-dots">
         {r.seats.map((s) => (
@@ -93,12 +95,20 @@ function RoomItem({ r, me, onOpen }: { r: RoomSummary; me?: string; onOpen: () =
         ))}
       </div>
       <div className="grow">
-        <div style={{ fontWeight: 600 }}>{r.name}</div>
+        <div className="room-name">
+          {r.name}
+          {r.locked && (
+            <span role="img" aria-label="Protégé par un mot de passe" title="Protégé par un mot de passe">
+              <Icon name="lock" size={15} />
+            </span>
+          )}
+        </div>
         <div className="muted" style={{ fontSize: 13.5 }}>
           {r.mode === 'live' ? 'Direct' : 'Différé'} · {STATUS[r.status]}
           {r.status === 'waiting' && ` · ${r.seats.filter((s) => s.claimed).length}/${r.seats.length} joueurs`}
-          {r.status === 'playing' && r.waitingFor.length > 0 && ` · on attend ${r.waitingFor.join(', ')}`}
-          {r.status === 'playing' && r.deadline && r.mode === 'async' && ` · ${remaining(r.deadline - Date.now())} restantes`}
+          {r.paused && ' · en pause'}
+          {r.status === 'playing' && !r.paused && r.waitingFor.length > 0 && ` · on attend ${r.waitingFor.join(', ')}`}
+          {r.status === 'playing' && !r.paused && r.deadline && r.mode === 'async' && ` · ${remaining(r.deadline - Date.now())} restantes`}
           {' · '}
           {ago(r.updatedAt)}
         </div>
@@ -106,23 +116,11 @@ function RoomItem({ r, me, onOpen }: { r: RoomSummary; me?: string; onOpen: () =
       {myTurn ? <span className="chip accent">À toi de jouer</span> : me ? <span className="chip">{me}</span> : null}
       <Icon name="chevron" />
     </button>
-  );
-}
-
-type SeatKind = 'human' | 'easy' | 'medium' | 'hard';
-const SEAT_LABEL: Record<SeatKind, string> = { human: 'Joueur', easy: 'Bot facile', medium: 'Bot moyen', hard: 'Bot difficile' };
-const LIVE_TIMES = [60, 90, 120, 180, 300];
-const ASYNC_TIMES = [4, 12, 24, 48, 72];
-
-function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string, string?][]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
-      {options.map(([v, text, hint]) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>
-          <strong>{text}</strong>
-          {hint && <span>{hint}</span>}
-        </button>
-      ))}
+    {(r.locked || owners.has(r.id)) && (
+      <button className="btn ghost icon" onClick={onAdmin} aria-label={`Administrer ${r.name}`} title="Administrer">
+        <Icon name="gear" />
+      </button>
+    )}
     </div>
   );
 }
@@ -130,44 +128,17 @@ function Segmented<T extends string>({ value, options, onChange, label }: { valu
 function CreateRoom({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [pw, setPw] = useState('');
-  const [mode, setMode] = useState<'live' | 'async'>('async');
-  const [liveTime, setLiveTime] = useState(90);
-  const [asyncTime, setAsyncTime] = useState(24);
-  const [board, setBoard] = useState<'random' | 'classic'>('random');
-  const [dice, setDice] = useState<'dice' | 'deck'>('dice');
-  const [scenario, setScenario] = useState<ScenarioId | ''>('');
-  const [ck, setCk] = useState(false);
-  const maxSeats = scenario || ck ? 4 : 6;
-  function pickExtension(v: ScenarioId | '' | 'ck') {
-    setCk(v === 'ck');
-    setScenario(v === 'ck' ? '' : v);
-    if (v === 'ck') setDice('dice');
-    setVp(v === 'ck' ? CK_VP : v ? SCENARIOS[v].vp : 10);
-    if (v && seats.length > 4) setSeats(seats.slice(0, 4));
-  }
-  const [vp, setVp] = useState(10);
-  const [seats, setSeats] = useState<SeatKind[]>(['human', 'human', 'human', 'human']);
+  const [v, setV] = useState<RoomSettings>(DEFAULT_SETTINGS);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const humans = seats.filter((k) => k === 'human').length;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api<{ id: string; access: string }>('POST', '/api/rooms', {
-        name,
-        password: pw,
-        seats,
-        mode,
-        turnSeconds: mode === 'live' ? liveTime : asyncTime * 3600,
-        board: seats.length > 4 ? 'random' : board,
-        vp,
-        dice,
-        scenario: scenario || null,
-        ck,
-      });
+      const r = await api<{ id: string; access: string; owner: string }>('POST', '/api/rooms', { name, password: pw || undefined, seats: v.seats.map((s) => s.kind), ...settingsBody(v) });
       creds.setAccess(r.id, r.access);
+      owners.set(r.id, r.owner);
       navigate(`/r/${r.id}`);
     } catch (e) {
       setErr((e as Error).message);
@@ -185,123 +156,15 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
           </div>
           <div className="field grow" style={{ minWidth: 200 }}>
             <label htmlFor="rp">Mot de passe du salon</label>
-            <input id="rp" className="input" type="text" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} />
+            <input id="rp" className="input" type="text" autoComplete="off" placeholder="Facultatif" value={pw} onChange={(e) => setPw(e.target.value)} />
+            <span className="faint" style={{ fontSize: 12.5 }}>
+              {pw.length === 0 ? 'Sans mot de passe, tous ceux qui ont accès au site peuvent entrer.' : pw.length < 3 ? '3 caractères au moins.' : 'Il sera demandé pour entrer dans le salon.'}
+            </span>
           </div>
         </div>
-
-        <div className="field">
-          <label>Rythme</label>
-          <Segmented
-            label="Rythme de la partie"
-            value={mode}
-            onChange={setMode}
-            options={[
-              ['live', 'En direct', 'Tout le monde est là ; tours chronométrés'],
-              ['async', 'En différé', 'Chacun joue quand il peut'],
-            ]}
-          />
-        </div>
-
-        <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <div className="field grow" style={{ minWidth: 160 }}>
-            <label htmlFor="rt">Temps par tour</label>
-            {mode === 'live' ? (
-              <select id="rt" className="input" value={liveTime} onChange={(e) => setLiveTime(Number(e.target.value))}>
-                {LIVE_TIMES.map((t) => (
-                  <option key={t} value={t}>
-                    {t < 60 ? `${t} s` : `${Math.floor(t / 60)} min${t % 60 ? ` ${t % 60} s` : ''}`}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <select id="rt" className="input" value={asyncTime} onChange={(e) => setAsyncTime(Number(e.target.value))}>
-                {ASYNC_TIMES.map((t) => (
-                  <option key={t} value={t}>
-                    {t} heures
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-          <div className="field grow" style={{ minWidth: 160 }}>
-            <label htmlFor="rx">Extension</label>
-            <select id="rx" className="input" value={ck ? 'ck' : scenario} onChange={(e) => pickExtension(e.target.value as ScenarioId | '' | 'ck')}>
-              <option value="">Jeu de base</option>
-              <option value="ck">Cités et Remparts</option>
-              {(Object.keys(SCENARIOS) as ScenarioId[]).map((k) => (
-                <option key={k} value={k}>
-                  Archipel : {SCENARIOS[k].name}
-                </option>
-              ))}
-            </select>
-          </div>
-          {!scenario && (
-          <div className="field grow" style={{ minWidth: 160 }}>
-            <label htmlFor="rb">Plateau</label>
-            <select id="rb" className="input" value={seats.length > 4 ? 'random' : board} disabled={seats.length > 4} onChange={(e) => setBoard(e.target.value as 'random' | 'classic')}>
-              <option value="random">Aléatoire</option>
-              <option value="classic">Classique (disposition fixe)</option>
-            </select>
-          </div>
-          )}
-          {!ck && (
-          <div className="field grow" style={{ minWidth: 160 }}>
-            <label htmlFor="rd">Production</label>
-            <select id="rd" className="input" value={dice} onChange={(e) => setDice(e.target.value as 'dice' | 'deck')}>
-              <option value="dice">Dés</option>
-              <option value="deck">Paquet du destin</option>
-            </select>
-          </div>
-          )}
-          <div className="field" style={{ width: 130 }}>
-            <label htmlFor="rv">Points pour gagner</label>
-            <input id="rv" className="input" type="number" min={5} max={20} value={vp} onChange={(e) => setVp(Math.max(5, Math.min(20, Number(e.target.value) || 10)))} />
-          </div>
-        </div>
-
-        <div className="field">
-          <label>Sièges</label>
-          <div className="col" style={{ gap: 6 }}>
-            {seats.map((k, i) => (
-              <div key={i} className="row">
-                <span className="dot" style={{ background: PLAYER_COLORS[i], width: 14, height: 14 }} />
-                <span style={{ width: 60 }} className="muted">
-                  {PLAYER_COLOR_NAMES[i]}
-                </span>
-                <select
-                  className="input grow"
-                  aria-label={`Siège ${PLAYER_COLOR_NAMES[i]}`}
-                  value={k}
-                  onChange={(e) => setSeats(seats.map((x, j) => (j === i ? (e.target.value as SeatKind) : x)))}
-                >
-                  {(Object.keys(SEAT_LABEL) as SeatKind[]).map((v) => (
-                    <option key={v} value={v} disabled={v !== 'human' && humans === 1 && k === 'human'}>
-                      {SEAT_LABEL[v]}
-                    </option>
-                  ))}
-                </select>
-                <button type="button" className="btn ghost icon sm" aria-label="Retirer ce siège" disabled={seats.length <= 2} onClick={() => setSeats(seats.filter((_, j) => j !== i))}>
-                  <Icon name="x" size={16} />
-                </button>
-              </div>
-            ))}
-            {seats.length < maxSeats && (
-              <button type="button" className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setSeats([...seats, 'human'])}>
-                <Icon name="plus" size={16} /> Ajouter un siège
-              </button>
-            )}
-          </div>
-          <span className="faint" style={{ fontSize: 12.5 }}>
-            {humans === 1 ? 'Partie en solo contre les bots : elle démarre dès que tu prends ton siège.' : `La partie démarre quand les ${humans} joueurs ont pris leur siège.`}
-            {seats.length > 4 && ' Grande tablée : plateau de 30 cases et phase de construction spéciale après chaque tour.'}
-            {dice === 'deck' && ' Paquet du destin : 36 cartes réparties comme deux dés, rebattues à la carte Nouvel An.'}
-            {ck && ' Cités et Remparts : marchandises, chevaliers contre les barbares, améliorations de ville et cartes progrès (4 joueurs au plus).'}
-            {scenario && ` Archipel, ${SCENARIOS[scenario].name} : ${SCENARIOS[scenario].summary} (4 joueurs au plus)`}
-          </span>
-        </div>
-
+        <RoomFields v={v} set={(p) => setV({ ...v, ...p })} />
         {err && <div className="error">{err}</div>}
-        <button className="btn primary lg" disabled={!name.trim() || pw.length < 3 || busy}>
+        <button className="btn primary lg" disabled={!name.trim() || (pw.length > 0 && pw.length < 3) || busy}>
           Créer et choisir mon siège
         </button>
       </form>

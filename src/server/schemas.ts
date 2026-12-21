@@ -68,25 +68,71 @@ export const actionSchema: z.ZodType<Action> = actionUnion;
 type Missing = Exclude<Action['type'], z.infer<typeof actionUnion>['type']>;
 export const allActionsCovered: [Missing] extends [never] ? true : Missing = true;
 
+const seatKind = z.enum(['human', 'easy', 'medium', 'hard']);
+const roomName = z.string().trim().min(1).max(40);
+const roomPassword = z.string().min(3).max(100);
+/** Absent : inchangé ; null : le salon devient ouvert. */
+const newPassword = roomPassword.nullable().optional();
+/** Durée d'un tour : 30 s à 10 min en direct, 1 h à 72 h en différé. */
+const turnSeconds = z.number().int().min(30).max(72 * 3600);
+
+const settings = {
+  name: roomName,
+  mode: z.enum(['live', 'async']),
+  turnSeconds,
+  board: z.enum(['random', 'classic']),
+  dice: z.enum(['dice', 'deck']).default('dice'),
+  scenario: z.enum(['shores', 'fourIslands', 'unknown']).nullable().default(null),
+  ck: z.boolean().default(false),
+  vp: z.number().int().min(5).max(20),
+};
+
+interface Combo {
+  kinds: string[];
+  mode: 'live' | 'async';
+  turnSeconds: number;
+  dice: 'dice' | 'deck';
+  scenario: string | null;
+  ck: boolean;
+}
+/** Réglages incompatibles entre eux ; null si tout va bien. */
+function comboError(r: Combo): string | null {
+  if (!r.kinds.includes('human')) return 'Il faut au moins un joueur humain.';
+  if (r.scenario && r.kinds.length > 4) return "L'Archipel se joue à 4 au plus.";
+  if (r.ck && (r.kinds.length > 4 || r.scenario || r.dice !== 'dice')) return 'Cités et Remparts se joue à 4 au plus, aux dés, sans Archipel.';
+  if (r.mode === 'live' ? r.turnSeconds > 600 : r.turnSeconds < 3600) return 'Durée de tour incohérente avec le mode.';
+  return null;
+}
+
 export const createRoomSchema = z
   .object({
-    name: z.string().trim().min(1).max(40),
-    password: z.string().min(3).max(100),
+    ...settings,
+    /** Absent : salon ouvert à tous ceux qui ont accès au site. */
+    password: roomPassword.optional(),
     /** Un élément par siège : humain ou niveau de bot. */
-    seats: z.array(z.enum(['human', 'easy', 'medium', 'hard'])).min(2).max(6),
-    mode: z.enum(['live', 'async']),
-    /** Durée d'un tour : 30 s à 10 min en direct, 1 h à 72 h en différé. */
-    turnSeconds: z.number().int().min(30).max(72 * 3600),
-    board: z.enum(['random', 'classic']),
-    dice: z.enum(['dice', 'deck']).default('dice'),
-    scenario: z.enum(['shores', 'fourIslands', 'unknown']).nullable().default(null),
-    ck: z.boolean().default(false),
-    vp: z.number().int().min(5).max(20),
+    seats: z.array(seatKind).min(2).max(6),
   })
-  .refine((r) => r.seats.includes('human'), { message: 'Il faut au moins un joueur humain.' })
-  .refine((r) => !r.scenario || r.seats.length <= 4, { message: "L'Archipel se joue à 4 au plus." })
-  .refine((r) => !r.ck || (r.seats.length <= 4 && !r.scenario && r.dice === 'dice'), { message: 'Cités et Remparts se joue à 4 au plus, aux dés, sans Archipel.' })
-  .refine((r) => (r.mode === 'live' ? r.turnSeconds <= 600 : r.turnSeconds >= 3600), { message: 'Durée de tour incohérente avec le mode.' });
+  .superRefine((r, ctx) => {
+    const message = comboError({ ...r, kinds: r.seats });
+    if (message) ctx.addIssue({ code: 'custom', message });
+  });
+
+/** Avant le départ, tout se règle ; `from` est l'ancien numéro du siège, null pour un nouveau. */
+export const editWaitingSchema = z
+  .object({
+    ...settings,
+    newPassword,
+    seats: z.array(z.object({ from: z.number().int().min(0).max(5).nullable(), kind: seatKind })).min(2).max(6),
+  })
+  .superRefine((r, ctx) => {
+    const message = comboError({ ...r, kinds: r.seats.map((x) => x.kind) });
+    if (message) ctx.addIssue({ code: 'custom', message });
+    const from = r.seats.flatMap((x) => (x.from === null ? [] : [x.from]));
+    if (new Set(from).size !== from.length) ctx.addIssue({ code: 'custom', message: 'Siège en double.' });
+  });
+
+/** Partie lancée : seuls le nom, le mot de passe et le temps par tour changent. */
+export const editPlayingSchema = z.object({ name: roomName, newPassword, turnSeconds });
 
 export const claimSchema = z.object({ name: z.string().trim().min(1).max(20) });
 export const passwordSchema = z.object({ password: z.string().min(1).max(200) });

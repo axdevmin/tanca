@@ -20,6 +20,8 @@ export interface RoomSummary {
   vp: number;
   dice: 'dice' | 'deck';
   scenario: 'shores' | 'fourIslands' | 'unknown' | null;
+  /** Protégé par un mot de passe. */
+  locked: boolean;
   /** Extension Cités et Remparts. */
   ck: boolean;
   seats: SeatInfo[];
@@ -28,6 +30,7 @@ export interface RoomSummary {
   /** Nom du joueur attendu, si la partie est en cours. */
   waitingFor: string[];
   turnNumber: number;
+  paused: boolean;
   deadline: number | null;
   mySeat?: number | null;
 }
@@ -63,4 +66,6 @@ export interface ClientToServer {
   chat: (text: string, ack: (r: Ack) => void) => void;
   /** La page est-elle à l'écran ? (sinon on prévient par notification push) */
   presence: (visible: boolean) => void;
+  /** Pause d'une partie en direct, par n'importe quel joueur assis. */
+  pause: (paused: boolean, ack: (r: Ack) => void) => void;
 }

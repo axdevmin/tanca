@@ -381,6 +381,7 @@ export interface ApplyResult {
 
 export function applyAction(prev: GameState, player: number, action: Action, now: number): ApplyResult {
   assert(prev.phase !== 'ended', 'La partie est terminée.');
+  assert(!prev.paused, 'La partie est en pause.');
   assert(player >= 0 && player < prev.players.length, 'Joueur inconnu.');
   const s: GameState = structuredClone(prev);
   const rng = new Rng(s.rng);
@@ -413,6 +414,22 @@ export function applyAction(prev: GameState, player: number, action: Action, now
   s.rng = rng.state;
   checkWinner(ctx);
   return { state: s, events: ev };
+}
+
+/** Met la partie en pause ou la relance ; le temps restant du tour est conservé. */
+export function setPaused(prev: GameState, player: number, paused: boolean, now: number): GameState {
+  assert(prev.phase !== 'ended', 'La partie est terminée.');
+  assert(!!prev.paused !== paused, paused ? 'La partie est déjà en pause.' : "La partie n'est pas en pause.");
+  const s = structuredClone(prev);
+  if (paused) s.paused = { at: now, by: player };
+  else {
+    const spent = now - s.paused!.at;
+    s.turnStartedAt += spent;
+    s.deadline += spent;
+    s.paused = null;
+  }
+  log(s, now, `${name(s, player)} ${paused ? 'met la partie en pause' : 'relance la partie'}.`, { player });
+  return s;
 }
 
 export interface Ctx {

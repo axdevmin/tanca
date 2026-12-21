@@ -6,7 +6,10 @@ import type { GameState } from '../shared/types';
 export interface RoomRow {
   id: string;
   name: string;
+  /** Vide : salon ouvert, sans mot de passe. */
   password_hash: string;
+  /** Jeton de l'appareil qui a créé le salon ; null pour les anciens salons. */
+  owner_hash: string | null;
   seats_count: number;
   turn_hours: number;
   /** « live » : partie en direct, tours courts ; « async » : un tour par jour. */
@@ -140,6 +143,11 @@ export class Store {
       if (!rooms.includes('ck')) this.db.exec(`ALTER TABLE rooms ADD COLUMN ck INTEGER NOT NULL DEFAULT 0`);
       this.db.exec('PRAGMA user_version = 6');
     }
+    if (version < 7) {
+      const rooms = (this.db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map((c) => c.name);
+      if (!rooms.includes('owner_hash')) this.db.exec(`ALTER TABLE rooms ADD COLUMN owner_hash TEXT`);
+      this.db.exec('PRAGMA user_version = 7');
+    }
   }
 
   addPush(roomId: string, seat: number, sub: PushSub) {
@@ -172,10 +180,10 @@ export class Store {
   createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
     this.db
       .prepare(
-        `INSERT INTO rooms (id, name, password_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, status, state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
+        `INSERT INTO rooms (id, name, password_hash, owner_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, status, state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
       )
-      .run(r.id, r.name, r.password_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.dice, r.scenario, r.ck, r.created_at, r.created_at);
+      .run(r.id, r.name, r.password_hash, r.owner_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.dice, r.scenario, r.ck, r.created_at, r.created_at);
     const ins = this.db.prepare(`INSERT INTO seats (room_id, idx, color, name, token_hash, claimed_at, bot) VALUES (?, ?, ?, ?, ?, ?, ?)`);
     for (let i = 0; i < r.seats_count; i++) {
       const b = bots[i];
@@ -194,6 +202,43 @@ export class Store {
 
   getRoom(id: string): RoomRow | undefined {
     return this.db.prepare(`SELECT * FROM rooms WHERE id = ?`).get(id) as unknown as RoomRow | undefined;
+  }
+
+  updateRoom(id: string, r: Partial<Pick<RoomRow, 'name' | 'password_hash' | 'mode' | 'turn_seconds' | 'turn_hours' | 'board' | 'vp' | 'dice' | 'scenario' | 'ck' | 'seats_count'>>) {
+    const keys = Object.keys(r) as (keyof typeof r)[];
+    if (!keys.length) return;
+    this.db.prepare(`UPDATE rooms SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => r[k] ?? null), Date.now(), id);
+  }
+
+  /**
+   * Refait les sièges d'un salon en attente. Un joueur assis garde sa place si son siège reste humain.
+   * Renvoie, pour chaque ancien siège, son nouveau numéro (absent s'il a été libéré).
+   */
+  replaceSeats(roomId: string, list: { from: number | null; bot: { level: NonNullable<SeatRow['bot']>; name: string } | null }[], colors: string[]): Map<number, number> {
+    const old = this.seats(roomId);
+    const moved = new Map<number, number>();
+    const subs = this.db.prepare(`SELECT * FROM push_subs WHERE room_id = ?`).all(roomId) as { seat: number; endpoint: string; p256dh: string; auth: string; created_at: number }[];
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare(`DELETE FROM seats WHERE room_id = ?`).run(roomId);
+      const ins = this.db.prepare(`INSERT INTO seats (room_id, idx, color, name, token_hash, claimed_at, last_seen, bot) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+      list.forEach((x, i) => {
+        const prev = old.find((o) => o.idx === x.from && !o.bot && o.token_hash);
+        if (x.bot) ins.run(roomId, i, colors[i], x.bot.name, 'bot', Date.now(), null, x.bot.level);
+        else if (prev) {
+          ins.run(roomId, i, colors[i], prev.name, prev.token_hash, prev.claimed_at, prev.last_seen, null);
+          moved.set(prev.idx, i);
+        } else ins.run(roomId, i, colors[i], null, null, null, null, null);
+      });
+      // Effacer les sièges emporte leurs abonnements push : on les rend à ceux qui restent.
+      const sub = this.db.prepare(`INSERT INTO push_subs (room_id, seat, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)`);
+      for (const x of subs) if (moved.has(x.seat)) sub.run(roomId, moved.get(x.seat)!, x.endpoint, x.p256dh, x.auth, x.created_at);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+    return moved;
   }
 
   deleteRoom(id: string) {

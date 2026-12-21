@@ -7,9 +7,9 @@ import { randomInt } from 'node:crypto';
 import { Server, type Socket } from 'socket.io';
 import { Store, type RoomRow } from './db';
 import { hashPassword, hmac, loadSecret, newToken, parseCookies, RateLimiter, safeEqual, sha256, verifyPassword } from './security';
-import { actionSchema, claimSchema, createRoomSchema, passwordSchema, pushEndpointSchema, pushSubSchema } from './schemas';
+import { actionSchema, claimSchema, createRoomSchema, editPlayingSchema, editWaitingSchema, passwordSchema, pushEndpointSchema, pushSubSchema } from './schemas';
 import { endpointAllowed, Push } from './push';
-import { applyAction, autoPlay, createGame, GameError, viewFor, waitingOn } from '../shared/engine';
+import { applyAction, autoPlay, createGame, GameError, setPaused, viewFor, waitingOn } from '../shared/engine';
 import { BOT_MAX_ACTIONS_PER_TURN, botDelay, botMove, type BotLevel } from '../shared/bots';
 import { Rng } from '../shared/board';
 import { PLAYER_COLORS, type GameEvent, type GameState } from '../shared/types';
@@ -54,7 +54,7 @@ function identify(roomId: string, access?: string, seatToken?: string): Who | nu
     const seat = store.seatByToken(roomId, sha256(seatToken));
     if (seat) return { room, seat: seat.idx };
   }
-  if (access && safeEqual(access, roomAccess(room))) return { room, seat: null };
+  if (!room.password_hash || (access && safeEqual(access, roomAccess(room)))) return { room, seat: null };
   return null;
 }
 
@@ -86,6 +86,7 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     dice: room.dice,
     scenario: room.scenario ?? null,
     ck: !!room.ck,
+    locked: !!room.password_hash,
     seats: store.seats(roomId).map((s) => ({
       idx: s.idx,
       name: s.name,
@@ -99,6 +100,7 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     updatedAt: room.updated_at,
     waitingFor: state ? waitingOn(state).map((i) => state.players[i].name) : [],
     turnNumber: state?.turnNumber ?? 0,
+    paused: !!state?.paused,
     deadline: state && state.phase !== 'ended' ? state.deadline : null,
     mySeat,
   };
@@ -213,7 +215,7 @@ function schedule(roomId: string) {
   timers.delete(roomId);
   const room = store.getRoom(roomId);
   const s = room && loadState(room);
-  if (!room || !s || s.phase === 'ended') return;
+  if (!room || !s || s.phase === 'ended' || s.paused) return;
   const next = nextBotAction(roomId, s);
   const wait = next ? botDelay(next.action) : Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1);
   timers.set(roomId, setTimeout(() => (next ? runBot(roomId) : expire(roomId)), wait));
@@ -303,18 +305,23 @@ app.get('/api/rooms', (_req, res) => {
   res.json(store.listRooms().map((r) => summary(r.id)));
 });
 
+/** Message d'un réglage refusé : les nôtres sont en français, ceux de zod restent génériques. */
+const issue = (e: { issues: { code: string; message: string }[] }) => e.issues.find((i) => i.code === 'custom')?.message ?? 'Champs invalides.';
+
 app.post('/api/rooms', (req, res) => {
   if (!roomLimiter.allow(`create:${req.ip}`)) return void res.status(429).json({ error: 'Trop de salons créés, patiente un peu.' });
   const body = createRoomSchema.safeParse(req.body);
-  if (!body.success) return void res.status(400).json({ error: 'Champs invalides.' });
+  if (!body.success) return void res.status(400).json({ error: issue(body.error) });
   const id = newToken().slice(0, 10).replace(/[-_]/g, 'x');
   const now = Date.now();
   const d = body.data;
+  const owner = newToken();
   store.createRoom(
     {
       id,
       name: d.name,
-      password_hash: hashPassword(d.password),
+      password_hash: d.password ? hashPassword(d.password) : '',
+      owner_hash: sha256(owner),
       seats_count: d.seats.length,
       turn_hours: Math.max(1, Math.round(d.turnSeconds / 3600)),
       mode: d.mode,
@@ -330,7 +337,7 @@ app.post('/api/rooms', (req, res) => {
     d.seats.map((kind, i) => (kind === 'human' ? null : { level: kind, name: BOT_NAMES[i] })),
   );
   const room = store.getRoom(id)!;
-  res.json({ id, access: roomAccess(room) });
+  res.json({ id, access: roomAccess(room), owner });
   io.emit('lobby');
 });
 
@@ -339,7 +346,7 @@ app.post('/api/rooms/:id/access', (req, res) => {
   if (!room) return void res.status(404).json({ error: 'Salon introuvable.' });
   if (!roomLimiter.allow(`access:${req.ip}:${room.id}`)) return void res.status(429).json({ error: 'Trop de tentatives, réessaie plus tard.' });
   const body = passwordSchema.safeParse(req.body);
-  if (!body.success || !verifyPassword(body.data.password, room.password_hash)) return void res.status(401).json({ error: 'Mot de passe du salon incorrect.' });
+  if (room.password_hash && (!body.success || !verifyPassword(body.data.password, room.password_hash))) return void res.status(401).json({ error: 'Mot de passe du salon incorrect.' });
   res.json({ access: roomAccess(room) });
 });
 
@@ -395,13 +402,26 @@ app.post('/api/rooms/:id/seats/:idx/claim', (req, res) => {
   io.emit('lobby');
 });
 
-/** Reprendre un siège depuis un autre appareil : le mot de passe du salon suffit, l'ancien appareil perd l'accès. */
-app.post('/api/rooms/:id/seats/:idx/recover', (req, res) => {
+/**
+ * Droits d'administration : l'appareil qui a créé le salon, ou le mot de passe du salon.
+ * Un salon ouvert n'a pas de mot de passe : seul son créateur l'administre. Essais limités.
+ */
+function adminRoom(req: Request, res: Response): RoomRow | null {
   const room = store.getRoom(String(req.params.id));
-  if (!room) return void res.status(404).json({ error: 'Salon introuvable.' });
-  if (!roomLimiter.allow(`recover:${req.ip}:${room.id}`)) return void res.status(429).json({ error: 'Trop de tentatives.' });
+  if (!room) return void res.status(404).json({ error: 'Salon introuvable.' }), null;
+  if (!roomLimiter.allow(`admin:${req.ip}:${room.id}`)) return void res.status(429).json({ error: 'Trop de tentatives, réessaie plus tard.' }), null;
+  const owner = req.header('x-room-owner');
+  if (owner && room.owner_hash && safeEqual(sha256(owner), room.owner_hash)) return room;
+  if (!room.password_hash) return void res.status(403).json({ error: 'Salon ouvert : seul l’appareil qui l’a créé peut faire ça.' }), null;
   const body = passwordSchema.safeParse(req.body);
-  if (!body.success || !verifyPassword(body.data.password, room.password_hash)) return void res.status(401).json({ error: 'Mot de passe du salon incorrect.' });
+  if (!body.success || !verifyPassword(body.data.password, room.password_hash)) return void res.status(401).json({ error: 'Mot de passe du salon incorrect.' }), null;
+  return room;
+}
+
+/** Reprendre un siège depuis un autre appareil : avec les droits d'administration ; l'ancien appareil perd l'accès. */
+app.post('/api/rooms/:id/seats/:idx/recover', (req, res) => {
+  const room = adminRoom(req, res);
+  if (!room) return;
   const idx = Number(req.params.idx);
   const seat = store.seats(room.id).find((s) => s.idx === idx);
   if (!seat?.token_hash) return void res.status(409).json({ error: 'Ce siège est libre.' });
@@ -425,16 +445,68 @@ app.post('/api/rooms/:id/leave', (req, res) => {
   io.emit('lobby');
 });
 
+app.patch('/api/rooms/:id', (req, res) => {
+  const room = adminRoom(req, res);
+  if (!room) return;
+  const raw = (req.body as { settings?: unknown }).settings;
+  if (room.status === 'waiting') {
+    const body = editWaitingSchema.safeParse(raw);
+    if (!body.success) return void res.status(400).json({ error: issue(body.error) });
+    const d = body.data;
+    const moved = store.replaceSeats(
+      room.id,
+      d.seats.map((x, i) => ({ from: x.from, bot: x.kind === 'human' ? null : { level: x.kind, name: BOT_NAMES[i] } })),
+      PLAYER_COLORS,
+    );
+    store.updateRoom(room.id, {
+      name: d.name,
+      mode: d.mode,
+      turn_seconds: d.turnSeconds,
+      turn_hours: Math.max(1, Math.round(d.turnSeconds / 3600)),
+      board: d.seats.length > 4 ? 'random' : d.board,
+      vp: d.vp,
+      dice: d.dice,
+      scenario: d.scenario,
+      ck: d.ck ? 1 : 0,
+      seats_count: d.seats.length,
+      ...(d.newPassword === undefined ? {} : { password_hash: d.newPassword ? hashPassword(d.newPassword) : '' }),
+    });
+    // Les pages déjà ouvertes suivent leur siège, ou le perdent s'il a été libéré.
+    for (const s of socketsOf(room.id)) if (s.data.seat !== null) s.data.seat = moved.get(s.data.seat) ?? null;
+  } else {
+    const body = editPlayingSchema.safeParse(raw);
+    if (!body.success) return void res.status(400).json({ error: issue(body.error) });
+    const d = body.data;
+    if (room.mode === 'live' ? d.turnSeconds > 600 : d.turnSeconds < 3600) return void res.status(400).json({ error: 'Durée de tour incohérente avec le mode.' });
+    store.updateRoom(room.id, {
+      name: d.name,
+      turn_seconds: d.turnSeconds,
+      turn_hours: Math.max(1, Math.round(d.turnSeconds / 3600)),
+      ...(d.newPassword === undefined ? {} : { password_hash: d.newPassword ? hashPassword(d.newPassword) : '' }),
+    });
+    const s = loadState(room);
+    if (s && s.phase !== 'ended' && s.config.turnMs !== d.turnSeconds * 1000) {
+      // Le tour en cours prend la nouvelle durée, avec au moins 30 s devant lui.
+      const next = structuredClone(s);
+      next.config.turnMs = d.turnSeconds * 1000;
+      next.deadline = Math.max(next.turnStartedAt + next.config.turnMs, (s.paused?.at ?? Date.now()) + 30_000);
+      commit(room.id, next, []);
+    }
+  }
+  res.json({ access: roomAccess(store.getRoom(room.id)!) });
+  pushRoom(room.id);
+  maybeStart(room.id);
+  io.emit('lobby');
+});
+
 app.delete('/api/rooms/:id', (req, res) => {
-  const room = store.getRoom(String(req.params.id));
-  if (!room) return void res.status(404).json({ error: 'Salon introuvable.' });
-  const body = passwordSchema.safeParse(req.body);
-  if (!body.success || !verifyPassword(body.data.password, room.password_hash)) return void res.status(401).json({ error: 'Mot de passe du salon incorrect.' });
-  for (const s of socketsOf(room.id)) s.disconnect(true);
-  store.deleteRoom(room.id);
-  cache.delete(room.id);
+  const room = adminRoom(req, res);
+  if (!room) return;
   clearTimeout(timers.get(room.id));
   timers.delete(room.id);
+  store.deleteRoom(room.id);
+  cache.delete(room.id);
+  for (const s of socketsOf(room.id)) s.disconnect(true);
   res.json({ ok: true });
   io.emit('lobby');
 });
@@ -524,7 +596,9 @@ io.on('connection', (socket: IoSocket) => {
   socket.emit('chatHistory', store.messages(roomId).map(toChat));
   pushRoom(roomId);
 
+  // Le siège peut changer tant que la partie n'a pas commencé (administration du salon).
   socket.on('action', (raw, ack: (r: Ack) => void) => {
+    const seat = socket.data.seat;
     const reply = typeof ack === 'function' ? ack : () => {};
     const parsed = actionSchema.safeParse(raw);
     if (!parsed.success) return reply({ ok: false, error: 'Action invalide.' });
@@ -546,6 +620,7 @@ io.on('connection', (socket: IoSocket) => {
   });
 
   socket.on('chat', (text, ack: (r: Ack) => void) => {
+    const seat = socket.data.seat;
     const reply = typeof ack === 'function' ? ack : () => {};
     const clean = String(text ?? '').trim().slice(0, 500);
     if (!clean) return reply({ ok: false });
@@ -554,6 +629,21 @@ io.on('connection', (socket: IoSocket) => {
     const msg = store.addMessage(roomId, seat, author, clean);
     for (const s of socketsOf(roomId)) s.emit('chat', toChat(msg));
     reply({ ok: true });
+  });
+
+  socket.on('pause', (paused, ack: (r: Ack) => void) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const r = store.getRoom(roomId);
+    const s = r && loadState(r);
+    const p = s ? playerIndex(s, socket.data.seat) : null;
+    if (!r || !s || p === null) return reply({ ok: false, error: 'Seuls les joueurs peuvent mettre en pause.' });
+    if (r.mode !== 'live') return reply({ ok: false, error: 'La pause est réservée aux parties en direct.' });
+    try {
+      commit(roomId, setPaused(s, p, !!paused, Date.now()), []);
+      reply({ ok: true });
+    } catch (e) {
+      reply({ ok: false, error: e instanceof GameError ? e.message : 'Erreur interne.' });
+    }
   });
 
   socket.on('presence', (visible) => {

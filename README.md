@@ -2,7 +2,7 @@
 
 Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différé, chacun joue son coup quand il veut, dans un délai fixé par le salon (24 h par défaut) : on ferme l'onglet, on revient le lendemain. En direct, chaque tour est chronométré (1 à 5 min) et passe au joueur suivant à la fin du temps.
 
-- Site protégé par un mot de passe unique, puis **salons** protégés chacun par leur propre mot de passe.
+- Site protégé par un mot de passe unique, puis **salons** ouverts à tous ou protégés par leur propre mot de passe (marqués d'un cadenas dans le hall). Un salon ouvert ne s'administre que depuis l'appareil qui l'a créé.
 - En rejoignant un salon, on **choisit le joueur qu'on incarne** (couleur + nom). Le siège est lié à l'appareil ; un *lien de reprise* ou le mot de passe du salon permettent de le retrouver ailleurs.
 - À la création : rythme (direct ou différé), temps par tour, plateau **aléatoire** ou **classique** (disposition fixe des règles), nombre de points pour gagner (5 à 20), et pour chaque siège un humain ou un **bot** facile, moyen ou difficile.
 - **Paquet du destin** (option) : 36 cartes réparties exactement comme les résultats de deux dés remplacent le lancer ; la carte Nouvel An, glissée parmi les 5 dernières, fait rebattre le paquet. Les événements imprimés sur certaines cartes de la variante officielle ne sont pas repris.
@@ -14,6 +14,8 @@ Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différ�
 - Échanges en différé : une offre peut être « conclue avec le premier qui accepte », pour que l'échange se fasse sans que l'auteur ait à revenir.
 - Règles du jeu de base complètes : mise en place en serpent, production, 7 et défausse, voleur (« la brume »), routes, colonies, villes, cartes développement, ports, échanges entre joueurs, route la plus longue, armée la plus puissante.
 - **Délai dépassé** : le serveur joue à la place du retardataire (lance les dés, défausse au hasard, déplace la brume) et passe la main.
+- **Administrer un salon** (bouton à côté de chaque salon, ou dans la salle d'attente), depuis l'appareil qui l'a créé ou avec son mot de passe : tout se règle avant le départ, y compris les sièges ; ensuite, seulement le nom, le mot de passe et le temps par tour. Le même écran supprime le salon, définitivement.
+- **Pause** des parties en direct : n'importe quel joueur assis met en pause ou relance ; le chrono et les bots s'arrêtent, le temps restant du tour est conservé.
 - Discussion par salon, journal de partie, statistiques de dés, notifications navigateur.
 
 ## Pile technique

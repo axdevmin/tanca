@@ -248,6 +248,8 @@ export interface GameState {
   homeIslands?: Record<number, number[]>;
   /** Cités et Remparts. */
   ck?: CkState;
+  /** Partie en pause : chrono, bots et coups arrêtés. */
+  paused?: { at: number; by: number } | null;
 }
 
 export type Action =

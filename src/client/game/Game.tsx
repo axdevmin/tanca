@@ -23,13 +23,14 @@ interface Props {
   act: Act;
   say: (t: string) => Promise<Ack>;
   connected: boolean;
+  pause: (paused: boolean) => Promise<Ack>;
 }
 
 function afford(hand: ResMap | null, cost: Partial<ResMap>) {
   return !!hand && CARDS.every((r) => (hand[r] ?? 0) >= (cost[r] ?? 0));
 }
 
-export function Game({ room, payload, chat, act, say, connected }: Props) {
+export function Game({ room, payload, chat, act, pause, say, connected }: Props) {
   const view = payload.view;
   const me = view.me;
   const meP = me !== null ? view.players[me] : null;
@@ -217,7 +218,9 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
     return () => clearInterval(t);
   }, [room.mode]);
   const live = room.mode === 'live';
-  const left = view.deadline - now;
+  const paused = view.paused ?? null;
+  const left = view.deadline - (paused ? paused.at : now);
+  const togglePause = () => void pause(!paused).then((r) => !r.ok && notify(r.error ?? 'Impossible.', true));
 
   // ───── Textes d'état ─────
   const status = useMemo(() => {
@@ -303,6 +306,11 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
           </div>
         </div>
         {me === null && <span className="chip">Spectateur</span>}
+        {live && me !== null && view.phase !== 'ended' && (
+          <button className="btn ghost icon" onClick={togglePause} aria-label={paused ? 'Reprendre la partie' : 'Mettre en pause'} title={paused ? 'Reprendre' : 'Pause'}>
+            <Icon name={paused ? 'play' : 'pause'} />
+          </button>
+        )}
         <button className="btn ghost icon" onClick={() => setModal('rules')} aria-label="Règles">
           <Icon name="rules" />
         </button>
@@ -325,6 +333,19 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
 
       <main className="g-board">
         <div className="canvas" ref={boardEl} />
+        {paused && (
+          <div className="paused-veil">
+            <div>
+              <h2>Partie en pause</h2>
+              <span className="muted">Mise en pause par {view.players[paused.by].name}. Le chrono et les bots attendent.</span>
+              {me !== null && (
+                <button className="btn primary lg" onClick={togglePause}>
+                  Reprendre la partie
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="floating tools">
           <button className="tool" onClick={() => boardView.current?.resetCamera()} aria-label="Recentrer le plateau" title="Recentrer">
             <Icon name="board" />
@@ -476,13 +497,13 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
           ) : (
             <>
               <span style={{ color: myCall ? 'var(--accent)' : 'var(--text-2)', fontWeight: 600, fontSize: 14 }}>
-                {myCall ? "C'est à toi" : `On attend ${waiting.map((i) => view.players[i].name).join(', ')}`}
+                {paused ? 'En pause' : myCall ? "C'est à toi" : `On attend ${waiting.map((i) => view.players[i].name).join(', ')}`}
               </span>
-              <div className="timer-big" style={live && left < 15000 ? { color: 'var(--danger)' } : undefined}>
+              <div className="timer-big" style={live && !paused && left < 15000 ? { color: 'var(--danger)' } : undefined}>
                 {remaining(left, live)}
               </div>
               <span className="muted" style={{ fontSize: 13.5 }}>
-                {live ? 'avant le passage au joueur suivant' : 'restantes avant le jeu automatique'}
+                {paused ? 'restantes à la reprise' : live ? 'avant le passage au joueur suivant' : 'restantes avant le jeu automatique'}
               </span>
               <div className="progress">
                 <div style={{ width: `${Math.max(0, Math.min(100, (left / view.config.turnMs) * 100))}%` }} />

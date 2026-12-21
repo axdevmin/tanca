@@ -72,6 +72,23 @@ export const creds = {
   },
 };
 
+/** Jeton du créateur : l'appareil qui a créé un salon l'administre sans mot de passe. */
+const OWNER = 'tanca.owner';
+export const owners = {
+  has: (roomId: string) => !!read<string>(OWNER)[roomId],
+  set(roomId: string, token: string) {
+    localStorage.setItem(OWNER, JSON.stringify({ ...read<string>(OWNER), [roomId]: token }));
+  },
+  drop(roomId: string) {
+    const { [roomId]: _, ...rest } = read<string>(OWNER);
+    localStorage.setItem(OWNER, JSON.stringify(rest));
+  },
+  headers(roomId: string): Record<string, string> {
+    const t = read<string>(OWNER)[roomId];
+    return t ? { 'x-room-owner': t } : {};
+  },
+};
+
 export function roomHeaders(roomId: string): Record<string, string> {
   const h: Record<string, string> = {};
   const s = creds.seat(roomId);

@@ -4,11 +4,12 @@ import { io, type Socket } from 'socket.io-client';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient, StatePayload } from '../../shared/api';
 import type { Action } from '../../shared/types';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS } from '../../shared/types';
-import { api, creds, navigate, roomHeaders, turnLabel } from '../api';
+import { api, creds, listRooms, navigate, owners, roomHeaders, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { SCENARIOS } from '../../shared/scenarios';
 import { Game } from '../game/Game';
 import { Icon, Logo, Modal } from '../ui';
+import { AdminRoom } from './AdminRoom';
 import { JoinRoom } from './Lobby';
 
 export type RoomSocket = Socket<ServerToClient, ClientToServer>;
@@ -34,12 +35,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   useEffect(() => {
     const seat = creds.seat(roomId);
     const access = creds.access(roomId);
-    if (!seat && !access) {
-      api<RoomSummary[]>('GET', '/api/rooms')
-        .then((rs) => (rs.some((r) => r?.id === roomId) ? setDenied('password') : setDenied('missing')))
-        .catch(() => setDenied('missing'));
-      return;
-    }
     const s: RoomSocket = io({ auth: { roomId, seatToken: seat?.token, access, hidden: document.hidden ? '1' : '' }, withCredentials: true });
     sock.current = s;
     // Le serveur n'envoie de notification push que si la partie n'est pas à l'écran.
@@ -50,13 +45,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
       onVis();
       if (seat) void syncPush(roomId);
     });
-    s.on('disconnect', () => setConnected(false));
+    s.on('disconnect', (why) => {
+      setConnected(false);
+      // Coupé par le serveur (siège repris ailleurs, salon supprimé) : on retente, et le refus dit pourquoi.
+      if (why === 'io server disconnect') s.connect();
+    });
     s.on('connect_error', (err) => {
       if (err.message === 'site') location.reload();
       if (err.message === 'room') {
         creds.dropSeat(roomId);
         creds.dropAccess(roomId);
-        setDenied('password');
+        listRooms()
+          .then((rs) => setDenied(rs.some((r) => r?.id === roomId) ? 'password' : 'missing'))
+          .catch(() => setDenied('password'));
       }
     });
     s.on('room', setRoom);
@@ -75,6 +76,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
       new Promise<Ack>((resolve) => {
         if (!sock.current) return resolve({ ok: false, error: 'Hors ligne' });
         sock.current.timeout(10000).emit('action', a, (err: Error | null, r: Ack) => resolve(err ? { ok: false, error: 'Pas de réponse du serveur.' } : r));
+      }),
+    [],
+  );
+  const pause = useCallback(
+    (paused: boolean) =>
+      new Promise<Ack>((resolve) => {
+        if (!sock.current) return resolve({ ok: false, error: 'Hors ligne' });
+        sock.current.timeout(10000).emit('pause', paused, (err: Error | null, r: Ack) => resolve(err ? { ok: false, error: 'Pas de réponse du serveur.' } : r));
       }),
     [],
   );
@@ -105,7 +114,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   if (room.status === 'waiting' || !state) {
     return <WaitingRoom room={room} onSeat={() => setGen((g) => g + 1)} chat={chat} say={say} />;
   }
-  return <Game room={room} payload={state} chat={chat} act={act} say={say} connected={connected} />;
+  return <Game room={room} payload={state} chat={chat} act={act} pause={pause} say={say} connected={connected} />;
 }
 
 function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: () => void; chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {
@@ -113,6 +122,7 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
   const [name, setName] = useState(mine?.name ?? localStorage.getItem('tanca.name') ?? '');
   const [err, setErr] = useState('');
   const [recover, setRecover] = useState<number | null>(null);
+  const [admin, setAdmin] = useState(false);
   const missing = room.seats.filter((s) => !s.claimed).length;
 
   async function claim(idx: number) {
@@ -139,7 +149,14 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
         <button className="btn ghost" onClick={() => navigate('/')}>
           <Icon name="back" size={18} /> Hall
         </button>
-        <ShareButton roomId={room.id} />
+        <div className="row">
+          {(room.locked || owners.has(room.id)) && (
+            <button className="btn ghost" onClick={() => setAdmin(true)}>
+              <Icon name="gear" size={18} /> Administrer
+            </button>
+          )}
+          <ShareButton roomId={room.id} />
+        </div>
       </div>
       <div className="brand">
         <Logo />
@@ -204,7 +221,7 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
                   Incarner ce joueur
                 </button>
               )}
-              {s.claimed && !s.bot && !isMine && (room.mySeat === null || room.mySeat === undefined) && (
+              {s.claimed && !s.bot && !isMine && (room.locked || owners.has(room.id)) && (room.mySeat === null || room.mySeat === undefined) && (
                 <button className="btn sm ghost" onClick={() => setRecover(s.idx)}>
                   C'est moi, sur un autre appareil
                 </button>
@@ -215,6 +232,7 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
       </div>
 
       <MiniChat chat={chat} say={say} />
+      {admin && <AdminRoom room={room} onClose={() => setAdmin(false)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={onSeat} />}
     </div>
   );
@@ -270,11 +288,12 @@ export function ShareButton({ roomId }: { roomId: string }) {
 
 export function RecoverSeat({ roomId, seat, onClose, onDone }: { roomId: string; seat: number; onClose: () => void; onDone: () => void }) {
   const [pw, setPw] = useState('');
+  const owner = owners.has(roomId);
   const [err, setErr] = useState('');
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      const r = await api<{ token: string; seat: number; name: string }>('POST', `/api/rooms/${roomId}/seats/${seat}/recover`, { password: pw });
+      const r = await api<{ token: string; seat: number; name: string }>('POST', `/api/rooms/${roomId}/seats/${seat}/recover`, { password: pw }, owners.headers(roomId));
       creds.setSeat(roomId, { seat: r.seat, token: r.token, name: r.name });
       onClose();
       onDone();
@@ -288,12 +307,14 @@ export function RecoverSeat({ roomId, seat, onClose, onDone }: { roomId: string;
         <p className="muted" style={{ margin: 0 }}>
           L'appareil qui occupait ce siège en perdra l'accès. À n'utiliser que pour ton propre siège.
         </p>
-        <div className="field">
-          <label htmlFor="rcp">Mot de passe du salon</label>
-          <input id="rcp" className="input" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
-        </div>
+        {!owner && (
+          <div className="field">
+            <label htmlFor="rcp">Mot de passe du salon</label>
+            <input id="rcp" className="input" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
+          </div>
+        )}
         {err && <div className="error">{err}</div>}
-        <button className="btn primary" disabled={!pw}>
+        <button className="btn primary" disabled={!owner && !pw}>
           Reprendre le siège
         </button>
       </form>
