@@ -64,7 +64,7 @@ export function BarbarianTrack({ view }: { view: GameView }) {
     <div className="side-section">
       <div className="row">
         <h2 className="grow">Barbares</h2>
-        <span className="muted" style={{ fontSize: 13 }}>
+        <span className="muted" style={{ fontSize: 15 }}>
           {7 - ck.barbarian} pas avant l’attaque
         </span>
       </div>
@@ -73,7 +73,7 @@ export function BarbarianTrack({ view }: { view: GameView }) {
           <span key={i} className={i < ck.barbarian ? 'on' : ''} />
         ))}
       </div>
-      <div className="row" style={{ fontSize: 13.5 }}>
+      <div className="row" style={{ fontSize: 15 }}>
         <span className="grow">
           <strong style={{ color: safe ? 'var(--success)' : 'var(--danger)' }}>Défense {force}</strong>
           <span className="muted"> contre {cities} ville{cities > 1 ? 's' : ''}</span>
@@ -81,7 +81,7 @@ export function BarbarianTrack({ view }: { view: GameView }) {
         {ck.attacks === 0 && <span className="faint">brume endormie</span>}
       </div>
       {event && (
-        <span className="muted" style={{ fontSize: 13 }}>
+        <span className="muted" style={{ fontSize: 15 }}>
           <span className="dot" style={{ background: ck.event === 'barbarian' ? '#55545c' : TRACK_COLOR[ck.event as Track], display: 'inline-block', marginRight: 6 }} />
           Dé événement : {event}
         </span>
@@ -100,18 +100,18 @@ export function CkPlayerMeta({ view, p }: { view: GameView; p: number }) {
       <span title="Force des chevaliers actifs">force {knightStrength(ck, p)}</span>
       <span title="Niveaux science, commerce, politique">
         {TRACKS.map((t) => (
-          <b key={t} style={{ color: TRACK_COLOR[t], marginRight: 5 }} title={TRACK_LABEL[t]}>
+          <b key={t} className="lvl" style={{ background: TRACK_COLOR[t] }} title={TRACK_LABEL[t]}>
             {ck.levels[p][t]}
           </b>
         ))}
       </span>
       {metro.map((t) => (
-        <span key={t} className="chip accent" style={{ height: 20 }}>
+        <span key={t} className="chip accent" >
           Métropole {TRACK_LABEL[t].toLowerCase()}
         </span>
       ))}
-      {ck.merchant?.player === p && <span className="chip accent" style={{ height: 20 }}>Marchand</span>}
-      {(ck.defender[p] ?? 0) > 0 && <span className="chip accent" style={{ height: 20 }}>Défenseur ×{ck.defender[p]}</span>}
+      {ck.merchant?.player === p && <span className="chip accent" >Marchand</span>}
+      {(ck.defender[p] ?? 0) > 0 && <span className="chip accent" >Défenseur ×{ck.defender[p]}</span>}
     </>
   );
 }
@@ -124,7 +124,7 @@ export function CityPanel({ view, run, canAct, onClose }: { view: GameView; run:
   return (
     <div className="floating popover">
       <div className="row">
-        <h2 className="grow" style={{ fontSize: 16 }}>
+        <h2 className="grow" >
           Améliorations de ville
         </h2>
         <button className="btn ghost icon sm" onClick={onClose} aria-label="Fermer">
@@ -140,10 +140,11 @@ export function CityPanel({ view, run, canAct, onClose }: { view: GameView; run:
         return (
           <div key={t} className="dev-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
             <div className="row">
-              <strong className="grow" style={{ color: TRACK_COLOR[t] }}>
+              <span className="dot" style={{ background: TRACK_COLOR[t] }} />
+              <strong className="grow">
                 {TRACK_LABEL[t]}
               </strong>
-              <span className="muted" style={{ fontSize: 13 }}>
+              <span className="muted" style={{ fontSize: 15 }}>
                 niveau {lvl}/5
               </span>
             </div>
@@ -152,7 +153,7 @@ export function CityPanel({ view, run, canAct, onClose }: { view: GameView; run:
                 <span key={i} style={i < lvl ? { background: TRACK_COLOR[t] } : undefined} />
               ))}
             </div>
-            <span className="muted" style={{ fontSize: 13 }}>
+            <span className="muted" style={{ fontSize: 15 }}>
               {lvl > 0 ? `Tu pioches quand la porte sort avec un dé rouge de 1 à ${lvl + 1}. ` : ''}
               {lvl >= 3 ? TRACK_PERK[t] : `Niveau 3, ${TRACK_PERK[t]}`}
               {holder !== undefined ? ` Métropole : ${view.players[holder].name}.` : ' Métropole libre (niveau 4).'}
@@ -165,7 +166,7 @@ export function CityPanel({ view, run, canAct, onClose }: { view: GameView; run:
           </div>
         );
       })}
-      <span className="faint" style={{ fontSize: 13 }}>
+      <span className="faint" style={{ fontSize: 15 }}>
         Limite de main sur un 7 : {handLimit(view, me)} cartes.
       </span>
     </div>
@@ -320,7 +321,7 @@ export function ProgressPanel({
   return (
     <div className="floating popover">
       <div className="row">
-        <h2 className="grow" style={{ fontSize: 16 }}>
+        <h2 className="grow" >
           Cartes progrès
         </h2>
         <button className="btn ghost icon sm" onClick={onClose} aria-label="Fermer">
@@ -337,7 +338,7 @@ export function ProgressPanel({
                 <span className="dot" style={{ background: TRACK_COLOR[PROGRESS_TRACK[card]], display: 'inline-block', marginRight: 8 }} />
                 {PROGRESS_LABEL[card]}
               </div>
-              <div className="muted" style={{ fontSize: 13 }}>
+              <div className="muted" style={{ fontSize: 15 }}>
                 {PROGRESS_HELP[card]}
               </div>
             </div>
@@ -347,7 +348,7 @@ export function ProgressPanel({
           </div>
         );
       })}
-      <span className="faint" style={{ fontSize: 13 }}>
+      <span className="faint" style={{ fontSize: 15 }}>
         4 cartes au plus en main · pioches : {TRACKS.map((t) => `${TRACK_LABEL[t].toLowerCase()} ${ck.deckCounts[t]}`).join(', ')}
       </span>
 
@@ -533,7 +534,7 @@ export function CkDialogs({ view, run }: { view: GameView; run: (a: Action) => P
           {(view.ck.reveal?.progress ?? []).map((c, i) => (
             <button key={i} className="btn lg" style={{ height: 'auto', padding: 12, flexDirection: 'column', alignItems: 'flex-start', gap: 2 }} onClick={() => void run({ type: 'pickFrom', progress: i })}>
               <strong>{PROGRESS_LABEL[c]}</strong>
-              <span className="muted" style={{ fontSize: 13, whiteSpace: 'normal', textAlign: 'left' }}>
+              <span className="muted" style={{ fontSize: 15, whiteSpace: 'normal', textAlign: 'left' }}>
                 {PROGRESS_HELP[c]}
               </span>
             </button>

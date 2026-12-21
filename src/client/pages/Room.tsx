@@ -1,5 +1,5 @@
 import { syncPush } from '../pwa';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient, StatePayload } from '../../shared/api';
 import type { Action } from '../../shared/types';
@@ -8,7 +8,7 @@ import { api, creds, listRooms, navigate, owners, roomHeaders, turnLabel } from 
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { SCENARIOS } from '../../shared/scenarios';
 import { Game } from '../game/Game';
-import { Icon, Logo, Modal } from '../ui';
+import { Icon, Modal } from '../ui';
 import { AdminRoom } from './AdminRoom';
 import { JoinRoom } from './Lobby';
 
@@ -124,8 +124,20 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
   const [recover, setRecover] = useState<number | null>(null);
   const [admin, setAdmin] = useState(false);
   const missing = room.seats.filter((s) => !s.claimed).length;
+  const seated = room.mySeat !== null && room.mySeat !== undefined;
+  const facts: [string, string][] = [
+    ['Rythme', `${room.mode === 'live' ? 'en direct' : 'en différé'}, ${turnLabel(room)}`],
+    ['Extension', room.ck ? 'Cités et Remparts' : room.scenario ? `Archipel, ${SCENARIOS[room.scenario].name}` : 'aucune'],
+    ['Victoire', `${room.vp} points`],
+    ...(room.scenario ? [] : ([['Plateau', room.board === 'classic' ? 'classique' : 'aléatoire']] as [string, string][])),
+    ...(room.dice === 'deck' ? ([['Production', 'Paquet du destin']] as [string, string][]) : []),
+  ];
 
   async function claim(idx: number) {
+    if (!name.trim()) {
+      setErr('Écris d’abord ton nom.');
+      return document.getElementById('pn')?.focus();
+    }
     setErr('');
     try {
       const r = await api<{ token: string; seat: number }>('POST', `/api/rooms/${room.id}/seats/${idx}/claim`, { name }, roomHeaders(room.id));
@@ -145,93 +157,95 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
 
   return (
     <div className="page">
-      <div className="topnav">
-        <button className="btn ghost" onClick={() => navigate('/')}>
+      <header className="topnav">
+        <button className="btn ghost" style={{ marginLeft: -14 }} onClick={() => navigate('/')}>
           <Icon name="back" size={18} /> Hall
         </button>
-        <div className="row">
-          {(room.locked || owners.has(room.id)) && (
-            <button className="btn ghost" onClick={() => setAdmin(true)}>
-              <Icon name="gear" size={18} /> Administrer
-            </button>
-          )}
+        {(room.locked || owners.has(room.id)) && (
+          <button className="btn ghost" style={{ marginRight: -14 }} onClick={() => setAdmin(true)}>
+            <Icon name="gear" size={18} /> Administrer
+          </button>
+        )}
+      </header>
+      <div className="col" style={{ gap: 12 }}>
+        <h1 style={{ fontSize: 34, overflowWrap: 'anywhere' }}>{room.name}</h1>
+        <p style={{ fontSize: 18 }}>
+          {missing ? `Il manque ${missing} joueur${missing > 1 ? 's' : ''} pour commencer. Envoie le lien du salon.` : 'La partie démarre…'}
+        </p>
+        <div>
           <ShareButton roomId={room.id} />
         </div>
       </div>
-      <div className="brand">
-        <Logo />
-        <div>
-          <h1>{room.name}</h1>
-          <small>
-            {room.seats.length} joueurs · {room.mode === 'live' ? 'en direct' : 'en différé'}, {turnLabel(room)} · {room.vp} points · plateau{' '}
-            {room.board === 'classic' ? 'classique' : 'aléatoire'}
-            {room.dice === 'deck' && ' · Paquet du destin'}
-            {room.ck && ' · Cités et Remparts'}
-            {room.scenario && ` · Archipel : ${SCENARIOS[room.scenario].name}`} ·{' '}
-            {missing ? `en attente de ${missing} joueur${missing > 1 ? 's' : ''}` : 'la partie démarre…'}
-          </small>
-        </div>
-      </div>
 
-      {room.mySeat === null || room.mySeat === undefined ? (
-        <div className="card col" style={{ gap: 12 }}>
-          <div className="field">
-            <label htmlFor="pn">Ton nom dans la partie</label>
-            <input id="pn" className="input" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ton prénom" />
-          </div>
-          <span className="muted" style={{ fontSize: 14 }}>
-            Choisis ensuite une couleur libre. Ton siège est lié à cet appareil ; tu pourras l'ouvrir ailleurs grâce au lien de reprise.
-          </span>
-          {err && <div className="error">{err}</div>}
-        </div>
-      ) : (
-        <div className="card row">
-          <span className="grow">
-            Tu joues <strong>{room.seats[room.mySeat].name}</strong>. La partie commencera dès que tous les sièges seront pris ; le plateau et l'ordre de jeu seront tirés au sort.
-          </span>
-          <button className="btn sm ghost" onClick={leave}>
-            Quitter ce siège
-          </button>
-        </div>
-      )}
-
-      <div className="seats">
-        {room.seats.map((s) => {
-          const isMine = room.mySeat === s.idx;
-          return (
-            <div key={s.idx} className={`seat ${s.claimed ? '' : 'free'} ${isMine ? 'mine' : ''}`}>
-              <div className="row">
-                <div className="seat-token" style={{ background: PLAYER_COLORS[s.idx] }} />
-                <div className="grow">
-                  <div style={{ fontWeight: 600 }}>{s.claimed ? s.name : 'Siège libre'}</div>
-                  <div className="muted" style={{ fontSize: 13 }}>
-                    {PLAYER_COLOR_NAMES[s.idx]}
-                    {s.bot && ` · bot ${BOT_LEVEL_LABEL[s.bot]}`}
-                    {s.online && !s.bot && (
-                      <>
-                        {' · '}
-                        <span className="online" /> en ligne
-                      </>
-                    )}
-                  </div>
+      <main className="lobby">
+        <section>
+          <h2>{seated ? 'Autour de la table' : 'Choisis ton siège'}</h2>
+          {!seated && (
+            <div className="field" style={{ marginBottom: 6 }}>
+              <label htmlFor="pn">Ton nom dans la partie</label>
+              <input id="pn" className="input" maxLength={20} autoComplete="nickname" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ton prénom" />
+              {err && (
+                <div className="error" role="alert">
+                  {err}
                 </div>
-              </div>
-              {!s.claimed && (room.mySeat === null || room.mySeat === undefined) && (
-                <button className="btn primary" disabled={!name.trim()} onClick={() => claim(s.idx)}>
-                  Incarner ce joueur
-                </button>
-              )}
-              {s.claimed && !s.bot && !isMine && (room.locked || owners.has(room.id)) && (room.mySeat === null || room.mySeat === undefined) && (
-                <button className="btn sm ghost" onClick={() => setRecover(s.idx)}>
-                  C'est moi, sur un autre appareil
-                </button>
               )}
             </div>
-          );
-        })}
-      </div>
+          )}
+          <div className="seats">
+            {room.seats.map((s) => {
+              const isMine = room.mySeat === s.idx;
+              return (
+                <div key={s.idx} className={`seat ${s.claimed ? '' : 'free'} ${isMine ? 'mine' : ''}`}>
+                  <span className="seat-token" style={{ '--c': PLAYER_COLORS[s.idx] } as CSSProperties} />
+                  <div className="grow">
+                    <strong>{s.claimed ? s.name : 'Siège libre'}</strong>
+                    <div className="muted">
+                      {PLAYER_COLOR_NAMES[s.idx]}
+                      {isMine && ' · toi'}
+                      {s.bot && ` · bot ${BOT_LEVEL_LABEL[s.bot]}`}
+                      {s.online && !s.bot && !isMine && ' · en ligne'}
+                    </div>
+                  </div>
+                  {!s.claimed && !seated && (
+                    <button className="btn primary" onClick={() => claim(s.idx)}>
+                      Prendre ce siège
+                    </button>
+                  )}
+                  {isMine && (
+                    <button className="btn sm" onClick={leave}>
+                      Me lever
+                    </button>
+                  )}
+                  {s.claimed && !s.bot && !isMine && !seated && (room.locked || owners.has(room.id)) && (
+                    <button className="btn sm ghost" onClick={() => setRecover(s.idx)}>
+                      C’est moi
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <span className="muted">
+            {seated ? 'La partie commence dès que tous les sièges sont pris. Le plateau et l’ordre de jeu sont tirés au sort.' : 'Ton siège est lié à cet appareil. Tu pourras l’ouvrir ailleurs avec le lien de reprise.'}
+          </span>
+        </section>
 
-      <MiniChat chat={chat} say={say} />
+        <section>
+          <h2>La partie</h2>
+          <div className="card">
+            <dl className="facts">
+              {facts.map(([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <MiniChat chat={chat} say={say} />
+        </section>
+      </main>
+
       {admin && <AdminRoom room={room} onClose={() => setAdmin(false)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={onSeat} />}
     </div>
@@ -242,14 +256,12 @@ function MiniChat({ chat, say }: { chat: ChatMessage[]; say: (t: string) => Prom
   const [text, setText] = useState('');
   return (
     <div className="card col" style={{ padding: 0, gap: 0 }}>
-      <div className="side-section" style={{ borderBottom: 0, paddingBottom: 0 }}>
-        <h2>Discussion</h2>
-      </div>
-      <div className="feed" style={{ maxHeight: 260, minHeight: 80 }}>
-        {chat.length === 0 && <span className="faint">Aucun message pour l'instant.</span>}
+      <div className="feed" role="log" aria-label="Discussion" style={{ maxHeight: 260 }}>
+        {chat.length === 0 && <span className="muted">Personne n’a encore écrit. Dis bonjour aux autres.</span>}
         {chat.map((m) => (
           <div key={m.id} className="msg">
-            <span className="who" style={{ color: m.seat !== null ? PLAYER_COLORS[m.seat] : undefined }}>
+            <span className="who">
+              {m.seat !== null && <span className="dot" style={{ background: PLAYER_COLORS[m.seat] }} />}
               {m.author}
             </span>
             <span className="txt">{m.text}</span>

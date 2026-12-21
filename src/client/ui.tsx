@@ -1,5 +1,5 @@
-import { useEffect, type ReactNode } from 'react';
-import { CARDS, COMMODITIES, RESOURCE_COLOR, type Card, type ResMap } from '../shared/types';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { CARDS, COMMODITIES, RESOURCE_LABEL, type Card, type ResMap } from '../shared/types';
 
 const PATHS: Record<string, ReactNode> = {
   board: (
@@ -18,6 +18,7 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   stats: <path d="M5 20v-6M10 20V9M15 20v-8M20 20V4" />,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   chat: <path d="M4 5h16v11H11l-4 4v-4H4zM8 9h8M8 12h5" />,
   bell: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4" />,
   chevron: <path d="M7 10l5 5 5-5" />,
@@ -38,36 +39,51 @@ const PATHS: Record<string, ReactNode> = {
 
 export function Icon({ name, size = 20 }: { name: keyof typeof PATHS | string; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {PATHS[name]}
     </svg>
   );
 }
 
-export function Logo({ size = 36 }: { size?: number }) {
-  return (
-    <svg width={size} height={size * 1.1} viewBox="-24 -26 48 54" aria-hidden="true">
-      <polygon points="0,-20 17.3,-10 17.3,10 0,20 -17.3,10 -17.3,-10" transform="translate(0,5)" fill="#9c7536" stroke="#9c7536" strokeWidth="4" strokeLinejoin="round" />
-      <polygon points="0,-20 17.3,-10 17.3,10 0,20 -17.3,10 -17.3,-10" fill="#e3b565" stroke="#e3b565" strokeWidth="4" strokeLinejoin="round" />
-    </svg>
-  );
+/** L'emblème du logo ; `size` est sa hauteur. */
+export function Logo({ size = 44 }: { size?: number }) {
+  return <img className="logo" src="/brand/tanca.webp" width={Math.round(size * 0.937)} height={size} alt="" />;
 }
 
+/** Le mot « Tanca » du logo, à la couleur du texte. */
+export const Wordmark = ({ height = 28 }: { height?: number }) => <span className="wordmark" role="img" aria-label="Tanca" style={{ height }} />;
+
+/** Fenêtre native : le navigateur garde le focus dedans et la dessine au-dessus de tout. */
 export function Modal({ title, children, onClose, wide }: { title?: ReactNode; children: ReactNode; onClose?: () => void; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
   useEffect(() => {
-    if (!onClose) return;
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+    const d = ref.current!;
+    const focused = d.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    d.showModal();
+    (focused ?? d).focus();
+    return () => d.close();
+  }, []);
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="modal" role="dialog" aria-modal="true" style={wide ? { width: 'min(620px, 100%)' } : undefined}>
+    <dialog
+      ref={ref}
+      tabIndex={-1}
+      className={`modal ${wide ? 'wide' : ''}`}
+      aria-labelledby={title ? id : undefined}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose?.();
+      }}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}
+    >
+      <div className="modal-body">
         {(title || onClose) && (
-          <div className="row">
-            <h2 className="grow">{title}</h2>
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            <h2 id={id} className="grow" style={{ paddingTop: 9 }}>
+              {title}
+            </h2>
             {onClose && (
-              <button className="btn ghost icon" onClick={onClose} aria-label="Fermer">
+              <button type="button" className="btn ghost icon" onClick={onClose} aria-label="Fermer">
                 <Icon name="x" />
               </button>
             )}
@@ -75,31 +91,49 @@ export function Modal({ title, children, onClose, wide }: { title?: ReactNode; c
         )}
         {children}
       </div>
+    </dialog>
+  );
+}
+
+/** Message bref, placé au-dessus des fenêtres ouvertes. */
+export function Toast({ text, err }: { text: string; err?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.showPopover?.(), []);
+  return (
+    <div ref={ref} popover="manual" role="status" className={`toast ${err ? 'err' : ''}`}>
+      {text}
     </div>
   );
 }
 
 export function Cost({ cost }: { cost: Partial<ResMap> }) {
+  const list = CARDS.filter((r) => cost[r]);
+  if (!list.length) return null;
   return (
-    <span className="cost" aria-hidden="true">
-      {CARDS.flatMap((r) => Array.from({ length: cost[r] ?? 0 }, (_, i) => <Swatch key={r + i} r={r} />))}
+    <span className="cost" role="img" aria-label={list.map((r) => `${cost[r]} ${RESOURCE_LABEL[r].toLowerCase()}`).join(', ')}>
+      {list.map((r) => (
+        <span key={r} title={RESOURCE_LABEL[r]}>
+          {cost[r]}
+          <Swatch r={r} />
+        </span>
+      ))}
     </span>
   );
 }
 
 /** Pastille d'une carte ; les marchandises sont rondes. */
 export function Swatch({ r }: { r: Card }) {
-  return <span className={`res-swatch ${(COMMODITIES as readonly string[]).includes(r) ? 'com' : ''}`} style={{ background: RESOURCE_COLOR[r] }} />;
+  return <span className={`res-swatch ${(COMMODITIES as readonly string[]).includes(r) ? 'com' : ''}`} style={{ background: `var(--r-${r})` }} />;
 }
 
 export function Stepper({ value, onChange, max = 19, min = 0 }: { value: number; onChange: (n: number) => void; max?: number; min?: number }) {
   return (
     <div className="stepper">
-      <button className="btn sm" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label="Moins">
+      <button type="button" className="btn" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label="Moins">
         <Icon name="minus" size={16} />
       </button>
       <span className="val">{value}</span>
-      <button className="btn sm" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label="Plus">
+      <button type="button" className="btn" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label="Plus">
         <Icon name="plus" size={16} />
       </button>
     </div>

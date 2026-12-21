@@ -1,12 +1,12 @@
 import { enablePush, localNotify, pushSupport } from '../pwa';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { COSTS, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
 import { isLand, isSea } from '../../shared/scenarios';
 import { CARDS, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, navigate, remaining, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
-import { Cost, Icon, Logo, Modal, Swatch } from '../ui';
+import { Cost, Icon, Logo, Modal, Toast } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
@@ -262,7 +262,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
     if (build === 'moveShip') return moveFrom === null ? 'Choisis le navire à déplacer (bout de ligne)' : 'Choisis sa nouvelle place';
     if (build === 'settlement') return mode.kind === 'settlement' && mode.vertices.length === 0 ? 'Aucun emplacement : prolonge d’abord tes routes' : 'Choisis où fonder ta colonie';
     if (build === 'city') return 'Choisis la colonie à agrandir';
-    return 'Construis, échange ou termine ton tour';
+    return 'Construis ou échange';
   }, [view, me, myTurn, build, mode, boardPick]);
 
   const canBuild = myTurn && view.phase === 'main' && view.rolled && !view.pending;
@@ -283,6 +283,18 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
       : []),
   ];
   const [menu, setMenu] = useState(false);
+  /** Téléphone : volet des joueurs, du journal et de la discussion. */
+  const [details, setDetails] = useState(false);
+  const [seenChat, setSeenChat] = useState(chat.length);
+  useEffect(() => {
+    if (details) setSeenChat(chat.length);
+  }, [details, chat.length]);
+  useEffect(() => {
+    // La barre du téléphone suit l'en-tête.
+    const meta = document.querySelector('meta[name="theme-color"]');
+    meta?.setAttribute('content', myCall && !view.paused ? '#5b4030' : '#f3e8d4');
+    return () => meta?.setAttribute('content', '#e2d2b8');
+  }, [myCall, view.paused]);
   const ckItems = view.ck && me !== null ? knightItems(view, me, hand, run, setPick) : [];
 
   const discardNeed = view.pending?.kind === 'discard' && me !== null ? view.pending.amounts[me] : undefined;
@@ -290,46 +302,81 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
   const tile = selectedTile !== null ? view.board.tiles[selectedTile] : null;
   const myCred = creds.seat(room.id);
 
-  return (
-    <div className="game">
-      <header className="g-top">
-        <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour au hall">
-          <Icon name="back" />
-        </button>
-        <Logo size={26} />
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div className="title" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {room.name}
-          </div>
-          <div className="faint" style={{ fontSize: 12.5, marginTop: -2 }}>
-            {view.phase === 'setup' ? 'Mise en place' : `Tour ${view.turnNumber}`} · {turnLabel(room)} · {room.vp} points{!connected && ' · reconnexion…'}
-          </div>
-        </div>
-        {me === null && <span className="chip">Spectateur</span>}
-        {live && me !== null && view.phase !== 'ended' && (
-          <button className="btn ghost icon" onClick={togglePause} aria-label={paused ? 'Reprendre la partie' : 'Mettre en pause'} title={paused ? 'Reprendre' : 'Pause'}>
-            <Icon name={paused ? 'play' : 'pause'} />
-          </button>
-        )}
-        <button className="btn ghost icon" onClick={() => setModal('rules')} aria-label="Règles">
-          <Icon name="rules" />
-        </button>
-        {me !== null && (pushSupport() === 'install' || ('Notification' in window && Notification.permission === 'default')) && (
-          <button
-            className="btn ghost icon"
-            onClick={async () => {
+  const names = (l: number[]) => l.map((i) => view.players[i].name).join(', ');
+  const who = view.phase === 'ended' ? `${view.players[view.winner!].name} a gagné` : paused ? 'Partie en pause' : myCall ? `À toi, ${meP!.name}` : waiting.length === 1 ? `Au tour de ${names(waiting)}` : `On attend ${names(waiting)}`;
+  const turnText = view.phase === 'setup' ? 'Mise en place' : `Tour ${view.turnNumber}`;
+  const what = !connected ? 'Connexion perdue, on réessaie…' : paused ? 'Le chrono est arrêté.' : myCall ? status : `${room.name} · ${turnText.toLowerCase()}`;
+  const mine = myCall && !paused && view.phase !== 'ended';
+  const bell = me !== null && (pushSupport() === 'install' || ('Notification' in window && Notification.permission === 'default'));
+  const quick = [
+    ...(live && me !== null && view.phase !== 'ended' ? [{ icon: paused ? 'play' : 'pause', label: paused ? 'Reprendre' : 'Mettre en pause', go: togglePause }] : []),
+    { icon: 'rules', label: 'Règles', go: () => setModal('rules') },
+    ...(bell
+      ? [
+          {
+            icon: 'bell',
+            label: 'Me prévenir',
+            go: async () => {
               if (pushSupport() === 'install') return notify('Pour les notifications sur iPhone, ajoute Tanca à l’écran d’accueil (Partager, puis « Sur l’écran d’accueil ») et ouvre-la depuis là.');
               const ok = pushSupport() === 'ok' ? await enablePush(room.id) : (await Notification.requestPermission()) === 'granted';
               notify(ok ? 'Notifications activées : tu seras prévenu quand ce sera ton tour.' : 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.');
               setNow(Date.now());
-            }}
-            aria-label="Activer les notifications"
-            title="Être prévenu quand c'est mon tour"
-          >
-            <Icon name="bell" />
+            },
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className="game">
+      <header className={`g-top ${mine ? 'mine' : ''}`}>
+        <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour au hall">
+          <Icon name="back" />
+        </button>
+        <div className="grow" aria-live="polite">
+          <div className="who">
+            {waiting.length === 1 && !paused && <span className="dot" style={{ background: view.players[waiting[0]].color }} />}
+            <span className="grow clip">{who}</span>
+          </div>
+          <div className="what">{what}</div>
+        </div>
+        {(build || pick) && (
+          <button className="btn sm act" onClick={() => (setBuild(null), setPick(null))}>
+            Annuler
           </button>
         )}
+        {view.pending?.kind === 'placeKnight' && myTurn && (
+          <button className="btn sm act" onClick={() => run({ type: 'placeKnight', vertex: null })}>
+            Renoncer
+          </button>
+        )}
+        {view.phase !== 'ended' && !(build || pick) && (
+          <span className={`clock ${live && !paused && left < 15000 ? 'low' : ''}`} title={live ? 'Avant le passage au joueur suivant' : 'Avant le jeu automatique'}>
+            {remaining(left, live)}
+          </span>
+        )}
+        <div className="row wide-only" style={{ gap: 0 }}>
+          {quick.map((q) => (
+            <button key={q.icon} className="btn ghost icon" onClick={() => void q.go()} aria-label={q.label} title={q.label}>
+              <Icon name={q.icon} />
+            </button>
+          ))}
+        </div>
+        <button className="btn ghost icon narrow-only" style={{ position: 'relative' }} onClick={() => setDetails(true)} aria-label="Joueurs, journal et discussion" aria-expanded={details}>
+          <Icon name="menu" size={22} />
+          {chat.length > seenChat && <span className="badge">{chat.length - seenChat}</span>}
+        </button>
       </header>
+
+      <button className={`scores ${view.players.length > 4 ? 'many' : ''}`} onClick={() => setDetails(true)} aria-label={`Points : ${view.players.map((p) => `${p.name} ${p.points}`).join(', ')}. Voir le détail.`}>
+        {view.players.map((p, i) => (
+          <span key={i} className={waiting.includes(i) ? 'on' : ''}>
+            <i className="dot" style={{ background: p.color }} />
+            <em>{p.name}</em>
+            <b>{p.points}</b>
+          </span>
+        ))}
+      </button>
 
       <main className="g-board">
         <div className="canvas" ref={boardEl} />
@@ -337,7 +384,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
           <div className="paused-veil">
             <div>
               <h2>Partie en pause</h2>
-              <span className="muted">Mise en pause par {view.players[paused.by].name}. Le chrono et les bots attendent.</span>
+              <span>Mise en pause par {view.players[paused.by].name}. Le chrono et les bots attendent.</span>
               {me !== null && (
                 <button className="btn primary lg" onClick={togglePause}>
                   Reprendre la partie
@@ -365,20 +412,6 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
             <Icon name="stats" />
           </button>
         </div>
-        <div className={`floating status-chip ${myCall ? 'mine' : ''}`} aria-live="polite">
-          {myCall && <span className="dot" style={{ background: 'var(--accent)' }} />}
-          {status}
-          {(build || pick) && (
-            <button className="btn sm ghost" onClick={() => (setBuild(null), setPick(null))}>
-              Annuler
-            </button>
-          )}
-          {view.pending?.kind === 'placeKnight' && myTurn && (
-            <button className="btn sm ghost" onClick={() => run({ type: 'placeKnight', vertex: null })}>
-              Renoncer
-            </button>
-          )}
-        </div>
         {tile && (
           <div className="floating tile-info">
             <strong>{TERRAIN_LABEL[tile.terrain]}</strong>
@@ -391,27 +424,39 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
             {tile.id === view.robber && <span className="muted"> · sous la brume</span>}
           </div>
         )}
+        {(view.dice || rolling) && (
+          <div className="floating board-dice">
+            <Dice dice={view.dice} rolling={rolling} red={!!view.ck} />
+            {view.fateCount !== null && view.fateCount !== undefined && (
+              <span className="muted" title="Paquet du destin : cartes restantes avant de rebattre (au plus tard)">
+                {view.fateCount} cartes
+              </span>
+            )}
+          </div>
+        )}
         {panel === 'cards' && view.ck && me !== null && <ProgressPanel view={view} run={run} notify={notify} pick={setPick} onClose={() => setPanel(null)} myTurn={myTurn} />}
         {panel === 'city' && view.ck && me !== null && <CityPanel view={view} run={run} canAct={canBuild} onClose={() => setPanel(null)} />}
         {panel === 'cards' && !view.ck && <DevCardsPanel view={view} act={act} notify={notify} onClose={() => setPanel(null)} canAct={myTurn} />}
         {panel === 'stats' && <StatsPanel view={view} onClose={() => setPanel(null)} />}
       </main>
 
-      <section className="g-hand">
+      <section className="g-hand" inert={!!paused}>
+        {view.trade && me !== null && (
+          <div className="offer-dock">
+            <OfferPanel view={view} act={act} notify={notify} />
+          </div>
+        )}
         {hand ? (
           <div className={`hand-res ${view.ck ? 'ck' : ''}`} aria-label="Ta main">
             {(view.ck ? CARDS : RESOURCES).map((r) => (
-              <div key={r} className={`res-card ${hand[r] ? '' : 'zero'} ${bumped.has(r) ? 'bump' : ''}`}>
-                <span className="lbl">
-                  <Swatch r={r} />
-                  {RESOURCE_LABEL[r]}
-                </span>
+              <div key={r} className={`res-card ${r} ${hand[r] ? '' : 'zero'} ${bumped.has(r) ? 'bump' : ''}`} style={{ '--c': `var(--r-${r})` } as CSSProperties}>
                 <span className="n">{hand[r] ?? 0}</span>
+                <span className="lbl">{RESOURCE_LABEL[r]}</span>
               </div>
             ))}
           </div>
         ) : (
-          <div className="row">
+          <div className="row" style={{ flexWrap: 'wrap' }}>
             <span className="muted">Tu regardes la partie.</span>
             {view.players.filter((p) => !room.seats.find((x) => x.idx === p.seat)?.bot).map((p) => (
               <button key={p.seat} className="btn sm" onClick={() => setRecover(p.seat)}>
@@ -422,12 +467,6 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
         )}
 
         <div className="hand-actions">
-          <Dice dice={view.dice} rolling={rolling} />
-          {view.fateCount !== null && view.fateCount !== undefined && (
-            <span className="faint" style={{ fontSize: 12.5 }} title="Paquet du destin : cartes restantes avant de rebattre (au plus tard)">
-              {view.fateCount} cartes
-            </span>
-          )}
           {myTurn && view.phase === 'main' && !view.rolled && !view.pending && (
             <button className="btn primary lg" onClick={() => run({ type: 'roll' })}>
               {view.fateCount !== null && view.fateCount !== undefined ? 'Tirer une carte' : 'Lancer les dés'}
@@ -436,11 +475,12 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
           {myTurn && view.phase === 'main' && view.rolled && (
             <>
               <div className="menu-wrap">
-                <button className={`btn lg ${build ? 'primary' : ''}`} disabled={!canBuild} onClick={() => setMenu(!menu)} aria-expanded={menu}>
-                  Construire <Icon name="chevron" size={18} />
+                <button className="btn lg" disabled={!canBuild} onClick={() => setMenu(!menu)} aria-expanded={menu}>
+                  Construire
                 </button>
+                {menu && <button className="menu-back" onClick={() => setMenu(false)} aria-label="Fermer le menu" tabIndex={-1} />}
                 {menu && (
-                  <div className="menu tall" role="menu" onMouseLeave={() => setMenu(false)}>
+                  <div className="menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}>
                     {buildItems.map((b) => (
                       <button
                         key={b.kind}
@@ -454,8 +494,8 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
                         }}
                       >
                         <span>
-                          {b.label}
-                          {b.left !== undefined && <span className="faint"> · {b.left} en réserve</span>}
+                          <strong>{b.label}</strong>
+                          <small>{b.ok ? (b.left !== undefined ? `${b.left} en réserve` : '') : lacking(hand, b.cost) || (b.left === 0 ? 'Plus de pièces en réserve' : 'Aucun emplacement possible')}</small>
                         </span>
                         <Cost cost={b.cost} />
                       </button>
@@ -463,8 +503,8 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
                     {ckItems.map((b) => (
                       <button key={b.label} className="menu-item" role="menuitem" disabled={!b.ok} title={b.hint} onClick={() => (setMenu(false), setBuild(null), b.go())}>
                         <span>
-                          {b.label}
-                          {b.note && <span className="faint"> · {b.note}</span>}
+                          <strong>{b.label}</strong>
+                          <small>{b.ok ? b.note : lacking(hand, b.cost) || b.hint || 'Impossible pour l’instant'}</small>
                         </span>
                         <Cost cost={b.cost} />
                       </button>
@@ -477,7 +517,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
                   Échanger
                 </button>
               )}
-              <button className="btn lg" disabled={!!view.pending} onClick={() => run({ type: 'endTurn' }).then(() => setBuild(null))}>
+              <button className="btn primary lg" disabled={!!view.pending} onClick={() => run({ type: 'endTurn' }).then(() => setBuild(null))}>
                 {view.specialBuild ? 'Passer' : 'Fin du tour'}
               </button>
             </>
@@ -485,31 +525,25 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
         </div>
       </section>
 
-      <aside className="g-side">
-        <div className="side-section">
-          {view.phase === 'ended' ? (
-            <>
-              <span style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 14 }}>Partie terminée</span>
-              <div className="timer-big" style={{ fontSize: 28 }}>
-                {view.players[view.winner!].name} gagne
-              </div>
-            </>
-          ) : (
-            <>
-              <span style={{ color: myCall ? 'var(--accent)' : 'var(--text-2)', fontWeight: 600, fontSize: 14 }}>
-                {paused ? 'En pause' : myCall ? "C'est à toi" : `On attend ${waiting.map((i) => view.players[i].name).join(', ')}`}
-              </span>
-              <div className="timer-big" style={live && !paused && left < 15000 ? { color: 'var(--danger)' } : undefined}>
-                {remaining(left, live)}
-              </div>
-              <span className="muted" style={{ fontSize: 13.5 }}>
-                {paused ? 'restantes à la reprise' : live ? 'avant le passage au joueur suivant' : 'restantes avant le jeu automatique'}
-              </span>
-              <div className="progress">
-                <div style={{ width: `${Math.max(0, Math.min(100, (left / view.config.turnMs) * 100))}%` }} />
-              </div>
-            </>
-          )}
+      <aside className={`g-side ${details ? 'open' : ''}`} aria-label="Joueurs, journal et discussion" onKeyDown={(e) => e.key === 'Escape' && setDetails(false)}>
+        <div className="side-head">
+          <h2 className="grow clip">{room.name}</h2>
+          <button className="btn ghost icon" onClick={() => setDetails(false)} aria-label="Retour au plateau">
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="side-section narrow-only" style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {quick.map((q) => (
+            <button key={q.icon} className="btn sm" onClick={() => void q.go()}>
+              <Icon name={q.icon} size={18} /> {q.label}
+            </button>
+          ))}
+        </div>
+        <div className="side-section" style={{ gap: 2 }}>
+          <strong className="wide-only clip">{room.name}</strong>
+          <span className="muted">
+            {turnText} · {turnLabel(room)} · {room.vp} points pour gagner
+          </span>
         </div>
 
         <div className="side-section">
@@ -520,7 +554,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
               const active = waiting.includes(i);
               return (
                 <div key={i} className={`player ${active ? 'active' : ''}`}>
-                  <span className="dot" style={{ background: p.color, width: 14, height: 14 }} />
+                  <span className="dot" style={{ background: p.color }} />
                   <div className="grow">
                     <div className="row" style={{ gap: 6, fontWeight: 600 }}>
                       {p.name}
@@ -535,15 +569,13 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
                       <span title="Cartes ressource">{p.resourceCount} cartes</span>
                       {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title="Cartes développement">{p.devCount} dév.</span>}
                       {p.knights > 0 && <span title="Chevaliers joués">{p.knights} chev.</span>}
-                      {view.longestRoad?.player === i && <span className="chip accent" style={{ height: 20 }}>Route {view.longestRoad.length}</span>}
-                      {view.largestArmy?.player === i && <span className="chip accent" style={{ height: 20 }}>Armée</span>}
+                      {view.longestRoad?.player === i && <span className="chip accent">Route {view.longestRoad.length}</span>}
+                      {view.largestArmy?.player === i && <span className="chip accent">Armée</span>}
                     </div>
                   </div>
                   <div className="pv num" title="Points de victoire">
                     {p.points}
-                    <span className="faint" style={{ fontSize: 12, fontWeight: 500 }}>
-                      /{room.vp}
-                    </span>
+                    <small>/{room.vp}</small>
                   </div>
                 </div>
               );
@@ -580,9 +612,15 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
       {modal === 'rules' && <RulesDialog onClose={() => setModal(null)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
       {view.phase === 'ended' && <Victory view={view} />}
-      {toast && <div className={`toast ${toast.err ? 'err' : ''}`}>{toast.text}</div>}
+      {toast && <Toast key={toast.text} text={toast.text} err={toast.err} />}
     </div>
   );
+}
+
+/** Ce qui manque pour payer, en toutes lettres ; vide si tout y est. */
+function lacking(hand: ResMap | null, cost: Partial<ResMap>): string {
+  const miss = CARDS.filter((r) => (cost[r] ?? 0) > (hand?.[r] ?? 0)).map((r) => `${(cost[r] ?? 0) - (hand?.[r] ?? 0)} ${RESOURCE_LABEL[r].toLowerCase()}`);
+  return miss.length ? `Il manque ${miss.join(', ')}` : '';
 }
 
 /** Cités et Remparts : rempart et chevaliers, dans le menu Construire. */
@@ -636,7 +674,7 @@ const PIPS: Record<number, [number, number][]> = {
   6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
 };
 
-function Dice({ dice, rolling }: { dice: [number, number] | null; rolling: boolean }) {
+function Dice({ dice, rolling, red }: { dice: [number, number] | null; rolling: boolean; red?: boolean }) {
   const [shown, setShown] = useState(dice ?? [5, 2]);
   useEffect(() => {
     if (!rolling) {
@@ -649,7 +687,7 @@ function Dice({ dice, rolling }: { dice: [number, number] | null; rolling: boole
   return (
     <div className="dice" aria-label={dice ? `Dés : ${dice[0]} et ${dice[1]}` : 'Pas encore de lancer'}>
       {shown.map((v, i) => (
-        <div key={i} className={`die ${rolling ? 'rolling' : ''}`} style={{ opacity: dice ? 1 : 0.35, transform: rolling ? undefined : `rotate(${i ? 6 : -5}deg)` }}>
+        <div key={i} className={`die ${rolling ? 'rolling' : ''} ${red && i === 0 ? 'red' : ''}`} style={{ opacity: dice ? 1 : 0.35, transform: rolling ? undefined : `rotate(${i ? 6 : -5}deg)` }}>
           {PIPS[v].map(([x, y], j) => (
             <i key={j} style={{ left: `${x}%`, top: `${y}%` }} />
           ))}
@@ -704,7 +742,8 @@ function Feed({ view, chat, say }: { view: GameView; chat: ChatMessage[]; say: (
           : chat.map((m) => (
               <div key={m.id} className="msg">
                 <span className="who">
-                  <span style={{ color: colorOf(m.seat) }}>{m.author}</span>
+                  {m.seat !== null && <span className="dot" style={{ background: colorOf(m.seat) }} />}
+                  {m.author}
                   <span className="faint" style={{ fontWeight: 400 }}>
                     {hhmm(m.at)}
                   </span>
@@ -761,7 +800,7 @@ function Victory({ view }: { view: GameView }) {
   return (
     <Modal onClose={() => setOpen(false)}>
       <div className="col winner" style={{ gap: 14 }}>
-        <Logo size={48} />
+        <Logo size={110} />
         <div className="crown">{view.players[view.winner!].name}</div>
         <div className="muted">remporte la partie au tour {view.turnNumber}.</div>
         <div className="col" style={{ width: '100%', gap: 6 }}>

@@ -5,4 +5,6 @@ import './styles.css';
 
 setupPwa();
 
-createRoot(document.getElementById('root')!).render(<App />);
+// Les chiffres du plateau sont dessinés dans des textures : la police doit être là avant.
+const font = document.fonts?.load('700 44px "Zilla Slab"') ?? Promise.resolve();
+void Promise.race([font, new Promise((r) => setTimeout(r, 1200))]).finally(() => createRoot(document.getElementById('root')!).render(<App />));

@@ -10,7 +10,7 @@ export function InstallBanner() {
       <Logo />
       <div style={{ flex: '1 1 220px', minWidth: 0 }}>
         <strong>Installer Tanca</strong>
-        <div className="muted" style={{ fontSize: 14 }}>
+        <div className="muted" style={{ fontSize: 15 }}>
           {mode === 'prompt' ? (
             <>Ajoute Tanca à ton écran d’accueil : elle s’ouvre comme une app et te prévient quand c’est ton tour.</>
           ) : (

@@ -161,7 +161,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
           <div className="field">
             <label>Je donne</label>
             <ResPicker kinds={kinds} value={give} onPick={(r) => (setGive(r), setCount(1))} disabled={(r) => (hand[r] ?? 0) < tradeRate(view, me, r)} />
-            <span className="faint" style={{ fontSize: 13 }}>
+            <span className="faint" style={{ fontSize: 15 }}>
               Taux :{' '}
               {kinds.map((r) => `${RESOURCE_LABEL[r]} ${tradeRate(view, me, r)}:1`).join(' · ')}
             </span>
@@ -223,7 +223,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
             <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} style={{ marginTop: 3, accentColor: 'var(--accent)' }} />
             <span>
               <strong style={{ fontWeight: 600 }}>Conclure avec le premier qui accepte</strong>
-              <span className="faint" style={{ display: 'block', fontSize: 13 }}>
+              <span className="faint" style={{ display: 'block', fontSize: 15 }}>
                 {auto
                   ? "L'échange se fait dès qu'un joueur accepte, même si tu n'es plus là. Pratique en différé."
                   : 'Tu choisiras toi-même avec qui conclure parmi ceux qui acceptent.'}{' '}
@@ -264,16 +264,16 @@ export function OfferPanel({ view, act, notify }: { view: GameView; act: Act; no
   };
   return (
     <div className="offer">
-      <div className="row" style={{ fontSize: 14 }}>
+      <div className="row" style={{ fontSize: 15 }}>
         <span className="dot" style={{ background: from.color }} />
         <strong className="grow">{mine ? 'Ton offre' : `Offre de ${from.name}`}</strong>
         {t.auto && <span className="chip">au premier qui accepte</span>}
       </div>
-      <div className="row" style={{ fontSize: 14 }}>
+      <div className="row" style={{ fontSize: 15 }}>
         <span className="muted">{mine ? 'Tu donnes' : 'Tu reçois'}</span>
         <Cost cost={t.give} />
       </div>
-      <div className="row" style={{ fontSize: 14 }}>
+      <div className="row" style={{ fontSize: 15 }}>
         <span className="muted">{mine ? 'Tu demandes' : 'Tu donnes'}</span>
         <Cost cost={t.get} />
       </div>
@@ -281,7 +281,7 @@ export function OfferPanel({ view, act, notify }: { view: GameView; act: Act; no
         <div className="col" style={{ gap: 6 }}>
           {view.players.map((p, i) =>
             i === me ? null : (
-              <div key={i} className="row" style={{ fontSize: 14 }}>
+              <div key={i} className="row" style={{ fontSize: 15 }}>
                 <span className="dot" style={{ background: p.color }} />
                 <span className="grow">{p.name}</span>
                 {t.responses[i] === true ? (
@@ -342,7 +342,7 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
   return (
     <div className="floating popover">
       <div className="row">
-        <h2 className="grow" style={{ fontSize: 16 }}>
+        <h2 className="grow" >
           Cartes développement
         </h2>
         <button className="btn ghost icon sm" onClick={onClose} aria-label="Fermer">
@@ -356,7 +356,7 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
             <div style={{ fontWeight: 600 }}>
               {DEV_LABEL[card]} {g.total > 1 && <span className="faint">×{g.total}</span>}
             </div>
-            <div className="muted" style={{ fontSize: 13 }}>
+            <div className="muted" style={{ fontSize: 15 }}>
               {DEV_HELP[card]}
             </div>
           </div>
@@ -372,7 +372,7 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
           )}
         </div>
       ))}
-      <div className="row faint" style={{ fontSize: 13 }}>
+      <div className="row faint" style={{ fontSize: 15 }}>
         <span className="grow">Pioche : {view.devDeckCount} cartes</span>
         <button className="btn sm" disabled={!canAct || !view.rolled || !!view.pending || !affordable || view.devDeckCount === 0} onClick={() => act({ type: 'buyDev' }).then((r) => !r.ok && notify(r.error ?? 'Erreur', true))}>
           Acheter <Cost cost={COSTS.dev} />
@@ -412,7 +412,7 @@ export function StatsPanel({ view, onClose }: { view: GameView; onClose: () => v
   return (
     <div className="floating popover">
       <div className="row">
-        <h2 className="grow" style={{ fontSize: 16 }}>
+        <h2 className="grow" >
           Lancers de dés
         </h2>
         <button className="btn ghost icon sm" onClick={onClose} aria-label="Fermer">
@@ -428,7 +428,7 @@ export function StatsPanel({ view, onClose }: { view: GameView; onClose: () => v
           </div>
         ))}
       </div>
-      <span className="faint" style={{ fontSize: 13 }}>
+      <span className="faint" style={{ fontSize: 15 }}>
         {total} lancers · banque : {kindsOf(view).map((r) => `${RESOURCE_LABEL[r]} ${view.bank[r] ?? 0}`).join(', ')}
       </span>
     </div>
@@ -438,7 +438,7 @@ export function StatsPanel({ view, onClose }: { view: GameView; onClose: () => v
 export function RulesDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Règles de Tanca" onClose={onClose} wide>
-      <div className="col muted" style={{ gap: 10, fontSize: 14.5 }}>
+      <div className="rules">
         <p style={{ margin: 0 }}>
           Les règles sont celles du jeu de colons classique, en différé : chacun dispose d'un temps limité (24 h par défaut) pour jouer son tour. Passé ce délai, le serveur
           joue à sa place : il lance les dés, défausse au hasard si besoin et passe la main.

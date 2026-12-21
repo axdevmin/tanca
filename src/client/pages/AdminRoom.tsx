@@ -102,7 +102,7 @@ export function AdminRoom({ room, onClose }: { room: RoomSummary; onClose: () =>
               <div className="field">
                 <label htmlFor="at">Temps par tour</label>
                 <TurnTimeSelect id="at" v={v} set={set} />
-                <span className="faint" style={{ fontSize: 12.5 }}>
+                <span className="faint" style={{ fontSize: 15 }}>
                   La partie a commencé : les règles et les sièges ne changent plus.
                 </span>
               </div>

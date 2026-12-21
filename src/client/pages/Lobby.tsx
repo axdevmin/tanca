@@ -2,12 +2,10 @@ import { InstallBanner } from '../InstallBanner';
 import { useEffect, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import type { RoomSummary } from '../../shared/api';
-import { ago, api, creds, listRooms, owners, navigate, remaining, turnLabel } from '../api';
+import { ago, api, creds, listRooms, owners, navigate, remaining } from '../api';
 import { AdminRoom } from './AdminRoom';
 import { DEFAULT_SETTINGS, RoomFields, settingsBody, type RoomSettings } from './RoomForm';
-import { Icon, Logo, Modal } from '../ui';
-
-const STATUS: Record<RoomSummary['status'], string> = { waiting: 'En attente de joueurs', playing: 'En cours', ended: 'Terminée' };
+import { Icon, Logo, Modal, Wordmark } from '../ui';
 
 export function Lobby() {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
@@ -32,50 +30,91 @@ export function Lobby() {
     else setJoining(r);
   };
 
-  const myRooms = (rooms ?? []).filter((r) => mine[r.id]);
-  const others = (rooms ?? []).filter((r) => !mine[r.id]);
+  const list = rooms ?? [];
+  const isMine = (r: RoomSummary) => !!mine[r.id];
+  const toPlay = list.filter((r) => isMine(r) && !r.paused && r.waitingFor.includes(mine[r.id].name));
+  const running = list.filter((r) => isMine(r) && !toPlay.includes(r) && r.status !== 'ended');
+  const joinable = list.filter((r) => !isMine(r) && r.status === 'waiting');
+  const watch = list.filter((r) => !isMine(r) && r.status === 'playing');
+  const ended = list.filter((r) => r.status === 'ended');
+  const rows = (rs: RoomSummary[]) => (
+    <div className="room-list">
+      {rs.map((r) => (
+        <RoomItem key={r.id} r={r} onOpen={() => open(r)} onAdmin={() => setAdmin(r)} />
+      ))}
+    </div>
+  );
 
   return (
     <div className="page">
-      <div className="topnav">
-        <div className="brand">
-          <Logo />
-          <div>
-            <h1>Tanca</h1>
-            <small>Un tour par jour, à ton rythme.</small>
-          </div>
-        </div>
-        <div className="row">
-          <button className="btn ghost" onClick={() => api('POST', '/api/logout').then(() => location.reload())}>
-            Se déconnecter
-          </button>
-          <button className="btn primary" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={18} /> Créer un salon
-          </button>
-        </div>
-      </div>
+      <header className="topnav">
+        <h1 className="brand">
+          <Logo size={62} />
+          <Wordmark height={32} />
+        </h1>
+        <button className="btn primary" onClick={() => setCreating(true)}>
+          <Icon name="plus" size={18} /> Créer
+        </button>
+      </header>
 
       <InstallBanner />
 
-      <section className="col" style={{ gap: 12 }}>
-        <h2 style={{ fontSize: 18 }}>Mes parties</h2>
-        {rooms === null ? (
-          <p className="muted">Chargement…</p>
-        ) : myRooms.length === 0 ? (
-          <div className="card muted">Tu n'as pas encore de siège. Crée un salon ou rejoins celui d'un ami.</div>
-        ) : (
-          myRooms.map((r) => <RoomItem key={r.id} r={r} me={mine[r.id]?.name} onOpen={() => open(r)} onAdmin={() => setAdmin(r)} />)
-        )}
-      </section>
-
-      {others.length > 0 && (
-        <section className="col" style={{ gap: 12 }}>
-          <h2 style={{ fontSize: 18 }}>Autres salons</h2>
-          {others.map((r) => (
-            <RoomItem key={r.id} r={r} onOpen={() => open(r)} onAdmin={() => setAdmin(r)} />
-          ))}
-        </section>
+      {rooms === null ? (
+        <div className="col" aria-busy="true" aria-label="Chargement des parties">
+          <div className="skeleton" style={{ height: 180 }} />
+          <div className="skeleton" />
+          <div className="skeleton" />
+        </div>
+      ) : (
+        <main className="lobby">
+          {toPlay.length > 0 && (
+            <section className="wide" aria-label="À toi de jouer">
+              <div className="turns">
+                {toPlay.map((r, i) => (
+                  <TurnCard small={i > 0} key={r.id} r={r} onOpen={() => open(r)} />
+                ))}
+              </div>
+            </section>
+          )}
+          <section>
+            <h2>{toPlay.length ? 'Tes autres parties' : 'Tes parties'}</h2>
+            {running.length ? (
+              rows(running)
+            ) : (
+              <div className="empty">
+                <span>{toPlay.length ? 'Rien d’autre en cours.' : 'Aucune partie en cours. Crée un salon, choisis les sièges et complète la table avec des bots si tu veux jouer tout de suite.'}</span>
+                {!toPlay.length && (
+                  <button className="btn" onClick={() => setCreating(true)}>
+                    Créer un salon
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+          <section>
+            <h2>Salons à rejoindre</h2>
+            {joinable.length ? rows(joinable) : <div className="empty">Aucun salon n’attend de joueur.</div>}
+          </section>
+          {watch.length > 0 && (
+            <section>
+              <h2>À regarder</h2>
+              {rows(watch)}
+            </section>
+          )}
+          {ended.length > 0 && (
+            <section>
+              <h2>Terminées</h2>
+              {rows(ended)}
+            </section>
+          )}
+        </main>
       )}
+
+      <footer>
+        <button className="btn ghost sm" style={{ marginLeft: -14 }} onClick={() => api('POST', '/api/logout').then(() => location.reload())}>
+          Se déconnecter
+        </button>
+      </footer>
 
       {creating && <CreateRoom onClose={() => setCreating(false)} />}
       {admin && <AdminRoom room={admin} onClose={() => setAdmin(null)} />}
@@ -84,43 +123,67 @@ export function Lobby() {
   );
 }
 
-function RoomItem({ r, me, onOpen, onAdmin }: { r: RoomSummary; me?: string; onOpen: () => void; onAdmin: () => void }) {
-  const myTurn = me && r.waitingFor.includes(me);
+const extensionOf = (r: RoomSummary) => (r.ck ? 'Cités et Remparts' : r.scenario ? 'Archipel' : null);
+
+const SeatDots = ({ r }: { r: RoomSummary }) => (
+  <span className="seat-dots" aria-hidden="true">
+    {r.seats.map((s) => (
+      <span key={s.idx} className={`dot ${s.claimed ? '' : 'open'}`} style={s.claimed ? { background: s.color } : undefined} />
+    ))}
+  </span>
+);
+
+function TurnCard({ r, onOpen, small }: { r: RoomSummary; onOpen: () => void; small: boolean }) {
+  return (
+    <article className={`turn-card ${small ? 'small' : ''}`}>
+      <div className="when">
+        <strong>À toi de jouer</strong>
+        {r.deadline && <span>{remaining(r.deadline - Date.now(), r.mode === 'live')} restantes</span>}
+      </div>
+      <h2>{r.name}</h2>
+      <p>{[r.turnNumber ? `Tour ${r.turnNumber}` : 'Mise en place', extensionOf(r), r.mode === 'live' ? 'en direct' : null].filter(Boolean).join(' · ')}</p>
+      <div className="foot">
+        <SeatDots r={r} />
+        <button className="btn primary" onClick={onOpen}>
+          Jouer mon tour
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function RoomItem({ r, onOpen, onAdmin }: { r: RoomSummary; onOpen: () => void; onAdmin: () => void }) {
+  const free = r.seats.filter((s) => !s.claimed).length;
+  const state =
+    r.status === 'waiting'
+      ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}`
+      : r.status === 'ended'
+        ? `Finie ${ago(r.updatedAt)}`
+        : r.paused
+          ? 'En pause'
+          : `On attend ${r.waitingFor.join(', ')}`;
+  const meta = [state, extensionOf(r), r.status === 'ended' ? null : r.mode === 'live' ? 'en direct' : 'en différé'].filter(Boolean).join(' · ');
   return (
     <div className="room-row">
-    <button className="room-item" onClick={onOpen}>
-      <div className="seat-dots">
-        {r.seats.map((s) => (
-          <span key={s.idx} className="dot" style={{ background: s.claimed ? s.color : 'transparent', border: s.claimed ? 0 : '1.5px dashed #555' }} />
-        ))}
-      </div>
-      <div className="grow">
-        <div className="room-name">
-          {r.name}
-          {r.locked && (
-            <span role="img" aria-label="Protégé par un mot de passe" title="Protégé par un mot de passe">
-              <Icon name="lock" size={15} />
-            </span>
-          )}
-        </div>
-        <div className="muted" style={{ fontSize: 13.5 }}>
-          {r.mode === 'live' ? 'Direct' : 'Différé'} · {STATUS[r.status]}
-          {r.status === 'waiting' && ` · ${r.seats.filter((s) => s.claimed).length}/${r.seats.length} joueurs`}
-          {r.paused && ' · en pause'}
-          {r.status === 'playing' && !r.paused && r.waitingFor.length > 0 && ` · on attend ${r.waitingFor.join(', ')}`}
-          {r.status === 'playing' && !r.paused && r.deadline && r.mode === 'async' && ` · ${remaining(r.deadline - Date.now())} restantes`}
-          {' · '}
-          {ago(r.updatedAt)}
-        </div>
-      </div>
-      {myTurn ? <span className="chip accent">À toi de jouer</span> : me ? <span className="chip">{me}</span> : null}
-      <Icon name="chevron" />
-    </button>
-    {(r.locked || owners.has(r.id)) && (
-      <button className="btn ghost icon" onClick={onAdmin} aria-label={`Administrer ${r.name}`} title="Administrer">
-        <Icon name="gear" />
+      <button className="room-item" onClick={onOpen}>
+        <span className="grow">
+          <span className="room-name">
+            {r.name}
+            {r.locked && (
+              <span role="img" aria-label="Protégé par un mot de passe" title="Protégé par un mot de passe">
+                <Icon name="lock" size={16} />
+              </span>
+            )}
+          </span>
+          <small>{meta}</small>
+        </span>
+        <SeatDots r={r} />
       </button>
-    )}
+      {(r.locked || owners.has(r.id)) && (
+        <button className="btn ghost icon sm" onClick={onAdmin} aria-label={`Administrer ${r.name}`} title="Administrer">
+          <Icon name="gear" />
+        </button>
+      )}
     </div>
   );
 }
@@ -157,14 +220,14 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
           <div className="field grow" style={{ minWidth: 200 }}>
             <label htmlFor="rp">Mot de passe du salon</label>
             <input id="rp" className="input" type="text" autoComplete="off" placeholder="Facultatif" value={pw} onChange={(e) => setPw(e.target.value)} />
-            <span className="faint" style={{ fontSize: 12.5 }}>
+            <span className="faint" style={{ fontSize: 15 }}>
               {pw.length === 0 ? 'Sans mot de passe, tous ceux qui ont accès au site peuvent entrer.' : pw.length < 3 ? '3 caractères au moins.' : 'Il sera demandé pour entrer dans le salon.'}
             </span>
           </div>
         </div>
         <RoomFields v={v} set={(p) => setV({ ...v, ...p })} />
         {err && <div className="error">{err}</div>}
-        <button className="btn primary lg" disabled={!name.trim() || (pw.length > 0 && pw.length < 3) || busy}>
+        <button className="btn primary lg stick" disabled={!name.trim() || (pw.length > 0 && pw.length < 3) || busy}>
           Créer et choisir mon siège
         </button>
       </form>

@@ -118,7 +118,7 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
   return (
     <>
         <div className="field">
-          <label>Rythme</label>
+          <span className="legend">Rythme</span>
           <Segmented
             label="Rythme de la partie"
             value={v.mode}
@@ -135,6 +135,50 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
             <label htmlFor="rt">Temps par tour</label>
             <TurnTimeSelect id="rt" v={v} set={set} />
           </div>
+        </div>
+
+        <div className="field">
+          <span className="legend">Sièges</span>
+          <div className="col" style={{ gap: 6 }}>
+            {seats.map(({ kind: k, player }, i) => (
+              <div key={i} className="row">
+                <span className="dot" style={{ background: PLAYER_COLORS[i], }} />
+                <span style={{ width: 54 }} className="muted">
+                  {PLAYER_COLOR_NAMES[i]}
+                </span>
+                <select
+                  className="input grow"
+                  aria-label={`Siège ${PLAYER_COLOR_NAMES[i]}`}
+                  value={k}
+                  onChange={(e) => setSeats(seats.map((x, j) => (j === i ? { ...x, kind: e.target.value as SeatKind } : x)))}
+                >
+                  {(Object.keys(SEAT_LABEL) as SeatKind[]).map((o) => (
+                    <option key={o} value={o} disabled={o !== 'human' && humans === 1 && k === 'human'}>
+                      {o === 'human' && player ? `${player} (assis)` : SEAT_LABEL[o]}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="btn ghost icon sm" aria-label="Retirer ce siège" disabled={seats.length <= 2 || (k === 'human' && humans === 1)} onClick={() => setSeats(seats.filter((_, j) => j !== i))}>
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+            ))}
+            {seats.length < maxSeats && (
+              <button type="button" className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setSeats([...seats, { from: null, kind: 'human' }])}>
+                <Icon name="plus" size={16} /> Ajouter un siège
+              </button>
+            )}
+          </div>
+          <span className="faint" style={{ fontSize: 15 }}>
+            {humans === 1 ? 'Partie en solo contre les bots : elle démarre dès que tu prends ton siège.' : `La partie démarre quand les ${humans} joueurs ont pris leur siège.`}
+            {seats.length > 4 && ' Grande tablée : plateau de 30 cases et phase de construction spéciale après chaque tour.'}
+            {v.dice === 'deck' && ' Paquet du destin : 36 cartes réparties comme deux dés, rebattues à la carte Nouvel An.'}
+            {v.ck && ' Cités et Remparts : marchandises, chevaliers contre les barbares, améliorations de ville et cartes progrès (4 joueurs au plus).'}
+            {v.scenario && ` Archipel, ${SCENARIOS[v.scenario].name} : ${SCENARIOS[v.scenario].summary} (4 joueurs au plus)`}
+          </span>
+        </div>
+
+        <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <div className="field grow" style={{ minWidth: 160 }}>
             <label htmlFor="rx">Extension</label>
             <select id="rx" className="input" value={v.ck ? 'ck' : v.scenario} onChange={(e) => pickExtension(e.target.value as ScenarioId | '' | 'ck')}>
@@ -165,51 +209,10 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
             </select>
           </div>
           )}
-          <div className="field" style={{ width: 130 }}>
+          <div className="field" style={{ width: 160 }}>
             <label htmlFor="rv">Points pour gagner</label>
             <input id="rv" className="input" type="number" min={5} max={20} value={v.vp} onChange={(e) => set({ vp: Math.max(5, Math.min(20, Number(e.target.value) || 10)) })} />
           </div>
-        </div>
-
-        <div className="field">
-          <label>Sièges</label>
-          <div className="col" style={{ gap: 6 }}>
-            {seats.map(({ kind: k, player }, i) => (
-              <div key={i} className="row">
-                <span className="dot" style={{ background: PLAYER_COLORS[i], width: 14, height: 14 }} />
-                <span style={{ width: 60 }} className="muted">
-                  {PLAYER_COLOR_NAMES[i]}
-                </span>
-                <select
-                  className="input grow"
-                  aria-label={`Siège ${PLAYER_COLOR_NAMES[i]}`}
-                  value={k}
-                  onChange={(e) => setSeats(seats.map((x, j) => (j === i ? { ...x, kind: e.target.value as SeatKind } : x)))}
-                >
-                  {(Object.keys(SEAT_LABEL) as SeatKind[]).map((o) => (
-                    <option key={o} value={o} disabled={o !== 'human' && humans === 1 && k === 'human'}>
-                      {o === 'human' && player ? `${player} (assis)` : SEAT_LABEL[o]}
-                    </option>
-                  ))}
-                </select>
-                <button type="button" className="btn ghost icon sm" aria-label="Retirer ce siège" disabled={seats.length <= 2 || (k === 'human' && humans === 1)} onClick={() => setSeats(seats.filter((_, j) => j !== i))}>
-                  <Icon name="x" size={16} />
-                </button>
-              </div>
-            ))}
-            {seats.length < maxSeats && (
-              <button type="button" className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setSeats([...seats, { from: null, kind: 'human' }])}>
-                <Icon name="plus" size={16} /> Ajouter un siège
-              </button>
-            )}
-          </div>
-          <span className="faint" style={{ fontSize: 12.5 }}>
-            {humans === 1 ? 'Partie en solo contre les bots : elle démarre dès que tu prends ton siège.' : `La partie démarre quand les ${humans} joueurs ont pris leur siège.`}
-            {seats.length > 4 && ' Grande tablée : plateau de 30 cases et phase de construction spéciale après chaque tour.'}
-            {v.dice === 'deck' && ' Paquet du destin : 36 cartes réparties comme deux dés, rebattues à la carte Nouvel An.'}
-            {v.ck && ' Cités et Remparts : marchandises, chevaliers contre les barbares, améliorations de ville et cartes progrès (4 joueurs au plus).'}
-            {v.scenario && ` Archipel, ${SCENARIOS[v.scenario].name} : ${SCENARIOS[v.scenario].summary} (4 joueurs au plus)`}
-          </span>
         </div>
 
     </>
