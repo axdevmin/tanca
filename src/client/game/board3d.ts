@@ -11,7 +11,7 @@ import { RESOURCE_COLOR, RESOURCE_LABEL } from '../../shared/types';
 export type Mode =
   | { kind: 'none' }
   | { kind: 'settlement' | 'city'; vertices: number[] }
-  | { kind: 'road'; edges: number[] }
+  | { kind: 'road'; edges: number[]; shipEdges?: number[] }
   | { kind: 'robber'; tiles: number[] };
 
 export interface BoardHandlers {
@@ -28,6 +28,9 @@ const PALETTE: Record<Terrain, { top: string; body: string; side: string }> = {
   hills: { top: '#e3895c', body: '#c9714a', side: '#8a4a30' },
   mountains: { top: '#bfc3cc', body: '#a2a7b2', side: '#5f6470' },
   desert: { top: '#5d4b66', body: '#4b3d54', side: '#2e2535' },
+  gold: { top: '#86b862', body: '#6f9c50', side: '#3f6330' },
+  fog: { top: '#d9dde6', body: '#b5bbc7', side: '#7d8494' },
+  sea: { top: '#2f97b8', body: '#2f97b8', side: '#2f97b8' },
 };
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -48,6 +51,25 @@ function hexPrism(radius: number, height: number) {
 }
 
 const GEO = {
+  shipHull: (() => {
+    const g = new THREE.BoxGeometry(0.42, 0.1, 0.16);
+    const p = g.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      // Coque effilée à l'avant et resserrée en bas.
+      if (p.getY(i) < 0) p.setZ(i, p.getZ(i) * 0.55);
+      if (p.getX(i) > 0) p.setZ(i, p.getZ(i) * 0.35);
+    }
+    g.computeVertexNormals();
+    return g;
+  })(),
+  shipMast: new THREE.CylinderGeometry(0.012, 0.012, 0.36, 5),
+  sail: (() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, -0.1, 0, 0, 0.17, 0, 0.16, -0.1, 0], 3));
+    g.computeVertexNormals();
+    return g;
+  })(),
+  flag: new THREE.BoxGeometry(0.1, 0.05, 0.01),
   trunk: new THREE.CylinderGeometry(0.025, 0.035, 0.1, 5),
   tree: new THREE.ConeGeometry(0.11, 0.3, 5),
   tree2: new THREE.ConeGeometry(0.08, 0.2, 5),
@@ -212,6 +234,9 @@ export class BoardView {
   private seaGroup = new THREE.Group();
   /** Facteur d'échelle du plateau (1 = 19 cases, plus pour la Grande tablée). */
   private extent = 1;
+  private seaScale = 1;
+  private pirate = new THREE.Group();
+  private pirateTile = -1;
   private boats: THREE.Group[] = [];
   private robber = new THREE.Group();
   private robberTile = -1;
@@ -253,7 +278,8 @@ export class BoardView {
 
     this.buildEnvironment();
     this.scene.add(this.world);
-    this.world.add(this.pieces, this.markers, this.fx, this.robber);
+    this.world.add(this.pieces, this.markers, this.fx, this.robber, this.pirate);
+    this.buildPirate();
     this.buildRobber();
 
     const dom = this.renderer.domElement;
@@ -383,10 +409,10 @@ export class BoardView {
     const c = new THREE.Color();
     const n = this.seaBase.length / 3;
     for (let i = 0; i < n; i++) {
-      const x = this.seaBase[i * 3] * this.extent;
-      const z = this.seaBase[i * 3 + 2] * this.extent;
+      const x = this.seaBase[i * 3] * this.seaScale;
+      const z = this.seaBase[i * 3 + 2] * this.seaScale;
       let d = Infinity;
-      for (const t of board.tiles) d = Math.min(d, Math.hypot(x - t.x, z - t.y));
+      for (const t of board.tiles) if (t.terrain !== 'sea') d = Math.min(d, Math.hypot(x - t.x, z - t.y));
       const k = Math.min(1, Math.max(0, (d - 1.0) / 1.1));
       if (k < 0.5) c.lerpColors(shallow, mid, k * 2);
       else c.lerpColors(mid, deep, Math.min(1, (k - 0.5) * 1.4));
@@ -396,6 +422,49 @@ export class BoardView {
       col.setXYZ(i, c.r, c.g, c.b);
     }
     col.needsUpdate = true;
+  }
+
+  /** Un petit navire : coque, mât et voile aux couleurs du joueur. */
+  private boat(sail: string, hull = '#6b4630', scale = 1) {
+    const g = new THREE.Group();
+    const h = new THREE.Mesh(GEO.shipHull, mat(hull));
+    h.position.y = 0.05;
+    const mast = new THREE.Mesh(GEO.shipMast, mat('#4a3324'));
+    mast.position.y = 0.22;
+    const s = new THREE.Mesh(GEO.sail, mat(sail, { side: THREE.DoubleSide }));
+    s.position.set(0.02, 0.24, 0);
+    g.add(h, mast, s);
+    g.scale.setScalar(scale);
+    g.traverse((o) => (o.castShadow = true));
+    return g;
+  }
+
+  private buildPirate() {
+    const b = this.boat('#1d1a22', '#2a2026', 1.5);
+    const flag = new THREE.Mesh(GEO.flag, mat('#d9473b'));
+    flag.position.set(0, 0.62, 0);
+    b.add(flag);
+    this.pirate.add(b);
+    this.pirate.visible = false;
+  }
+
+  /** Position d'une pièce sur une arête : un navire glisse vers le large. */
+  private edgeSpot(edge: number, sea: boolean) {
+    const board = this.board!;
+    const e = board.edges[edge];
+    const a = board.vertices[e.a];
+    const b = board.vertices[e.b];
+    let x = (a.x + b.x) / 2;
+    let z = (a.y + b.y) / 2;
+    if (sea) {
+      const land = e.tiles.map((t) => board.tiles[t]).filter((t) => t.terrain !== 'sea' && t.terrain !== 'fog');
+      const water = e.tiles.map((t) => board.tiles[t]).filter((t) => t.terrain === 'sea');
+      if (land.length && water.length) {
+        x += (water[0].x - x) * 0.28;
+        z += (water[0].y - z) * 0.28;
+      }
+    }
+    return { x, z, rot: -Math.atan2(b.y - a.y, b.x - a.x), y: sea ? 0.0 : TOP };
   }
 
   private buildRobber() {
@@ -420,16 +489,38 @@ export class BoardView {
   // ───────────────────── Plateau ─────────────────────
 
   setBoard(board: Board) {
-    const key = board.tiles.map((t) => `${t.terrain}${t.number}`).join(',') + board.ports.map((p) => p.kind + p.edge).join(',');
+    const tileKey = (t: Board['tiles'][number]) => `${t.terrain}${t.number}`;
+    const layout = board.tiles.map((t) => `${t.q},${t.r}`).join(';') + board.ports.map((p) => p.kind + p.edge).join(',');
+    const key = layout + '|' + board.tiles.map(tileKey).join(',');
     if (key === this.boardKey) return;
+    // Même carte, quelques cases révélées : on ne remplace que celles-ci.
+    if (this.board && this.boardKey.startsWith(layout + '|') && this.tiles.length === board.tiles.length) {
+      const old = this.board;
+      this.boardKey = key;
+      this.board = board;
+      board.tiles.forEach((t, i) => {
+        if (tileKey(t) === tileKey(old.tiles[i])) return;
+        this.world.remove(this.tiles[i].group);
+        const obj = this.buildTile(t.id, t.terrain, t.number);
+        obj.group.position.set(t.x, -0.8, t.y);
+        this.tween(700, (k) => (obj.group.position.y = -0.8 + 0.8 * easeOutBack(k)));
+        this.world.add(obj.group);
+        this.tiles[i] = obj;
+      });
+      this.colorSea(board);
+      return;
+    }
     this.boardKey = key;
     this.board = board;
     // Mer et caméra s'adaptent à la taille de l'île.
-    const reach = Math.max(...board.tiles.map((t) => Math.hypot(t.x, t.y))) + 1;
+    const reach = Math.max(...board.tiles.filter((t) => t.terrain !== 'sea').map((t) => Math.hypot(t.x, t.y))) + 1.6;
     const extent = Math.max(1, reach / (Math.sqrt(12) + 1));
     if (extent !== this.extent) {
       this.extent = extent;
-      this.seaGroup.scale.set(extent, 1, extent);
+      const seaReach = Math.max(...board.tiles.map((t) => Math.hypot(t.x, t.y))) + 1;
+      const seaScale = Math.max(extent, seaReach / 6.5);
+      this.seaGroup.scale.set(seaScale, 1, seaScale);
+      this.seaScale = seaScale;
       this.resetCamera(false);
     }
     this.colorSea(board);
@@ -466,6 +557,15 @@ export class BoardView {
     const group = new THREE.Group();
     const lift = new THREE.Group();
     group.add(lift);
+
+    if (terrain === 'sea') {
+      // Case de mer : invisible, mais cliquable (corsaire) ; un léger reflet au survol.
+      const top = new THREE.Mesh(hexPrism(0.98, 0.02), new THREE.MeshStandardMaterial({ color: '#bfefff', transparent: true, opacity: 0, depthWrite: false, emissive: '#000000' }));
+      top.position.y = 0.0;
+      top.userData = { kind: 'tile', id };
+      lift.add(top);
+      return { group, lift, top, token: null, hover: 0, liftTarget: 0 };
+    }
 
     // Liseré d'écume autour de l'île : seul son bord dépasse du sable.
     const foam = new THREE.Mesh(hexPrism(1.13, 0.04), FOAM);
@@ -638,6 +738,40 @@ export class BoardView {
         for (const [x, z] of spots(3, 0.55, 0.72)) add(DECO.rock, '#737a88', x, y0 + 0.03, z, 0.8 + rng.next() * 0.6, 0.7, 1, rng.next() * 3);
         break;
       }
+      case 'gold': {
+        // Une rivière d'or qui serpente et quelques pépites.
+        const river = new THREE.Group();
+        for (let i = -4; i <= 4; i++) {
+          const seg = new THREE.Mesh(DECO.row, mat('#f3c443', { emissive: '#7a5410' }));
+          const x = i * 0.16;
+          seg.scale.set(0.2, 0.35, 0.9);
+          seg.position.set(x, y0 + 0.012, Math.sin(i * 0.9) * 0.16);
+          seg.rotation.y = -Math.cos(i * 0.9) * 0.5;
+          river.add(seg);
+        }
+        river.rotation.y = rng.next() * Math.PI;
+        // Le jeton reste lisible : la rivière passe au bord.
+        river.position.z = 0.42;
+        parent.add(river);
+        for (const [x, z] of spots(6, 0.45, 0.72)) {
+          const n = add(DECO.rock, '#f1c232', x, y0 + 0.04, z, 0.7 + rng.next() * 0.4, 0.7, 0.8, rng.next() * 3);
+          (n.material as THREE.MeshStandardMaterial).metalness = 0.6;
+        }
+        for (const [x, z] of spots(3, 0.5, 0.72)) add(DECO.tuft, '#5f9a48', x, y0 + 0.03, z, 1, 1, 1, rng.next() * 3);
+        break;
+      }
+      case 'fog': {
+        const mist = new THREE.MeshStandardMaterial({ color: '#eef0f6', transparent: true, opacity: 0.85, flatShading: true });
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2 + rng.next();
+          const r = i === 0 ? 0 : 0.3 + rng.next() * 0.3;
+          const m = new THREE.Mesh(GEO.mist, mist);
+          m.position.set(Math.cos(a) * r, y0 + 0.08 + rng.next() * 0.1, Math.sin(a) * r);
+          m.scale.set(1.6 + rng.next(), 0.7, 1.3 + rng.next() * 0.6);
+          parent.add(m);
+        }
+        break;
+      }
       case 'desert': {
         const pit = new THREE.Mesh(DECO.pit, mat('#2c2236'));
         pit.position.y = y0 + 0.002;
@@ -718,6 +852,18 @@ export class BoardView {
       m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
       this.addPiece(key, m);
     }
+    for (const [eid, owner] of Object.entries(view.ships ?? {})) {
+      const key = `s${eid}:${owner}`;
+      seen.add(key);
+      if (this.pieceKeys.has(key)) continue;
+      const spot = this.edgeSpot(Number(eid), true);
+      const color = this.colors[owner];
+      // Coque aux couleurs du joueur, voile claire : lisible de loin.
+      const boat = this.boat('#fbf7ee', color, 1.55);
+      boat.position.set(spot.x, spot.y, spot.z);
+      boat.rotation.y = spot.rot;
+      this.addPiece(key, boat);
+    }
     for (const [vid, b] of Object.entries(view.buildings)) {
       const key = `${b.kind}${vid}:${b.owner}`;
       seen.add(key);
@@ -769,6 +915,24 @@ export class BoardView {
       }
       this.robberTile = view.robber;
     }
+
+    const pt = view.pirate ?? null;
+    if (pt === null) this.pirate.visible = false;
+    else if (this.pirateTile !== pt) {
+      const t = board.tiles[pt];
+      const to = new THREE.Vector3(t.x, 0.0, t.y);
+      if (!this.pirate.visible) {
+        this.pirate.position.copy(to);
+        this.pirate.visible = true;
+      } else {
+        const from = this.pirate.position.clone();
+        this.tween(1100, (k) => {
+          this.pirate.position.lerpVectors(from, to, easeInOut(k));
+          this.pirate.rotation.y = Math.sin(k * Math.PI) * 0.6;
+        });
+      }
+      this.pirateTile = pt;
+    }
   }
 
   private addPiece(key: string, obj: THREE.Object3D) {
@@ -795,6 +959,7 @@ export class BoardView {
     this.markers.clear();
     if (!this.board) return;
     const markMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 });
+    const seaMat = new THREE.MeshStandardMaterial({ color: '#e8fbff', emissive: '#9be7ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.9 });
     if (mode.kind === 'settlement' || mode.kind === 'city') {
       for (const id of mode.vertices) {
         const v = this.board.vertices[id];
@@ -804,13 +969,13 @@ export class BoardView {
         this.markers.add(m);
       }
     } else if (mode.kind === 'road') {
-      for (const id of mode.edges) {
-        const e = this.board.edges[id];
-        const a = this.board.vertices[e.a];
-        const b = this.board.vertices[e.b];
-        const m = new THREE.Mesh(GEO.edgeMarker, markMat);
-        m.position.set((a.x + b.x) / 2, TOP + 0.04, (a.y + b.y) / 2);
-        m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+      const sea = new Set(mode.shipEdges ?? []);
+      for (const id of [...mode.edges, ...(mode.shipEdges ?? []).filter((e) => !mode.edges.includes(e))]) {
+        const onSea = sea.has(id) && !mode.edges.includes(id);
+        const spot = this.edgeSpot(id, onSea);
+        const m = new THREE.Mesh(GEO.edgeMarker, onSea ? seaMat : markMat);
+        m.position.set(spot.x, spot.y + 0.04, spot.z);
+        m.rotation.y = spot.rot;
         m.userData = { kind: 'edge', id, pulse: true };
         this.markers.add(m);
       }
@@ -852,7 +1017,7 @@ export class BoardView {
     this.tween(1400, (k) => {
       const s = Math.sin(k * Math.PI);
       m.emissive.setRGB(s * 0.35, s * 0.28, s * 0.1);
-      t.lift.position.y = s * 0.12;
+      t.liftTarget = s * 0.12;
     });
   }
 
@@ -991,7 +1156,7 @@ export class BoardView {
       const robberable = this.mode.kind === 'robber' && this.mode.tiles.includes(i);
       const target = i === this.selectedTile ? 0.2 : i === hoverTile && (this.mode.kind === 'none' || robberable) ? 0.14 : robberable ? 0.05 : 0;
       obj.hover += (target - obj.hover) * 0.18;
-      obj.group.children[2].position.y = obj.hover; // groupe « lift »
+      obj.lift.position.y = obj.hover + obj.liftTarget;
     });
 
     // Marqueurs qui respirent.

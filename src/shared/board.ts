@@ -24,7 +24,7 @@ export class Rng {
   }
 }
 
-const SQ3 = Math.sqrt(3);
+export const SQ3 = Math.sqrt(3);
 
 /** Hexagones à sommet plat : coordonnées axiales vers le plan (rayon 1). */
 export function hexCenter(q: number, r: number) {
@@ -140,44 +140,7 @@ export function generateBoard(rng: Rng, kind: BoardKind = 'random', size: BoardS
     return { id, q, r, x: c.x, y: c.y + offY, terrain: terrainAt(q, r, id), number: null, vertices: [], edges: [] };
   });
 
-  // Sommets et arêtes, dédoublonnés par position.
-  const vertices: Vertex[] = [];
-  const vKey = new Map<string, number>();
-  const edges: Edge[] = [];
-  const eKey = new Map<string, number>();
-  const key = (x: number, y: number) => `${Math.round(x * 1000)}:${Math.round(y * 1000)}`;
-
-  for (const t of tiles) {
-    for (let i = 0; i < 6; i++) {
-      const p = hexCorner(t.x, t.y, i);
-      const k = key(p.x, p.y);
-      let id = vKey.get(k);
-      if (id === undefined) {
-        id = vertices.length;
-        vKey.set(k, id);
-        vertices.push({ id, x: p.x, y: p.y, tiles: [], edges: [], neighbors: [], port: null });
-      }
-      vertices[id].tiles.push(t.id);
-      t.vertices.push(id);
-    }
-    for (let i = 0; i < 6; i++) {
-      const a = t.vertices[i];
-      const b = t.vertices[(i + 1) % 6];
-      const k = a < b ? `${a}-${b}` : `${b}-${a}`;
-      let id = eKey.get(k);
-      if (id === undefined) {
-        id = edges.length;
-        eKey.set(k, id);
-        edges.push({ id, a: Math.min(a, b), b: Math.max(a, b), tiles: [] });
-        vertices[a].edges.push(id);
-        vertices[b].edges.push(id);
-        vertices[a].neighbors.push(b);
-        vertices[b].neighbors.push(a);
-      }
-      edges[id].tiles.push(t.id);
-      t.edges.push(id);
-    }
-  }
+  const { vertices, edges } = buildGraph(tiles);
 
   if (kind === 'classic') {
     let n = 0;
@@ -228,13 +191,56 @@ export function generateBoard(rng: Rng, kind: BoardKind = 'random', size: BoardS
   return { tiles, vertices, edges, ports };
 }
 
+/** Sommets et arêtes, dédoublonnés par position ; complète `tiles[].vertices/edges`. */
+export function buildGraph(tiles: Tile[]): { vertices: Vertex[]; edges: Edge[] } {
+  const vertices: Vertex[] = [];
+  const vKey = new Map<string, number>();
+  const edges: Edge[] = [];
+  const eKey = new Map<string, number>();
+  const key = (x: number, y: number) => `${Math.round(x * 1000)}:${Math.round(y * 1000)}`;
+
+  for (const t of tiles) {
+    for (let i = 0; i < 6; i++) {
+      const p = hexCorner(t.x, t.y, i);
+      const k = key(p.x, p.y);
+      let id = vKey.get(k);
+      if (id === undefined) {
+        id = vertices.length;
+        vKey.set(k, id);
+        vertices.push({ id, x: p.x, y: p.y, tiles: [], edges: [], neighbors: [], port: null });
+      }
+      vertices[id].tiles.push(t.id);
+      t.vertices.push(id);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = t.vertices[i];
+      const b = t.vertices[(i + 1) % 6];
+      const k = a < b ? `${a}-${b}` : `${b}-${a}`;
+      let id = eKey.get(k);
+      if (id === undefined) {
+        id = edges.length;
+        eKey.set(k, id);
+        edges.push({ id, a: Math.min(a, b), b: Math.max(a, b), tiles: [] });
+        vertices[a].edges.push(id);
+        vertices[b].edges.push(id);
+        vertices[a].neighbors.push(b);
+        vertices[b].neighbors.push(a);
+      }
+      edges[id].tiles.push(t.id);
+      t.edges.push(id);
+    }
+  }
+
+  return { vertices, edges };
+}
+
 export function tilesAdjacent(a: Tile, b: Tile): boolean {
   return AXIAL_DIRS.some(([dq, dr]) => a.q + dq === b.q && a.r + dr === b.r);
 }
 
 /** Jetons numérotés : jamais deux 6/8 côte à côte, ni deux numéros identiques voisins. */
-function placeNumbers(tiles: Tile[], rng: Rng, numbers: number[]) {
-  const land = tiles.filter((t) => t.terrain !== 'desert');
+export function placeNumbers(tiles: Tile[], rng: Rng, numbers: number[]) {
+  const land = tiles.filter((t) => t.terrain !== 'desert' && t.terrain !== 'sea');
   for (let attempt = 0; attempt < 4000; attempt++) {
     const nums = rng.shuffle([...numbers]);
     land.forEach((t, i) => (t.number = nums[i]));

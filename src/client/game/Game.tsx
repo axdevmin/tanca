@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
-import { COSTS, robberVictims, validCities, validRoads, validSettlements, waitingOn } from '../../shared/engine';
+import { COSTS, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
+import { isLand, isSea } from '../../shared/scenarios';
 import { RESOURCE_COLOR, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, navigate, remaining, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Cost, Icon, Logo, Modal } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
-import { DevCardsPanel, DiscardDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
+import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
 
 type Act = (a: Action) => Promise<Ack>;
-type BuildKind = 'road' | 'settlement' | 'city';
+type BuildKind = 'road' | 'settlement' | 'city' | 'ship' | 'moveShip';
 
 interface Props {
   room: RoomSummary;
@@ -42,6 +43,8 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   const [rolling, setRolling] = useState(false);
   const [bumped, setBumped] = useState<Set<string>>(new Set());
   const [recover, setRecover] = useState<number | null>(null);
+  /** Navire choisi pour un déplacement. */
+  const [moveFrom, setMoveFrom] = useState<number | null>(null);
 
   const notify = (text: string, err = false) => {
     setToast({ text, err });
@@ -73,17 +76,35 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   // Mode de pose selon la situation.
   const mode: Mode = useMemo(() => {
     if (!myTurn || me === null) return { kind: 'none' };
+    if (view.pending?.kind === 'gold') return { kind: 'none' };
     if (view.phase === 'setup') {
-      return view.setup?.need === 'settlement' ? { kind: 'settlement', vertices: validSettlements(view, me) } : { kind: 'road', edges: validRoads(view, me) };
+      return view.setup?.need === 'settlement'
+        ? { kind: 'settlement', vertices: validSettlements(view, me) }
+        : { kind: 'road', edges: validRoads(view, me), shipEdges: validShips(view, me) };
     }
     const p = view.pending;
-    if (p?.kind === 'robber') return { kind: 'robber', tiles: view.board.tiles.filter((t) => t.id !== view.robber).map((t) => t.id) };
-    if (p?.kind === 'roadBuilding') return { kind: 'road', edges: validRoads(view, me) };
+    if (p?.kind === 'robber') {
+      const pirate = view.pirate !== null && view.pirate !== undefined;
+      return {
+        kind: 'robber',
+        tiles: view.board.tiles.filter((t) => (isLand(t) && t.id !== view.robber) || (pirate && isSea(t) && t.id !== view.pirate)).map((t) => t.id),
+      };
+    }
+    if (p?.kind === 'roadBuilding') return { kind: 'road', edges: meP!.roadsLeft > 0 ? validRoads(view, me) : [], shipEdges: meP!.shipsLeft > 0 ? validShips(view, me) : [] };
     if (p || !view.rolled || !build) return { kind: 'none' };
     if (build === 'road') return { kind: 'road', edges: validRoads(view, me) };
+    if (build === 'ship') return { kind: 'road', edges: [], shipEdges: validShips(view, me) };
+    if (build === 'moveShip') {
+      if (moveFrom === null) return { kind: 'road', edges: movableShips(view, me) };
+      return { kind: 'road', edges: [], shipEdges: view.board.edges.map((e) => e.id).filter((e) => e !== moveFrom && shipAllowed(view, me, e, moveFrom)) };
+    }
     if (build === 'settlement') return { kind: 'settlement', vertices: validSettlements(view, me) };
     return { kind: 'city', vertices: validCities(view, me) };
-  }, [view, me, myTurn, build]);
+  }, [view, me, myTurn, build, moveFrom]);
+
+  useEffect(() => {
+    if (build !== 'moveShip') setMoveFrom(null);
+  }, [build]);
 
   useEffect(() => {
     const bv = boardView.current!;
@@ -110,7 +131,14 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
     },
     onEdge: async (id) => {
       if (mode.kind !== 'road') return;
-      const ok = await run({ type: 'placeRoad', edge: id });
+      if (build === 'moveShip') {
+        if (moveFrom === null) return setMoveFrom(id);
+        if (await run({ type: 'moveShip', from: moveFrom, to: id })) setBuild(null);
+        return;
+      }
+      // Une arête côtière accepte route ou navire : la route l'emporte, sauf en mode navire.
+      const asShip = build === 'ship' || (!mode.edges.includes(id) && (mode.shipEdges ?? []).includes(id));
+      const ok = await run(asShip ? { type: 'placeShip', edge: id } : { type: 'placeRoad', edge: id });
       if (ok && view.phase === 'main' && !view.pending) setBuild(null);
     },
     onTile: (tile) => {
@@ -161,6 +189,10 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   const status = useMemo(() => {
     if (view.phase === 'ended') return `${view.players[view.winner!].name} a gagné la partie !`;
     const p = view.pending;
+    if (p?.kind === 'gold') {
+      if (me !== null && p.amounts[me] !== undefined) return "Choisis tes ressources contre l'or";
+      return `On attend le choix de l'or de ${Object.keys(p.amounts).map((i) => view.players[Number(i)].name).join(', ')}.`;
+    }
     if (p?.kind === 'discard') {
       if (me !== null && p.amounts[me] !== undefined) return `Défausse ${p.amounts[me]} cartes.`;
       return `On attend la défausse de ${Object.keys(p.amounts).map((i) => view.players[Number(i)].name).join(', ')}.`;
@@ -178,10 +210,12 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
       const n = view.setup?.round === 1 ? 'première' : 'seconde';
       return view.setup?.need === 'settlement' ? `Pose ta ${n} colonie` : 'Pose une route qui part de cette colonie';
     }
-    if (p?.kind === 'robber') return 'Choisis la case où déplacer la brume';
-    if (p?.kind === 'roadBuilding') return `Pose ta route gratuite (${p.remaining} restante${p.remaining > 1 ? 's' : ''})`;
+    if (p?.kind === 'robber') return view.pirate !== null && view.pirate !== undefined ? 'Déplace la brume (sur terre) ou le corsaire (en mer)' : 'Choisis la case où déplacer la brume';
+    if (p?.kind === 'roadBuilding') return `Pose ${view.ships ? 'ta route ou ton navire gratuit' : 'ta route gratuite'} (${p.remaining} restante${p.remaining > 1 ? 's' : ''})`;
     if (!view.rolled) return "C'est ton tour : lance les dés";
     if (build === 'road') return 'Choisis où poser ta route';
+    if (build === 'ship') return 'Choisis où mettre ton navire à l’eau';
+    if (build === 'moveShip') return moveFrom === null ? 'Choisis le navire à déplacer (bout de ligne)' : 'Choisis sa nouvelle place';
     if (build === 'settlement') return mode.kind === 'settlement' && mode.vertices.length === 0 ? 'Aucun emplacement : prolonge d’abord tes routes' : 'Choisis où fonder ta colonie';
     if (build === 'city') return 'Choisis la colonie à agrandir';
     return 'Construis, échange ou termine ton tour';
@@ -193,11 +227,20 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
     { kind: 'road', label: 'Route', cost: COSTS.road, ok: afford(hand, COSTS.road) && (pieces?.roadsLeft ?? 0) > 0 && me !== null && validRoads(view, me).length > 0, left: pieces?.roadsLeft },
     { kind: 'settlement', label: 'Colonie', cost: COSTS.settlement, ok: afford(hand, COSTS.settlement) && (pieces?.settlementsLeft ?? 0) > 0, left: pieces?.settlementsLeft },
     { kind: 'city', label: 'Ville', cost: COSTS.city, ok: afford(hand, COSTS.city) && (pieces?.citiesLeft ?? 0) > 0 && me !== null && validCities(view, me).length > 0, left: pieces?.citiesLeft },
+    ...(view.ships
+      ? [
+          { kind: 'ship' as const, label: 'Navire', cost: COSTS.ship, ok: afford(hand, COSTS.ship) && (pieces?.shipsLeft ?? 0) > 0 && me !== null && validShips(view, me).length > 0, left: pieces?.shipsLeft },
+        ]
+      : []),
     { kind: 'dev', label: 'Carte développement', cost: COSTS.dev, ok: afford(hand, COSTS.dev) && view.devDeckCount > 0 },
+    ...(view.ships && !view.specialBuild
+      ? [{ kind: 'moveShip' as const, label: 'Déplacer un navire', cost: {}, ok: me !== null && movableShips(view, me).length > 0 }]
+      : []),
   ];
   const [menu, setMenu] = useState(false);
 
   const discardNeed = view.pending?.kind === 'discard' && me !== null ? view.pending.amounts[me] : undefined;
+  const goldNeed = view.pending?.kind === 'gold' && me !== null ? view.pending.amounts[me] : undefined;
   const tile = selectedTile !== null ? view.board.tiles[selectedTile] : null;
   const myCred = creds.seat(room.id);
 
@@ -422,6 +465,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
         </div>
       </aside>
 
+      {goldNeed !== undefined && <GoldDialog view={view} need={goldNeed} act={act} />}
       {discardNeed !== undefined && <DiscardDialog view={view} need={discardNeed} act={act} />}
       {victims && (
         <VictimDialog

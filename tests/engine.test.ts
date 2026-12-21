@@ -3,7 +3,12 @@ import {
   applyAction,
   autoPlay,
   createGame,
+  edgeRoadable,
+  edgeShippable,
   fateDeckCards,
+  movableShips,
+  roadAllowed,
+  shipAllowed,
   GameError,
   longestRoadOf,
   validRoads,
@@ -11,6 +16,7 @@ import {
   viewFor,
 } from '../src/shared/engine';
 import type { GameState } from '../src/shared/types';
+import { SCENARIOS } from '../src/shared/scenarios';
 import { resTotal } from '../src/shared/types';
 
 const T0 = 1_700_000_000_000;
@@ -283,5 +289,115 @@ describe('Grande tablée', () => {
     expect(s.rolled).toBe(false);
     // La carte achetée en phase spéciale se joue au tour suivant du joueur.
     expect(s.players[2].dev[0].boughtOnTurn).toBeLessThan(s.turnNumber);
+  });
+});
+
+describe('Archipel', () => {
+  const three = Array.from({ length: 3 }, (_, i) => ({ seat: i, name: `P${i}`, color: '#fff' }));
+  const fresh = (scenario: 'shores' | 'fourIslands' | 'unknown', seed = 3) => createGame(three, seed, T0, { scenario, vpToWin: SCENARIOS[scenario].vp });
+
+  it('génère les cartes des trois scénarios', () => {
+    const a = fresh('shores');
+    expect(new Set(a.board.tiles.filter((t) => t.terrain !== 'sea').map((t) => t.island)).size).toBe(4);
+    expect(a.board.ports).toHaveLength(9);
+    expect(a.board.tiles[a.robber].terrain).toBe('desert');
+    expect(a.board.tiles[a.pirate!].terrain).toBe('sea');
+    expect(a.board.tiles.filter((t) => t.terrain === 'gold')).toHaveLength(1);
+    const b = fresh('fourIslands');
+    expect(new Set(b.board.tiles.filter((t) => t.terrain !== 'sea').map((t) => t.island)).size).toBe(4);
+    const c = fresh('unknown');
+    expect(c.board.tiles.filter((t) => t.hidden)).toHaveLength(22);
+    const view = viewFor(c, 0);
+    expect(view.board.tiles.filter((t) => t.terrain === 'fog' && t.number === null)).toHaveLength(22);
+    // Mise en place limitée à l'île de départ.
+    for (const v of validSettlements(a, 0)) expect(a.board.vertices[v].tiles.some((t) => a.board.tiles[t].start)).toBe(true);
+  });
+
+  it('navires : depuis une colonie côtière, jamais au bout d’une route, déplaçables au bout ouvert', () => {
+    let tested = 0;
+    for (let seed = 1; seed <= 15 && !tested; seed++) {
+    let s = fresh('shores', seed);
+    while (s.phase === 'setup') s = autoPlay(s, T0).state;
+    s.pending = null;
+    s.rolled = true;
+    const p = s.current;
+    // Une colonie côtière du joueur.
+    const coast = Object.entries(s.buildings)
+      .filter(([, b]) => b.owner === p)
+      .map(([v]) => Number(v))
+      .find((v) => s.board.vertices[v].edges.some((e) => edgeShippable(s, e)));
+    if (coast === undefined) continue; // pas de colonie côtière pour cette graine
+    const e1 = s.board.vertices[coast].edges.find((e) => shipAllowed(s, p, e));
+    if (e1 === undefined) continue;
+    s.players[p].resources = { wood: 5, brick: 5, sheep: 5, wheat: 0, ore: 0 };
+    s = applyAction(s, p, { type: 'placeShip', edge: e1 }, T0).state;
+    expect(s.ships![e1]).toBe(p);
+    // Navire construit ce tour : il ne bouge pas.
+    expect(movableShips(s, p)).not.toContain(e1);
+    // Une route ne prolonge pas un navire : au bout du navire, sans colonie, aucune route n'est possible.
+    const far = s.board.edges[e1].a === coast ? s.board.edges[e1].b : s.board.edges[e1].a;
+    const viaShipOnly = s.board.vertices[far].edges.filter((e) => e !== e1 && edgeRoadable(s, e));
+    for (const e of viaShipOnly) {
+      const other = s.board.edges[e].a === far ? s.board.edges[e].b : s.board.edges[e].a;
+      const linked = s.buildings[other]?.owner === p || s.board.vertices[other].edges.some((x) => x !== e && s.roads[x] === p);
+      if (!linked) expect(roadAllowed(s, p, e)).toBe(false);
+    }
+    s = applyAction(s, p, { type: 'endTurn' }, T0).state;
+    while (s.current !== p) {
+      s.rolled = true;
+      s.pending = null;
+      s = applyAction(s, s.current, { type: 'endTurn' }, T0).state;
+    }
+    s.rolled = true;
+    expect(movableShips(s, p)).toContain(e1);
+    const target = s.board.edges.map((e) => e.id).find((e) => e !== e1 && shipAllowed(s, p, e, e1));
+    if (target === undefined) continue;
+    s = applyAction(s, p, { type: 'moveShip', from: e1, to: target }, T0).state;
+    expect(s.ships![target]).toBe(p);
+    expect(s.ships![e1]).toBeUndefined();
+    expect(() => applyAction(s, p, { type: 'moveShip', from: target, to: e1 }, T0)).toThrow();
+    tested++;
+    }
+    expect(tested).toBe(1);
+  });
+
+  it('or : choix d’une ressource à la production', () => {
+    let s = fresh('shores');
+    while (s.phase === 'setup') s = autoPlay(s, T0).state;
+    const gold = s.board.tiles.find((t) => t.terrain === 'gold')!;
+    s.buildings[gold.vertices[0]] = { owner: 1, kind: 'city' };
+    s.pending = null;
+    s.rolled = false;
+    s.current = 0;
+    // On force le résultat en réglant le dé via l'historique : on rejoue jusqu'au bon numéro.
+    for (let i = 0; i < 400; i++) {
+      const r = applyAction(s, 0, { type: 'roll' }, T0).state;
+      if (r.dice![0] + r.dice![1] === gold.number) {
+        s = r;
+        break;
+      }
+      s.rng = r.rng;
+    }
+    expect(s.pending).toEqual({ kind: 'gold', amounts: { 1: 2 } });
+    expect(() => applyAction(s, 0, { type: 'endTurn' }, T0)).toThrow();
+    const before = s.players[1].resources.ore;
+    s = applyAction(s, 1, { type: 'pickGold', resources: { ore: 2 } }, T0).state;
+    expect(s.players[1].resources.ore).toBe(before + 2);
+    expect(s.pending).toBeNull();
+  });
+
+  it('brouillard : une route le long d’une case cachée la révèle', () => {
+    let s = fresh('unknown');
+    while (s.phase === 'setup') s = autoPlay(s, T0).state;
+    const hidden = s.board.tiles.find((t) => t.hidden)!;
+    const edge = hidden.edges.find((e) => edgeRoadable(s, e) || edgeShippable(s, e));
+    if (edge === undefined) return;
+    s.rolled = true;
+    s.pending = null;
+    const p = s.current;
+    // Pose directe (on contourne la règle de connexion pour tester la révélation).
+    const r = applyAction({ ...s, roads: { ...s.roads }, buildings: { ...s.buildings, [s.board.edges[edge].a]: { owner: p, kind: 'settlement' } }, players: s.players.map((pl, i) => (i === p ? { ...pl, resources: { wood: 2, brick: 2, sheep: 2, wheat: 0, ore: 0 } } : pl)) }, p, edgeRoadable(s, edge) ? { type: 'placeRoad', edge } : { type: 'placeShip', edge }, T0);
+    expect(r.state.board.tiles[hidden.id].hidden).toBe(false);
+    expect(r.events.some((e) => e.type === 'reveal')).toBe(true);
   });
 });

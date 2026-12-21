@@ -4,7 +4,9 @@ export const RESOURCES = ['wood', 'brick', 'sheep', 'wheat', 'ore'] as const;
 export type Resource = (typeof RESOURCES)[number];
 export type ResMap = Record<Resource, number>;
 
-export type Terrain = 'forest' | 'hills' | 'pasture' | 'fields' | 'mountains' | 'desert';
+export type Terrain = 'forest' | 'hills' | 'pasture' | 'fields' | 'mountains' | 'desert' | 'sea' | 'gold' | 'fog';
+/** Scénarios de l'extension Archipel. */
+export type ScenarioId = 'shores' | 'fourIslands' | 'unknown';
 export type DevCard = 'knight' | 'victory' | 'roadBuilding' | 'yearOfPlenty' | 'monopoly';
 
 export interface Tile {
@@ -15,6 +17,12 @@ export interface Tile {
   y: number;
   terrain: Terrain;
   number: number | null;
+  /** Archipel : case encore cachée sous le brouillard (son contenu reste secret). */
+  hidden?: boolean;
+  /** Archipel : numéro de l'île (cases de terre reliées), null en mer. */
+  island?: number | null;
+  /** Archipel : case où l'on peut s'installer pendant la mise en place. */
+  start?: boolean;
   /** Les six sommets, dans l'ordre des coins (0° puis tous les 60°). */
   vertices: number[];
   edges: number[];
@@ -52,6 +60,8 @@ export interface Board {
   vertices: Vertex[];
   edges: Edge[];
   ports: Port[];
+  /** Archipel : la mise en place est limitée aux cases `start`. */
+  zoned?: boolean;
 }
 
 export interface Building {
@@ -73,12 +83,16 @@ export interface PlayerState {
   dev: OwnedDevCard[];
   knights: number;
   lastActionAt: number;
+  /** Archipel : îles qui ont rapporté un bonus à ce joueur. */
+  bonusIslands?: number[];
 }
 
 export type Pending =
   | { kind: 'discard'; amounts: Record<number, number> }
   | { kind: 'robber'; reason: 'seven' | 'knight' }
-  | { kind: 'roadBuilding'; remaining: number };
+  | { kind: 'roadBuilding'; remaining: number }
+  /** Archipel : ressources au choix à prendre (champs d'or, découverte). */
+  | { kind: 'gold'; amounts: Record<number, number> };
 
 export interface TradeOffer {
   from: number;
@@ -103,6 +117,12 @@ export interface GameConfig {
   board: 'random' | 'classic';
   /** « deck » : Paquet du destin, 36 cartes à la place des dés. */
   dice?: 'dice' | 'deck';
+  /** Extension Archipel : scénario joué. */
+  scenario?: ScenarioId | null;
+  /** Points rapportés par chaque nouvelle île colonisée. */
+  islandBonus?: number;
+  /** Découvrir une terre sous le brouillard rapporte sa ressource. */
+  discoveryBonus?: boolean;
 }
 
 /** Phase de construction spéciale (Grande tablée, 5-6 joueurs). */
@@ -149,12 +169,25 @@ export interface GameState {
   fateDeck?: number[] | null;
   /** Phase de construction spéciale en cours ; `current` est alors le constructeur. */
   specialBuild?: SpecialBuild | null;
+  /** Archipel : navires posés (arête → joueur). */
+  ships?: Record<number, number>;
+  /** Archipel : case de mer du corsaire. */
+  pirate?: number | null;
+  /** Archipel : navire déjà déplacé ce tour. */
+  shipMoved?: boolean;
+  /** Archipel : navires construits ce tour (ils ne peuvent pas bouger). */
+  newShips?: number[];
+  /** Archipel : îles de départ de chaque joueur (sans bonus). */
+  homeIslands?: Record<number, number[]>;
 }
 
 export type Action =
   | { type: 'roll' }
   | { type: 'placeSettlement'; vertex: number }
   | { type: 'placeRoad'; edge: number }
+  | { type: 'placeShip'; edge: number }
+  | { type: 'moveShip'; from: number; to: number }
+  | { type: 'pickGold'; resources: Partial<ResMap> }
   | { type: 'buildCity'; vertex: number }
   | { type: 'buyDev' }
   | { type: 'playDev'; card: Exclude<DevCard, 'victory'>; resources?: Resource[]; resource?: Resource }
@@ -171,7 +204,8 @@ export type Action =
 export type GameEvent =
   | { type: 'roll'; dice: [number, number]; player: number }
   | { type: 'produce'; tiles: number[]; gains: Record<number, Partial<ResMap>> }
-  | { type: 'build'; kind: 'road' | 'settlement' | 'city'; at: number; player: number }
+  | { type: 'build'; kind: 'road' | 'settlement' | 'city' | 'ship'; at: number; player: number }
+  | { type: 'reveal'; tile: number; player: number }
   | { type: 'robber'; tile: number; player: number; victim: number | null }
   | { type: 'dev'; player: number; card: DevCard | null }
   | { type: 'trade'; a: number; b: number | 'bank' }
@@ -193,6 +227,8 @@ export interface PlayerView {
   roadsLeft: number;
   settlementsLeft: number;
   citiesLeft: number;
+  shipsLeft: number;
+  bonusIslands: number[];
 }
 
 export interface GameView extends Omit<GameState, 'rng' | 'players' | 'devDeck' | 'log' | 'fateDeck'> {
@@ -227,6 +263,9 @@ export const TERRAIN_LABEL: Record<Terrain, string> = {
   fields: 'Champ de blé',
   mountains: 'Montagne',
   desert: 'Cratère',
+  sea: 'Mer',
+  gold: "Rivière d'or",
+  fog: 'Brouillard',
 };
 
 export const TERRAIN_RESOURCE: Record<Terrain, Resource | null> = {
@@ -236,6 +275,9 @@ export const TERRAIN_RESOURCE: Record<Terrain, Resource | null> = {
   fields: 'wheat',
   mountains: 'ore',
   desert: null,
+  sea: null,
+  gold: null,
+  fog: null,
 };
 
 export const DEV_LABEL: Record<DevCard, string> = {
@@ -249,7 +291,7 @@ export const DEV_LABEL: Record<DevCard, string> = {
 export const DEV_HELP: Record<DevCard, string> = {
   knight: 'Déplace la brume et vole une carte à un voisin.',
   victory: 'Rapporte 1 point de victoire, gardé secret.',
-  roadBuilding: 'Pose gratuitement deux routes.',
+  roadBuilding: 'Pose gratuitement deux routes (ou navires, dans l’Archipel).',
   yearOfPlenty: 'Prends deux ressources de ton choix à la banque.',
   monopoly: 'Choisis une ressource : tous les autres te donnent la leur.',
 };

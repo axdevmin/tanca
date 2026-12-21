@@ -82,6 +82,7 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     board: room.seats_count > 4 ? 'random' : room.board,
     vp: room.vp,
     dice: room.dice,
+    scenario: room.scenario ?? null,
     seats: store.seats(roomId).map((s) => ({
       idx: s.idx,
       name: s.name,
@@ -110,7 +111,7 @@ function maybeStart(roomId: string) {
     seats.map((s) => ({ seat: s.idx, name: s.name!, color: s.color })),
     randomInt(2 ** 31),
     now,
-    { turnMs: room.turn_seconds * 1000, board: room.board, vpToWin: room.vp, dice: room.dice },
+    { turnMs: room.turn_seconds * 1000, board: room.board, vpToWin: room.vp, dice: room.dice, scenario: room.scenario ?? null },
   );
   cache.set(roomId, state);
   store.saveState(roomId, state, 'playing');
@@ -270,6 +271,7 @@ app.post('/api/rooms', (req, res) => {
       board: d.seats.length > 4 ? 'random' : d.board,
       vp: d.vp,
       dice: d.dice,
+      scenario: d.scenario,
       created_at: now,
     },
     PLAYER_COLORS,

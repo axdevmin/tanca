@@ -5,6 +5,7 @@ import type { Action } from '../../shared/types';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS } from '../../shared/types';
 import { api, creds, navigate, roomHeaders, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
+import { SCENARIOS } from '../../shared/scenarios';
 import { Game } from '../game/Game';
 import { Icon, Logo, Modal } from '../ui';
 import { JoinRoom } from './Lobby';
@@ -138,7 +139,8 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
           <small>
             {room.seats.length} joueurs · {room.mode === 'live' ? 'en direct' : 'en différé'}, {turnLabel(room)} · {room.vp} points · plateau{' '}
             {room.board === 'classic' ? 'classique' : 'aléatoire'}
-            {room.dice === 'deck' && ' · Paquet du destin'} ·{' '}
+            {room.dice === 'deck' && ' · Paquet du destin'}
+            {room.scenario && ` · Archipel : ${SCENARIOS[room.scenario].name}`} ·{' '}
             {missing ? `en attente de ${missing} joueur${missing > 1 ? 's' : ''}` : 'la partie démarre…'}
           </small>
         </div>

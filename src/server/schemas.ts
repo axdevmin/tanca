@@ -9,7 +9,7 @@ const resMap = z
   .strict();
 const id = z.number().int().min(0).max(1000);
 
-export const actionSchema: z.ZodType<Action> = z.discriminatedUnion('type', [
+const actionUnion = z.discriminatedUnion('type', [
   z.object({ type: z.literal('roll') }),
   z.object({ type: z.literal('placeSettlement'), vertex: id }),
   z.object({ type: z.literal('placeRoad'), edge: id }),
@@ -28,8 +28,15 @@ export const actionSchema: z.ZodType<Action> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('respondTrade'), accept: z.boolean() }),
   z.object({ type: z.literal('confirmTrade'), with: id }),
   z.object({ type: z.literal('cancelTrade') }),
+  z.object({ type: z.literal('placeShip'), edge: id }),
+  z.object({ type: z.literal('moveShip'), from: id, to: id }),
+  z.object({ type: z.literal('pickGold'), resources: resMap }),
   z.object({ type: z.literal('endTurn') }),
 ]);
+export const actionSchema: z.ZodType<Action> = actionUnion;
+// Garde-fou : toute action du moteur doit être acceptée par le serveur.
+type Missing = Exclude<Action['type'], z.infer<typeof actionUnion>['type']>;
+export const allActionsCovered: [Missing] extends [never] ? true : Missing = true;
 
 export const createRoomSchema = z
   .object({
@@ -42,9 +49,11 @@ export const createRoomSchema = z
     turnSeconds: z.number().int().min(30).max(72 * 3600),
     board: z.enum(['random', 'classic']),
     dice: z.enum(['dice', 'deck']).default('dice'),
+    scenario: z.enum(['shores', 'fourIslands', 'unknown']).nullable().default(null),
     vp: z.number().int().min(5).max(20),
   })
   .refine((r) => r.seats.includes('human'), { message: 'Il faut au moins un joueur humain.' })
+  .refine((r) => !r.scenario || r.seats.length <= 4, { message: "L'Archipel se joue à 4 au plus." })
   .refine((r) => (r.mode === 'live' ? r.turnSeconds <= 600 : r.turnSeconds >= 3600), { message: 'Durée de tour incohérente avec le mode.' });
 
 export const claimSchema = z.object({ name: z.string().trim().min(1).max(20) });

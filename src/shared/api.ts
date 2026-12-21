@@ -19,6 +19,7 @@ export interface RoomSummary {
   board: 'random' | 'classic';
   vp: number;
   dice: 'dice' | 'deck';
+  scenario: 'shores' | 'fourIslands' | 'unknown' | null;
   seats: SeatInfo[];
   createdAt: number;
   updatedAt: number;

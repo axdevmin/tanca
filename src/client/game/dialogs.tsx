@@ -67,6 +67,44 @@ export function DiscardDialog({ view, need, act }: { view: GameView; need: numbe
   );
 }
 
+/** Archipel : l'or s'échange contre des ressources au choix. */
+export function GoldDialog({ view, need, act }: { view: GameView; need: number; act: Act }) {
+  const bankTotal = RESOURCES.reduce((n, r) => n + view.bank[r], 0);
+  const want = Math.min(need, bankTotal);
+  const [pick, setPick] = useState<ResMap>(emptyRes());
+  const [err, setErr] = useState('');
+  const total = resTotal(pick);
+  return (
+    <Modal title={`De l'or ! Choisis ${want} ressource${want > 1 ? 's' : ''}`}>
+      <p className="muted" style={{ margin: 0 }}>
+        Chaque pépite se change contre la ressource de ton choix, prise à la banque.
+      </p>
+      <div>
+        {RESOURCES.map((r) => (
+          <div key={r} className="res-row">
+            <Swatch r={r} />
+            <span className="grow">
+              {RESOURCE_LABEL[r]} <span className="faint">(banque : {view.bank[r]})</span>
+            </span>
+            <Stepper value={pick[r]} max={Math.min(view.bank[r], want - total + pick[r])} onChange={(n) => setPick({ ...pick, [r]: n })} />
+          </div>
+        ))}
+      </div>
+      {err && <div className="error">{err}</div>}
+      <button
+        className="btn primary lg"
+        disabled={total !== want}
+        onClick={async () => {
+          const r = await act({ type: 'pickGold', resources: pick });
+          if (!r.ok) setErr(r.error ?? 'Erreur');
+        }}
+      >
+        Prendre {total}/{want}
+      </button>
+    </Modal>
+  );
+}
+
 export function VictimDialog({ view, victims, onPick, onClose }: { view: GameView; victims: number[]; onPick: (p: number) => void; onClose: () => void }) {
   return (
     <Modal title="À qui voler une carte ?" onClose={onClose}>
@@ -414,8 +452,19 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
           une carte à un voisin. Un chevalier fait de même.
         </p>
         <p style={{ margin: 0 }}>
-          <strong>Victoire.</strong> 10 points pendant ton tour : colonie 1, ville 2, route la plus longue (5+) 2, armée la plus puissante (3 chevaliers+) 2, carte point de victoire
-          1.
+          <strong>Victoire.</strong> Le nombre de points du salon (10 par défaut), atteint pendant ton tour : colonie 1, ville 2, route la plus longue (5+) 2, armée la plus
+          puissante (3 chevaliers+) 2, carte point de victoire 1.
+        </p>
+        <p style={{ margin: 0 }}>
+          <strong>Grande tablée (5-6 joueurs).</strong> Après chaque tour, chacun à son tour peut construire ou acheter une carte (construction spéciale), sans échanger ni jouer de
+          carte.
+        </p>
+        <p style={{ margin: 0 }}>
+          <strong>Archipel.</strong> Navire : bois + laine, posé le long de la mer depuis une colonie ou au bout d'un de tes navires ; une route et un navire ne se relaient que sur
+          une de tes colonies. Une fois par tour, tu peux déplacer le navire au bout ouvert d'une ligne (pas celui construit ce tour). Route la plus longue : routes et navires
+          comptent ensemble. Sur un 7 ou un chevalier, tu déplaces la brume sur terre ou le corsaire en mer : il vole un joueur dont un navire borde sa case et empêche d'y
+          construire ou d'y déplacer des navires. Les rivières d'or donnent une ressource au choix (2 pour une ville). Première colonie sur une nouvelle île : des points en bonus.
+          Sous le brouillard, une route ou un navire posé à côté révèle la case ; une terre découverte rapporte sa ressource.
         </p>
       </div>
     </Modal>

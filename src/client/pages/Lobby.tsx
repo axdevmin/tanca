@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import type { RoomSummary } from '../../shared/api';
 import { ago, api, creds, listRooms, navigate, remaining, turnLabel } from '../api';
-import { PLAYER_COLOR_NAMES, PLAYER_COLORS } from '../../shared/types';
+import { PLAYER_COLOR_NAMES, PLAYER_COLORS, type ScenarioId } from '../../shared/types';
+import { SCENARIOS } from '../../shared/scenarios';
 import { Icon, Logo, Modal } from '../ui';
 
 const STATUS: Record<RoomSummary['status'], string> = { waiting: 'En attente de joueurs', playing: 'En cours', ended: 'Terminée' };
@@ -130,6 +131,13 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
   const [asyncTime, setAsyncTime] = useState(24);
   const [board, setBoard] = useState<'random' | 'classic'>('random');
   const [dice, setDice] = useState<'dice' | 'deck'>('dice');
+  const [scenario, setScenario] = useState<ScenarioId | ''>('');
+  const maxSeats = scenario ? 4 : 6;
+  function pickScenario(v: ScenarioId | '') {
+    setScenario(v);
+    setVp(v ? SCENARIOS[v].vp : 10);
+    if (v && seats.length > 4) setSeats(seats.slice(0, 4));
+  }
   const [vp, setVp] = useState(10);
   const [seats, setSeats] = useState<SeatKind[]>(['human', 'human', 'human', 'human']);
   const [err, setErr] = useState('');
@@ -149,6 +157,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
         board: seats.length > 4 ? 'random' : board,
         vp,
         dice,
+        scenario: scenario || null,
       });
       creds.setAccess(r.id, r.access);
       navigate(`/r/${r.id}`);
@@ -207,12 +216,25 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
             )}
           </div>
           <div className="field grow" style={{ minWidth: 160 }}>
+            <label htmlFor="rx">Extension</label>
+            <select id="rx" className="input" value={scenario} onChange={(e) => pickScenario(e.target.value as ScenarioId | '')}>
+              <option value="">Jeu de base</option>
+              {(Object.keys(SCENARIOS) as ScenarioId[]).map((k) => (
+                <option key={k} value={k}>
+                  Archipel : {SCENARIOS[k].name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {!scenario && (
+          <div className="field grow" style={{ minWidth: 160 }}>
             <label htmlFor="rb">Plateau</label>
             <select id="rb" className="input" value={seats.length > 4 ? 'random' : board} disabled={seats.length > 4} onChange={(e) => setBoard(e.target.value as 'random' | 'classic')}>
               <option value="random">Aléatoire</option>
               <option value="classic">Classique (disposition fixe)</option>
             </select>
           </div>
+          )}
           <div className="field grow" style={{ minWidth: 160 }}>
             <label htmlFor="rd">Production</label>
             <select id="rd" className="input" value={dice} onChange={(e) => setDice(e.target.value as 'dice' | 'deck')}>
@@ -252,7 +274,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
                 </button>
               </div>
             ))}
-            {seats.length < 6 && (
+            {seats.length < maxSeats && (
               <button type="button" className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setSeats([...seats, 'human'])}>
                 <Icon name="plus" size={16} /> Ajouter un siège
               </button>
@@ -262,6 +284,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
             {humans === 1 ? 'Partie en solo contre les bots : elle démarre dès que tu prends ton siège.' : `La partie démarre quand les ${humans} joueurs ont pris leur siège.`}
             {seats.length > 4 && ' Grande tablée : plateau de 30 cases et phase de construction spéciale après chaque tour.'}
             {dice === 'deck' && ' Paquet du destin : 36 cartes réparties comme deux dés, rebattues à la carte Nouvel An.'}
+            {scenario && ` Archipel, ${SCENARIOS[scenario].name} : ${SCENARIOS[scenario].summary} (4 joueurs au plus)`}
           </span>
         </div>
 

@@ -13,14 +13,20 @@ import {
   countPieces,
   LIMITS,
   publicPoints,
+  edgeRoadable,
+  edgeShippable,
+  islandOf,
   robberVictims,
   roadAllowed,
   settlementAllowed,
+  shipAllowed,
+  validShips,
   tradeRate,
   validCities,
   validRoads,
   validSettlements,
 } from './engine';
+import { isLand, isSea } from './scenarios';
 import { RESOURCES, TERRAIN_RESOURCE, resTotal, type Action, type GameState, type ResMap, type Resource } from './types';
 
 export type BotLevel = 'easy' | 'medium' | 'hard';
@@ -38,6 +44,10 @@ export function botMove(s: GameState, p: number, level: BotLevel, rng: Rng): Act
     if (pend.amounts[p] === undefined) return null;
     return { type: 'discard', resources: chooseDiscard(s, p, pend.amounts[p], level, rng) };
   }
+  if (pend?.kind === 'gold') {
+    if (pend.amounts[p] === undefined) return null;
+    return { type: 'pickGold', resources: chooseGold(s, p, pend.amounts[p], level, rng) };
+  }
   if (s.trade && s.trade.from !== p && s.trade.responses[p] === undefined && s.current !== p) {
     return { type: 'respondTrade', accept: acceptTrade(s, p, level, rng) };
   }
@@ -45,11 +55,11 @@ export function botMove(s: GameState, p: number, level: BotLevel, rng: Rng): Act
 
   if (s.phase === 'setup') {
     if (s.setup!.need === 'settlement') return { type: 'placeSettlement', vertex: chooseSettlement(s, p, level, rng, validSettlements(s, p)) };
-    return { type: 'placeRoad', edge: chooseRoad(s, p, level, rng) };
+    return chooseLink(s, p, level, rng);
   }
 
   if (pend?.kind === 'robber') return chooseRobber(s, p, level, rng);
-  if (pend?.kind === 'roadBuilding') return { type: 'placeRoad', edge: chooseRoad(s, p, level, rng) };
+  if (pend?.kind === 'roadBuilding') return chooseLink(s, p, level, rng);
   if (s.trade?.from === p) return { type: 'cancelTrade' };
 
   const me = s.players[p];
@@ -107,6 +117,14 @@ function vertexScore(s: GameState, p: number, v: number, level: BotLevel): numbe
   const kinds = new Set<Resource>();
   for (const t of vert.tiles) {
     const tile = s.board.tiles[t];
+    if (tile.hidden) {
+      score += 0.8; // promesse du brouillard
+      continue;
+    }
+    if (tile.terrain === 'gold') {
+      score += pips(tile.number) * (level === 'easy' ? 1 : 1.4);
+      continue;
+    }
     const r = TERRAIN_RESOURCE[tile.terrain];
     if (!r) continue;
     let val = pips(tile.number) * w[r];
@@ -117,6 +135,12 @@ function vertexScore(s: GameState, p: number, v: number, level: BotLevel): numbe
     kinds.add(r);
   }
   if (level !== 'easy') score += kinds.size * 0.8;
+  // Archipel : une nouvelle île rapporte des points.
+  const bonus = s.config.islandBonus ?? 0;
+  if (bonus && level !== 'easy' && s.phase === 'main') {
+    const isl = islandOf(s, v);
+    if (isl !== null && !s.homeIslands?.[p]?.includes(isl) && !s.players[p].bonusIslands?.includes(isl)) score += bonus * (level === 'hard' ? 3 : 2);
+  }
   if (vert.port !== null && level !== 'easy') {
     const kind = s.board.ports[vert.port].kind;
     if (kind === 'any') score += level === 'hard' ? 1.5 : 0.8;
@@ -147,72 +171,111 @@ function networkVertices(s: GameState, p: number): Set<number> {
   return set;
 }
 
-/** Première route d'un plus court chemin vers une belle intersection libre. */
-function roadTowardBest(s: GameState, p: number, level: BotLevel): number | null {
-  const start = networkVertices(s, p);
-  const prev = new Map<number, { v: number; e: number } | null>();
-  const queue: { v: number; d: number }[] = [];
-  for (const v of start) {
-    prev.set(v, null);
-    queue.push({ v, d: 0 });
-  }
-  let best: { v: number; sc: number } | null = null;
-  const free = (v: number) => !s.buildings[v] && !s.board.vertices[v].neighbors.some((n) => s.buildings[n]);
+type Link = { edge: number; kind: 'road' | 'ship' };
+
+/**
+ * Premier maillon (route ou navire) d'un plus court chemin vers une belle
+ * intersection libre. Une ligne ne passe de la route au navire que sur une de
+ * nos colonies.
+ */
+function linkTowardBest(s: GameState, p: number, level: BotLevel): Link | null {
+  type St = { v: number; mode: 0 | 1 | 2; d: number }; // 0 : sur une colonie, 1 : route, 2 : navire
+  const key = (v: number, m: number) => v * 3 + m;
+  const prev = new Map<number, { k: number; e: number; kind: 'road' | 'ship' } | null>();
+  const queue: St[] = [];
+  const push = (st: St, from: { k: number; e: number; kind: 'road' | 'ship' } | null) => {
+    const k = key(st.v, st.mode);
+    if (prev.has(k)) return;
+    prev.set(k, from);
+    queue.push(st);
+  };
+  for (const [v, b] of Object.entries(s.buildings)) if (b.owner === p) push({ v: Number(v), mode: 0, d: 0 }, null);
+  for (const [e, o] of Object.entries(s.roads)) if (o === p) for (const v of [s.board.edges[+e].a, s.board.edges[+e].b]) push({ v, mode: 1, d: 0 }, null);
+  for (const [e, o] of Object.entries(s.ships ?? {})) if (o === p) for (const v of [s.board.edges[+e].a, s.board.edges[+e].b]) push({ v, mode: 2, d: 0 }, null);
+  const pirateEdges = new Set(s.pirate !== null && s.pirate !== undefined ? s.board.tiles[s.pirate].edges : []);
+  const free = (v: number) => !s.buildings[v] && !s.board.vertices[v].neighbors.some((n) => s.buildings[n]) && s.board.vertices[v].tiles.some((t) => isLand(s.board.tiles[t]));
+  let best: { k: number; sc: number } | null = null;
+  const maxD = s.ships ? 7 : 4;
   while (queue.length) {
-    const { v, d } = queue.shift()!;
-    if (d > 0 && free(v)) {
-      const sc = vertexScore(s, p, v, level) - d * 1.6;
-      if (!best || sc > best.sc) best = { v, sc };
+    const st = queue.shift()!;
+    if (st.d > 0 && free(st.v)) {
+      const sc = vertexScore(s, p, st.v, level) - st.d * (s.ships ? 1.2 : 1.6);
+      if (!best || sc > best.sc) best = { k: key(st.v, st.mode), sc };
     }
-    if (d >= 4) continue;
-    const b = s.buildings[v];
-    if (d > 0 && b && b.owner !== p) continue;
-    for (const e of s.board.vertices[v].edges) {
-      const owner = s.roads[e];
-      if (owner !== undefined && owner !== p) continue;
+    if (st.d >= maxD) continue;
+    const b = s.buildings[st.v];
+    if (st.d > 0 && b && b.owner !== p) continue;
+    const onMine = !!b && b.owner === p;
+    for (const e of s.board.vertices[st.v].edges) {
       const edge = s.board.edges[e];
-      const w = edge.a === v ? edge.b : edge.a;
-      if (prev.has(w)) continue;
-      prev.set(w, { v, e });
-      queue.push({ v: w, d: d + 1 });
+      const w = edge.a === st.v ? edge.b : edge.a;
+      for (const kind of ['road', 'ship'] as const) {
+        const mode = kind === 'road' ? 1 : 2;
+        if (st.mode !== 0 && st.mode !== mode && !onMine) continue;
+        const owner = kind === 'road' ? s.roads[e] : s.ships?.[e];
+        const other = kind === 'road' ? s.ships?.[e] : s.roads[e];
+        if (other !== undefined || (owner !== undefined && owner !== p)) continue;
+        if (kind === 'road' && !edgeRoadable(s, e)) continue;
+        if (kind === 'ship' && (!s.ships || !edgeShippable(s, e) || pirateEdges.has(e))) continue;
+        push({ v: w, mode, d: st.d + (owner === p ? 0 : 1) }, { k: key(st.v, st.mode), e, kind });
+      }
     }
   }
   if (!best) return null;
-  // On remonte le chemin jusqu'à la première arête qui n'est pas encore à nous.
-  let cur = best.v;
-  let firstFree: number | null = null;
+  let cur = best.k;
+  let first: Link | null = null;
   while (prev.get(cur)) {
     const step = prev.get(cur)!;
-    if (s.roads[step.e] === undefined) firstFree = step.e;
-    cur = step.v;
+    const owned = step.kind === 'road' ? s.roads[step.e] === p : s.ships?.[step.e] === p;
+    if (!owned) first = { edge: step.e, kind: step.kind };
+    cur = step.k;
   }
-  return firstFree !== null && roadAllowed(s, p, firstFree) ? firstFree : null;
+  if (!first) return null;
+  const ok = first.kind === 'road' ? roadAllowed(s, p, first.edge) : shipAllowed(s, p, first.edge);
+  return ok ? first : null;
 }
 
-function chooseRoad(s: GameState, p: number, level: BotLevel, rng: Rng): number {
-  const options = validRoads(s, p);
+function anyLink(s: GameState, p: number, rng: Rng): Link | null {
+  const pieces = countPieces(s, p);
+  const roads = pieces.roads < LIMITS.road ? validRoads(s, p) : [];
+  const ships = pieces.ships < LIMITS.ship ? validShips(s, p) : [];
+  const all: Link[] = [...roads.map((edge) => ({ edge, kind: 'road' as const })), ...ships.map((edge) => ({ edge, kind: 'ship' as const }))];
+  return all.length ? rng.pick(all) : null;
+}
+
+const linkAction = (l: Link): Action => (l.kind === 'road' ? { type: 'placeRoad', edge: l.edge } : { type: 'placeShip', edge: l.edge });
+
+/** Route ou navire : mise en place, carte de construction de routes. */
+function chooseLink(s: GameState, p: number, level: BotLevel, rng: Rng): Action {
   if (s.phase === 'setup') {
-    if (level === 'easy') return rng.pick(options);
-    // Vers l'intersection voisine la plus prometteuse.
     const last = s.setup!.lastVertex!;
+    const options: Link[] = [
+      ...validRoads(s, p).map((edge) => ({ edge, kind: 'road' as const })),
+      ...validShips(s, p).map((edge) => ({ edge, kind: 'ship' as const })),
+    ];
+    if (level === 'easy') return linkAction(rng.pick(options));
     const ranked = options
-      .map((e) => {
-        const edge = s.board.edges[e];
+      .map((l) => {
+        const edge = s.board.edges[l.edge];
         const other = edge.a === last ? edge.b : edge.a;
         const next = s.board.vertices[other].neighbors.filter((n) => n !== last && settlementAllowed(s, p, n));
-        return { e, sc: Math.max(0, ...next.map((n) => vertexScore(s, p, n, level))) };
+        // On préfère la terre : une route mène plus vite à une colonie.
+        return { l, sc: Math.max(0, ...next.map((n) => vertexScore(s, p, n, level))) + (l.kind === 'road' ? 0.5 : 0) };
       })
       .sort((a, b) => b.sc - a.sc);
-    return ranked[0].e;
+    return linkAction(ranked[0].l);
   }
+  const pieces = countPieces(s, p);
   if (level !== 'easy') {
-    const e = roadTowardBest(s, p, level);
-    if (e !== null) return e;
+    const l = linkTowardBest(s, p, level);
+    if (l && (l.kind === 'road' ? pieces.roads < LIMITS.road : pieces.ships < LIMITS.ship)) return linkAction(l);
   }
-  return rng.pick(options);
+  return linkAction(anyLink(s, p, rng)!);
 }
 
 // ───────────────────────── Brume ─────────────────────────
+
+void isSea;
 
 function robberOnMe(s: GameState, p: number): boolean {
   const t = s.board.tiles[s.robber];
@@ -225,7 +288,7 @@ function wouldTakeArmy(s: GameState, p: number): boolean {
 }
 
 function chooseRobber(s: GameState, p: number, level: BotLevel, rng: Rng): Action {
-  const tiles = s.board.tiles.filter((t) => t.id !== s.robber);
+  const tiles = s.board.tiles.filter((t) => t.id !== s.robber && isLand(t));
   let tile = rng.pick(tiles);
   if (level !== 'easy') {
     const points = s.players.map((_, i) => publicPoints(s, i));
@@ -259,7 +322,7 @@ function chooseRobber(s: GameState, p: number, level: BotLevel, rng: Rng): Actio
 
 // ───────────────────────── Tour principal ─────────────────────────
 
-type Goal = 'city' | 'settlement' | 'road' | 'dev';
+type Goal = 'city' | 'settlement' | 'road' | 'ship' | 'dev';
 
 function missing(hand: ResMap, cost: Partial<ResMap>): Partial<ResMap> {
   const out: Partial<ResMap> = {};
@@ -275,7 +338,11 @@ function goals(s: GameState, p: number): Goal[] {
   const list: Goal[] = [];
   if (pieces.cities < LIMITS.city && validCities(s, p).length) list.push('city');
   if (pieces.settlements < LIMITS.settlement && validSettlements(s, p).length) list.push('settlement');
-  else if (pieces.roads < LIMITS.road && pieces.settlements < LIMITS.settlement) list.push('road');
+  else if (pieces.settlements < LIMITS.settlement) {
+    const l = linkTowardBest(s, p, 'medium');
+    if (l?.kind === 'ship' && pieces.ships < LIMITS.ship) list.push('ship');
+    else if (pieces.roads < LIMITS.road) list.push('road');
+  }
   if (s.devDeck.length) list.push('dev');
   return list;
 }
@@ -288,7 +355,7 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
 
   // Cartes développement utiles maintenant.
   if (level !== 'easy') {
-    if (playable('roadBuilding') && pieces.roads < LIMITS.road - 1 && validSettlements(s, p).length === 0 && validRoads(s, p).length)
+    if (playable('roadBuilding') && validSettlements(s, p).length === 0 && anyLink(s, p, rng))
       return { type: 'playDev', card: 'roadBuilding' };
     if (playable('yearOfPlenty')) {
       for (const g of ['city', 'settlement'] as Goal[]) {
@@ -309,7 +376,7 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
   } else if (rng.next() < 0.5) {
     for (const card of ['roadBuilding', 'yearOfPlenty', 'monopoly'] as const) {
       if (!playable(card)) continue;
-      if (card === 'roadBuilding' && (!validRoads(s, p).length || pieces.roads >= LIMITS.road)) continue;
+      if (card === 'roadBuilding' && !anyLink(s, p, rng)) continue;
       if (card === 'yearOfPlenty') {
         const avail = RESOURCES.filter((r) => s.bank[r] >= 2);
         if (avail.length) {
@@ -335,12 +402,10 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
     const options = validSettlements(s, p);
     if (options.length) return { type: 'placeSettlement', vertex: chooseSettlement(s, p, level, rng, options) };
   }
-  if (can(COSTS.road) && pieces.roads < LIMITS.road) {
-    const wantRoad = validSettlements(s, p).length === 0 || level === 'easy';
-    if (wantRoad && validRoads(s, p).length) {
-      const e = chooseRoad(s, p, level, rng);
-      if (e !== null) return { type: 'placeRoad', edge: e };
-    }
+  const wantLink = validSettlements(s, p).length === 0 || level === 'easy';
+  if (wantLink) {
+    const l = level === 'easy' ? anyLink(s, p, rng) : (linkTowardBest(s, p, level) ?? anyLink(s, p, rng));
+    if (l && can(l.kind === 'road' ? COSTS.road : COSTS.ship) && (l.kind === 'road' ? pieces.roads < LIMITS.road : pieces.ships < LIMITS.ship)) return linkAction(l);
   }
   if (can(COSTS.dev) && s.devDeck.length) {
     // Le dur garde son blé et son minerai pour une ville toute proche.
@@ -366,7 +431,7 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
 function bankTradeFor(s: GameState, p: number, level: BotLevel): Action | null {
   const hand = s.players[p].resources;
   for (const g of goals(s, p)) {
-    const cost = COSTS[g === 'road' ? 'road' : g];
+    const cost = COSTS[g];
     const miss = missing(hand, cost);
     const need = RESOURCES.find((r) => (miss[r] ?? 0) > 0 && s.bank[r] > 0);
     if (!need) continue;
@@ -396,6 +461,29 @@ function chooseDiscard(s: GameState, p: number, n: number, level: BotLevel, rng:
     drop[r] = (drop[r] ?? 0) + 1;
   }
   return drop;
+}
+
+/** Or : on prend ce qui manque à l'objectif principal, sinon ce qu'on produit le moins. */
+function chooseGold(s: GameState, p: number, n: number, level: BotLevel, rng: Rng): Partial<ResMap> {
+  const want = Math.min(n, RESOURCES.reduce((k, r) => k + s.bank[r], 0));
+  const hand = { ...s.players[p].resources };
+  const bank = { ...s.bank };
+  const out: Partial<ResMap> = {};
+  const target = level === 'easy' ? {} : goals(s, p).includes('city') ? COSTS.city : COSTS.settlement;
+  const prod = myProduction(s, p);
+  for (let i = 0; i < want; i++) {
+    const avail = RESOURCES.filter((r) => bank[r] > 0);
+    let r: Resource;
+    if (level === 'easy') r = rng.pick(avail);
+    else {
+      const need = avail.filter((x) => hand[x] < ((target as Partial<ResMap>)[x] ?? 0));
+      r = need.length ? need[0] : avail.reduce((a, b) => (prod[b] < prod[a] ? b : a));
+    }
+    bank[r]--;
+    hand[r]++;
+    out[r] = (out[r] ?? 0) + 1;
+  }
+  return out;
 }
 
 function acceptTrade(s: GameState, p: number, level: BotLevel, rng: Rng): boolean {
