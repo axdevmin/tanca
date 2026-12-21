@@ -1,0 +1,33 @@
+# Tanca — à copier dans c3po-stack/stacks/tanca/docker-compose.yml
+# (stack Portainer « tanca »). Même schéma que Navis.
+services:
+  tanca:
+    # Construite sur place par deployer.sh (image arm64 native) ; le tag
+    # « courant » reste stable, « precedent » permet le retour arrière.
+    image: tanca:courant
+    container_name: tanca
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATA_DIRECTORY: /data
+      # Mot de passe d'entrée du site et secret des cookies, chiffrés dans .env.sops.
+      SITE_PASSWORD: ${SITE_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET}
+    volumes:
+      # Base SQLite (salons, parties, discussions). LE SEUL VOLUME A SAUVEGARDER.
+      - /opt/stacks/tanca/data:/data
+    labels:
+      - traefik.enable=true
+      - "traefik.http.routers.tanca.rule=Host(`tanca.availl.fr`)"
+      - traefik.http.services.tanca.loadbalancer.server.port=3000
+      # Pas d'Authentik : l'application a son propre mot de passe de site,
+      # et c'est l'URL qu'on partage aux joueurs. Les WebSockets passent
+      # par Traefik sans configuration particulière.
+    cpus: "0.5"
+    mem_limit: 256m
+    networks:
+      - c3po
+
+networks:
+  c3po:
+    external: true

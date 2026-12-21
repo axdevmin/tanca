@@ -1,0 +1,27 @@
+# Instance Render (recette), comme pour Navis.
+# Render ne déploie qu'une fois les vérifications GitHub au vert
+# (autoDeployTrigger: checksPass), donc jamais un commit qui casse les tests.
+services:
+  - type: web
+    name: tanca
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: node dist/server/index.js
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATA_DIRECTORY
+        value: /var/data/tanca
+      - key: SITE_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+    disk:
+      name: tanca-data
+      mountPath: /var/data/tanca
+      sizeGB: 1

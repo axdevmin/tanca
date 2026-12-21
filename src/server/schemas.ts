@@ -1,0 +1,42 @@
+import { z } from 'zod';
+import type { Action } from '../shared/types';
+
+const res = z.enum(['wood', 'brick', 'sheep', 'wheat', 'ore']);
+const qty = z.number().int().min(0).max(19);
+const resMap = z
+  .object({ wood: qty, brick: qty, sheep: qty, wheat: qty, ore: qty })
+  .partial()
+  .strict();
+const id = z.number().int().min(0).max(1000);
+
+export const actionSchema: z.ZodType<Action> = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('roll') }),
+  z.object({ type: z.literal('placeSettlement'), vertex: id }),
+  z.object({ type: z.literal('placeRoad'), edge: id }),
+  z.object({ type: z.literal('buildCity'), vertex: id }),
+  z.object({ type: z.literal('buyDev') }),
+  z.object({
+    type: z.literal('playDev'),
+    card: z.enum(['knight', 'roadBuilding', 'yearOfPlenty', 'monopoly']),
+    resources: z.array(res).max(2).optional(),
+    resource: res.optional(),
+  }),
+  z.object({ type: z.literal('moveRobber'), tile: id, victim: id.nullable().optional() }),
+  z.object({ type: z.literal('discard'), resources: resMap }),
+  z.object({ type: z.literal('bankTrade'), give: res, get: res, count: z.number().int().min(1).max(10).optional() }),
+  z.object({ type: z.literal('offerTrade'), give: resMap, get: resMap }),
+  z.object({ type: z.literal('respondTrade'), accept: z.boolean() }),
+  z.object({ type: z.literal('confirmTrade'), with: id }),
+  z.object({ type: z.literal('cancelTrade') }),
+  z.object({ type: z.literal('endTurn') }),
+]);
+
+export const createRoomSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  password: z.string().min(3).max(100),
+  seats: z.number().int().min(2).max(4),
+  turnHours: z.number().int().min(1).max(72),
+});
+
+export const claimSchema = z.object({ name: z.string().trim().min(1).max(20) });
+export const passwordSchema = z.object({ password: z.string().min(1).max(200) });

@@ -1,0 +1,56 @@
+import type { GameEvent, GameView } from './types';
+
+export interface SeatInfo {
+  idx: number;
+  name: string | null;
+  color: string;
+  claimed: boolean;
+  online?: boolean;
+  lastSeen: number | null;
+}
+
+export interface RoomSummary {
+  id: string;
+  name: string;
+  status: 'waiting' | 'playing' | 'ended';
+  turnHours: number;
+  seats: SeatInfo[];
+  createdAt: number;
+  updatedAt: number;
+  /** Nom du joueur attendu, si la partie est en cours. */
+  waitingFor: string[];
+  turnNumber: number;
+  deadline: number | null;
+  mySeat?: number | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  seat: number | null;
+  author: string;
+  text: string;
+  at: number;
+}
+
+export interface StatePayload {
+  view: GameView;
+  events: GameEvent[];
+}
+
+export interface ServerToClient {
+  room: (r: RoomSummary) => void;
+  state: (p: StatePayload) => void;
+  chat: (m: ChatMessage) => void;
+  chatHistory: (m: ChatMessage[]) => void;
+  presence: (seats: number[]) => void;
+}
+
+export interface Ack {
+  ok: boolean;
+  error?: string;
+}
+
+export interface ClientToServer {
+  action: (a: unknown, ack: (r: Ack) => void) => void;
+  chat: (text: string, ack: (r: Ack) => void) => void;
+}

@@ -1,0 +1,112 @@
+import type { RoomSummary } from '../shared/api';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    credentials: 'same-origin',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? `Erreur ${res.status}`, res.status);
+  return data as T;
+}
+
+// ───── Accès mémorisés sur cet appareil ─────
+
+export interface SeatCred {
+  seat: number;
+  token: string;
+  name: string;
+}
+
+const SEATS = 'tanca.seats';
+const ACCESS = 'tanca.access';
+
+function read<T>(key: string): Record<string, T> {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+export const creds = {
+  seat(roomId: string): SeatCred | undefined {
+    return read<SeatCred>(SEATS)[roomId];
+  },
+  setSeat(roomId: string, c: SeatCred) {
+    const all = read<SeatCred>(SEATS);
+    all[roomId] = c;
+    localStorage.setItem(SEATS, JSON.stringify(all));
+  },
+  dropSeat(roomId: string) {
+    const all = read<SeatCred>(SEATS);
+    delete all[roomId];
+    localStorage.setItem(SEATS, JSON.stringify(all));
+  },
+  allSeats(): Record<string, SeatCred> {
+    return read<SeatCred>(SEATS);
+  },
+  access(roomId: string): string | undefined {
+    return read<string>(ACCESS)[roomId];
+  },
+  setAccess(roomId: string, a: string) {
+    const all = read<string>(ACCESS);
+    all[roomId] = a;
+    localStorage.setItem(ACCESS, JSON.stringify(all));
+  },
+  dropAccess(roomId: string) {
+    const all = read<string>(ACCESS);
+    delete all[roomId];
+    localStorage.setItem(ACCESS, JSON.stringify(all));
+  },
+};
+
+export function roomHeaders(roomId: string): Record<string, string> {
+  const h: Record<string, string> = {};
+  const s = creds.seat(roomId);
+  const a = creds.access(roomId);
+  if (s) h['x-seat-token'] = s.token;
+  if (a) h['x-room-access'] = a;
+  return h;
+}
+
+export const listRooms = () => api<RoomSummary[]>('GET', '/api/rooms');
+
+// ───── Navigation minimale (history API) ─────
+
+export function navigate(to: string) {
+  history.pushState(null, '', to);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+// ───── Temps ─────
+
+export function ago(ts: number | null | undefined, now = Date.now()): string {
+  if (!ts) return 'jamais';
+  const m = Math.round((now - ts) / 60000);
+  if (m < 1) return "à l'instant";
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `il y a ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'hier' : `il y a ${d} jours`;
+}
+
+export function remaining(ms: number): string {
+  if (ms <= 0) return '0 min';
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  if (h >= 1) return `${h} h ${String(m).padStart(2, '0')}`;
+  return `${m} min`;
+}

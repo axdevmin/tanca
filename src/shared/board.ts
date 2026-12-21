@@ -1,0 +1,176 @@
+import type { Board, Edge, Port, Resource, Terrain, Tile, Vertex } from './types';
+
+/** Générateur pseudo-aléatoire (mulberry32) dont l'état tient dans un nombre. */
+export class Rng {
+  constructor(public state: number) {}
+  next(): number {
+    let t = (this.state = (this.state + 0x6d2b79f5) | 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  int(n: number): number {
+    return Math.floor(this.next() * n);
+  }
+  pick<T>(arr: readonly T[]): T {
+    return arr[this.int(arr.length)];
+  }
+  shuffle<T>(arr: T[]): T[] {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = this.int(i + 1);
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+}
+
+const SQ3 = Math.sqrt(3);
+
+/** Hexagones à sommet plat : coordonnées axiales vers le plan (rayon 1). */
+export function hexCenter(q: number, r: number) {
+  return { x: 1.5 * q, y: SQ3 * (r + q / 2) };
+}
+
+export function hexCorner(cx: number, cy: number, i: number) {
+  const a = (Math.PI / 3) * i;
+  return { x: cx + Math.cos(a), y: cy + Math.sin(a) };
+}
+
+const AXIAL_DIRS = [
+  [1, 0],
+  [1, -1],
+  [0, -1],
+  [-1, 0],
+  [-1, 1],
+  [0, 1],
+];
+
+export const BASE_TERRAINS: Terrain[] = [
+  ...Array<Terrain>(4).fill('forest'),
+  ...Array<Terrain>(4).fill('pasture'),
+  ...Array<Terrain>(4).fill('fields'),
+  ...Array<Terrain>(3).fill('hills'),
+  ...Array<Terrain>(3).fill('mountains'),
+  'desert',
+];
+
+export const BASE_NUMBERS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+
+export const BASE_PORTS: (Resource | 'any')[] = ['any', 'any', 'any', 'any', 'wood', 'brick', 'sheep', 'wheat', 'ore'];
+
+/** Écarts entre ports le long des 30 arêtes côtières du plateau de base. */
+const PORT_GAPS = [3, 3, 4, 3, 3, 4, 3, 3, 4];
+
+export function generateBoard(rng: Rng, radius = 2): Board {
+  const coords: [number, number][] = [];
+  for (let q = -radius; q <= radius; q++)
+    for (let r = -radius; r <= radius; r++) if (Math.abs(q + r) <= radius) coords.push([q, r]);
+
+  const terrains = rng.shuffle([...BASE_TERRAINS]);
+  const tiles: Tile[] = coords.map(([q, r], id) => {
+    const c = hexCenter(q, r);
+    return { id, q, r, x: c.x, y: c.y, terrain: terrains[id], number: null, vertices: [], edges: [] };
+  });
+
+  // Sommets et arêtes, dédoublonnés par position.
+  const vertices: Vertex[] = [];
+  const vKey = new Map<string, number>();
+  const edges: Edge[] = [];
+  const eKey = new Map<string, number>();
+  const key = (x: number, y: number) => `${Math.round(x * 1000)}:${Math.round(y * 1000)}`;
+
+  for (const t of tiles) {
+    for (let i = 0; i < 6; i++) {
+      const p = hexCorner(t.x, t.y, i);
+      const k = key(p.x, p.y);
+      let id = vKey.get(k);
+      if (id === undefined) {
+        id = vertices.length;
+        vKey.set(k, id);
+        vertices.push({ id, x: p.x, y: p.y, tiles: [], edges: [], neighbors: [], port: null });
+      }
+      vertices[id].tiles.push(t.id);
+      t.vertices.push(id);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = t.vertices[i];
+      const b = t.vertices[(i + 1) % 6];
+      const k = a < b ? `${a}-${b}` : `${b}-${a}`;
+      let id = eKey.get(k);
+      if (id === undefined) {
+        id = edges.length;
+        eKey.set(k, id);
+        edges.push({ id, a: Math.min(a, b), b: Math.max(a, b), tiles: [] });
+        vertices[a].edges.push(id);
+        vertices[b].edges.push(id);
+        vertices[a].neighbors.push(b);
+        vertices[b].neighbors.push(a);
+      }
+      edges[id].tiles.push(t.id);
+      t.edges.push(id);
+    }
+  }
+
+  placeNumbers(tiles, rng);
+
+  // Ports : arêtes côtières triées par angle autour du centre.
+  const coastal = edges
+    .filter((e) => e.tiles.length === 1)
+    .map((e) => {
+      const va = vertices[e.a];
+      const vb = vertices[e.b];
+      const mx = (va.x + vb.x) / 2;
+      const my = (va.y + vb.y) / 2;
+      return { e, mx, my, ang: Math.atan2(my, mx) };
+    })
+    .sort((a, b) => a.ang - b.ang);
+
+  const kinds = rng.shuffle([...BASE_PORTS]);
+  const ports: Port[] = [];
+  let idx = rng.int(coastal.length);
+  PORT_GAPS.forEach((gap, i) => {
+    const c = coastal[idx % coastal.length];
+    const tile = tiles[c.e.tiles[0]];
+    const dx = c.mx - tile.x;
+    const dy = c.my - tile.y;
+    const len = Math.hypot(dx, dy);
+    const port: Port = {
+      id: i,
+      kind: kinds[i],
+      edge: c.e.id,
+      x: c.mx + (dx / len) * 0.55,
+      y: c.my + (dy / len) * 0.55,
+      angle: Math.atan2(dy, dx),
+    };
+    ports.push(port);
+    vertices[c.e.a].port = i;
+    vertices[c.e.b].port = i;
+    idx += gap;
+  });
+
+  return { tiles, vertices, edges, ports };
+}
+
+export function tilesAdjacent(a: Tile, b: Tile): boolean {
+  return AXIAL_DIRS.some(([dq, dr]) => a.q + dq === b.q && a.r + dr === b.r);
+}
+
+/** Jetons numérotés : jamais deux 6/8 côte à côte, ni deux numéros identiques voisins. */
+function placeNumbers(tiles: Tile[], rng: Rng) {
+  const land = tiles.filter((t) => t.terrain !== 'desert');
+  for (let attempt = 0; attempt < 2000; attempt++) {
+    const nums = rng.shuffle([...BASE_NUMBERS]);
+    land.forEach((t, i) => (t.number = nums[i]));
+    const strict = attempt < 1500;
+    let ok = true;
+    for (const a of land) {
+      for (const b of land) {
+        if (a.id >= b.id || !tilesAdjacent(a, b)) continue;
+        const hotA = a.number === 6 || a.number === 8;
+        const hotB = b.number === 6 || b.number === 8;
+        if ((hotA && hotB) || (strict && a.number === b.number)) ok = false;
+      }
+    }
+    if (ok) return;
+  }
+}

@@ -1,0 +1,584 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
+import { COSTS, robberVictims, validCities, validRoads, validSettlements, waitingOn } from '../../shared/engine';
+import { RESOURCE_COLOR, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
+import { ago, creds, navigate, remaining } from '../api';
+import { Cost, Icon, Logo, Modal } from '../ui';
+import { RecoverSeat, ShareButton } from '../pages/Room';
+import { BoardView, type Mode } from './board3d';
+import { DevCardsPanel, DiscardDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
+
+type Act = (a: Action) => Promise<Ack>;
+type BuildKind = 'road' | 'settlement' | 'city';
+
+interface Props {
+  room: RoomSummary;
+  payload: StatePayload;
+  chat: ChatMessage[];
+  act: Act;
+  say: (t: string) => Promise<Ack>;
+  connected: boolean;
+}
+
+function afford(hand: ResMap | null, cost: Partial<ResMap>) {
+  return !!hand && RESOURCES.every((r) => hand[r] >= (cost[r] ?? 0));
+}
+
+export function Game({ room, payload, chat, act, say, connected }: Props) {
+  const view = payload.view;
+  const me = view.me;
+  const meP = me !== null ? view.players[me] : null;
+  const hand = meP?.resources ?? null;
+  const myTurn = me !== null && view.current === me && view.phase !== 'ended';
+  const waiting = waitingOn(view);
+
+  const [build, setBuild] = useState<BuildKind | null>(null);
+  const [panel, setPanel] = useState<null | 'cards' | 'stats'>(null);
+  const [modal, setModal] = useState<null | 'trade' | 'rules'>(null);
+  const [victims, setVictims] = useState<{ tile: number; list: number[] } | null>(null);
+  const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
+  const [selectedTile, setSelectedTile] = useState<number | null>(null);
+  const [rolling, setRolling] = useState(false);
+  const [bumped, setBumped] = useState<Set<string>>(new Set());
+  const [recover, setRecover] = useState<number | null>(null);
+
+  const notify = (text: string, err = false) => {
+    setToast({ text, err });
+    window.clearTimeout((notify as unknown as { t?: number }).t);
+    (notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(null), 3200);
+  };
+  const run = async (a: Action) => {
+    const r = await act(a);
+    if (!r.ok) notify(r.error ?? 'Action refusée.', true);
+    return r.ok;
+  };
+
+  // ───── Plateau 3D ─────
+  const boardEl = useRef<HTMLDivElement>(null);
+  const boardView = useRef<BoardView | null>(null);
+  const handlers = useRef({ onVertex: (_: number) => {}, onEdge: (_: number) => {}, onTile: (_: number) => {} });
+
+  useEffect(() => {
+    const bv = new BoardView(boardEl.current!, {
+      onVertex: (id) => handlers.current.onVertex(id),
+      onEdge: (id) => handlers.current.onEdge(id),
+      onTile: (id) => handlers.current.onTile(id),
+    });
+    bv.onSelectTile = setSelectedTile;
+    boardView.current = bv;
+    return () => bv.dispose();
+  }, []);
+
+  // Mode de pose selon la situation.
+  const mode: Mode = useMemo(() => {
+    if (!myTurn || me === null) return { kind: 'none' };
+    if (view.phase === 'setup') {
+      return view.setup?.need === 'settlement' ? { kind: 'settlement', vertices: validSettlements(view, me) } : { kind: 'road', edges: validRoads(view, me) };
+    }
+    const p = view.pending;
+    if (p?.kind === 'robber') return { kind: 'robber', tiles: view.board.tiles.filter((t) => t.id !== view.robber).map((t) => t.id) };
+    if (p?.kind === 'roadBuilding') return { kind: 'road', edges: validRoads(view, me) };
+    if (p || !view.rolled || !build) return { kind: 'none' };
+    if (build === 'road') return { kind: 'road', edges: validRoads(view, me) };
+    if (build === 'settlement') return { kind: 'settlement', vertices: validSettlements(view, me) };
+    return { kind: 'city', vertices: validCities(view, me) };
+  }, [view, me, myTurn, build]);
+
+  useEffect(() => {
+    const bv = boardView.current!;
+    bv.sync(view);
+    bv.playEvents(payload.events, view);
+  }, [payload]);
+
+  useEffect(() => {
+    boardView.current?.setMode(mode, meP?.color === '#f7f3ea' ? '#e3b565' : (meP?.color ?? '#e3b565'));
+  }, [mode, meP?.color]);
+
+  // Fin d'un mode de construction quand il n'a plus de sens.
+  useEffect(() => {
+    if (!myTurn || view.pending) setBuild(null);
+  }, [myTurn, view.pending]);
+
+  handlers.current = {
+    onVertex: async (id) => {
+      if (mode.kind === 'settlement') {
+        if (await run({ type: 'placeSettlement', vertex: id })) setBuild(null);
+      } else if (mode.kind === 'city') {
+        if (await run({ type: 'buildCity', vertex: id })) setBuild(null);
+      }
+    },
+    onEdge: async (id) => {
+      if (mode.kind !== 'road') return;
+      const ok = await run({ type: 'placeRoad', edge: id });
+      if (ok && view.phase === 'main' && !view.pending) setBuild(null);
+    },
+    onTile: (tile) => {
+      if (mode.kind !== 'robber' || me === null) return;
+      const list = robberVictims(view, tile, me);
+      if (list.length <= 1) run({ type: 'moveRobber', tile, victim: list[0] ?? null });
+      else setVictims({ tile, list });
+    },
+  };
+
+  // ───── Animations d'interface liées aux événements ─────
+  useEffect(() => {
+    for (const ev of payload.events) {
+      if (ev.type === 'roll') {
+        setRolling(true);
+        setTimeout(() => setRolling(false), 600);
+      }
+      if (ev.type === 'produce' && me !== null && ev.gains[me]) {
+        const keys = new Set(Object.keys(ev.gains[me]));
+        setBumped(keys);
+        setTimeout(() => setBumped(new Set()), 1200);
+      }
+      if (ev.type === 'robber' && ev.victim === me && me !== null) notify(`${view.players[ev.player].name} t'a volé une carte.`);
+    }
+  }, [payload]);
+
+  // ───── Notifications « c'est à toi » ─────
+  const myCall = me !== null && waiting.includes(me);
+  const prevCall = useRef(myCall);
+  useEffect(() => {
+    document.title = myCall ? '● À toi — Tanca' : `${room.name} — Tanca`;
+    if (myCall && !prevCall.current && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('Tanca', { body: `C'est à toi de jouer dans « ${room.name} ».`, icon: '/favicon.svg' });
+    }
+    prevCall.current = myCall;
+  }, [myCall, room.name]);
+
+  // ───── Horloge ─────
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
+  const left = view.deadline - now;
+
+  // ───── Textes d'état ─────
+  const status = useMemo(() => {
+    if (view.phase === 'ended') return `${view.players[view.winner!].name} a gagné la partie !`;
+    const p = view.pending;
+    if (p?.kind === 'discard') {
+      if (me !== null && p.amounts[me] !== undefined) return `Défausse ${p.amounts[me]} cartes.`;
+      return `On attend la défausse de ${Object.keys(p.amounts).map((i) => view.players[Number(i)].name).join(', ')}.`;
+    }
+    const cur = view.players[view.current].name;
+    if (!myTurn) return `Au tour de ${cur}`;
+    if (view.phase === 'setup') {
+      const n = view.setup?.round === 1 ? 'première' : 'seconde';
+      return view.setup?.need === 'settlement' ? `Pose ta ${n} colonie` : 'Pose une route qui part de cette colonie';
+    }
+    if (p?.kind === 'robber') return 'Choisis la case où déplacer la brume';
+    if (p?.kind === 'roadBuilding') return `Pose ta route gratuite (${p.remaining} restante${p.remaining > 1 ? 's' : ''})`;
+    if (!view.rolled) return "C'est ton tour : lance les dés";
+    if (build === 'road') return 'Choisis où poser ta route';
+    if (build === 'settlement') return mode.kind === 'settlement' && mode.vertices.length === 0 ? 'Aucun emplacement : prolonge d’abord tes routes' : 'Choisis où fonder ta colonie';
+    if (build === 'city') return 'Choisis la colonie à agrandir';
+    return 'Construis, échange ou termine ton tour';
+  }, [view, me, myTurn, build, mode]);
+
+  const canBuild = myTurn && view.phase === 'main' && view.rolled && !view.pending;
+  const pieces = meP;
+  const buildItems: { kind: BuildKind | 'dev'; label: string; cost: Partial<ResMap>; ok: boolean; left?: number }[] = [
+    { kind: 'road', label: 'Route', cost: COSTS.road, ok: afford(hand, COSTS.road) && (pieces?.roadsLeft ?? 0) > 0 && me !== null && validRoads(view, me).length > 0, left: pieces?.roadsLeft },
+    { kind: 'settlement', label: 'Colonie', cost: COSTS.settlement, ok: afford(hand, COSTS.settlement) && (pieces?.settlementsLeft ?? 0) > 0, left: pieces?.settlementsLeft },
+    { kind: 'city', label: 'Ville', cost: COSTS.city, ok: afford(hand, COSTS.city) && (pieces?.citiesLeft ?? 0) > 0 && me !== null && validCities(view, me).length > 0, left: pieces?.citiesLeft },
+    { kind: 'dev', label: 'Carte développement', cost: COSTS.dev, ok: afford(hand, COSTS.dev) && view.devDeckCount > 0 },
+  ];
+  const [menu, setMenu] = useState(false);
+
+  const discardNeed = view.pending?.kind === 'discard' && me !== null ? view.pending.amounts[me] : undefined;
+  const tile = selectedTile !== null ? view.board.tiles[selectedTile] : null;
+  const myCred = creds.seat(room.id);
+
+  return (
+    <div className="game">
+      <header className="g-top">
+        <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour au hall">
+          <Icon name="back" />
+        </button>
+        <Logo size={26} />
+        <div className="grow" style={{ minWidth: 0 }}>
+          <div className="title" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {room.name}
+          </div>
+          <div className="faint" style={{ fontSize: 12.5, marginTop: -2 }}>
+            {view.phase === 'setup' ? 'Mise en place' : `Tour ${view.turnNumber}`} · un tour toutes les {room.turnHours} h{!connected && ' · reconnexion…'}
+          </div>
+        </div>
+        {me === null && <span className="chip">Spectateur</span>}
+        <button className="btn ghost icon" onClick={() => setModal('rules')} aria-label="Règles">
+          <Icon name="rules" />
+        </button>
+        {'Notification' in window && Notification.permission === 'default' && (
+          <button className="btn ghost icon" onClick={() => Notification.requestPermission().then(() => setNow(Date.now()))} aria-label="Activer les notifications" title="Être prévenu quand c'est mon tour">
+            <Icon name="bell" />
+          </button>
+        )}
+      </header>
+
+      <main className="g-board">
+        <div className="canvas" ref={boardEl} />
+        <div className="floating tools">
+          <button className="tool" onClick={() => boardView.current?.resetCamera()} aria-label="Recentrer le plateau" title="Recentrer">
+            <Icon name="board" />
+          </button>
+          {me !== null && (
+            <button className={`tool ${panel === 'cards' ? 'on' : ''}`} onClick={() => setPanel(panel === 'cards' ? null : 'cards')} aria-label="Cartes développement" title="Cartes">
+              <Icon name="cards" />
+              {(meP?.devCount ?? 0) > 0 && <span className="badge">{meP!.devCount}</span>}
+            </button>
+          )}
+          <button className={`tool ${panel === 'stats' ? 'on' : ''}`} onClick={() => setPanel(panel === 'stats' ? null : 'stats')} aria-label="Statistiques" title="Statistiques">
+            <Icon name="stats" />
+          </button>
+        </div>
+        <div className={`floating status-chip ${myCall ? 'mine' : ''}`} aria-live="polite">
+          {myCall && <span className="dot" style={{ background: 'var(--accent)' }} />}
+          {status}
+          {build && (
+            <button className="btn sm ghost" onClick={() => setBuild(null)}>
+              Annuler
+            </button>
+          )}
+        </div>
+        {tile && (
+          <div className="floating tile-info">
+            <strong>{TERRAIN_LABEL[tile.terrain]}</strong>
+            {tile.number && (
+              <span className="muted">
+                {' '}
+                · {tile.number} · {6 - Math.abs(7 - tile.number)}/36
+              </span>
+            )}
+            {tile.id === view.robber && <span className="muted"> · sous la brume</span>}
+          </div>
+        )}
+        {panel === 'cards' && <DevCardsPanel view={view} act={act} notify={notify} onClose={() => setPanel(null)} canAct={myTurn} />}
+        {panel === 'stats' && <StatsPanel view={view} onClose={() => setPanel(null)} />}
+      </main>
+
+      <section className="g-hand">
+        {hand ? (
+          <div className="hand-res" aria-label="Ta main">
+            {RESOURCES.map((r) => (
+              <div key={r} className={`res-card ${hand[r] ? '' : 'zero'} ${bumped.has(r) ? 'bump' : ''}`}>
+                <span className="lbl">
+                  <span className="res-swatch" style={{ background: RESOURCE_COLOR[r] }} />
+                  {RESOURCE_LABEL[r]}
+                </span>
+                <span className="n">{hand[r]}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="row">
+            <span className="muted">Tu regardes la partie.</span>
+            {view.players.map((p) => (
+              <button key={p.seat} className="btn sm" onClick={() => setRecover(p.seat)}>
+                Je suis {p.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="hand-actions">
+          <Dice dice={view.dice} rolling={rolling} />
+          {myTurn && view.phase === 'main' && !view.rolled && !view.pending && (
+            <button className="btn primary lg" onClick={() => run({ type: 'roll' })}>
+              Lancer les dés
+            </button>
+          )}
+          {myTurn && view.phase === 'main' && view.rolled && (
+            <>
+              <div className="menu-wrap">
+                <button className={`btn lg ${build ? 'primary' : ''}`} disabled={!canBuild} onClick={() => setMenu(!menu)} aria-expanded={menu}>
+                  Construire <Icon name="chevron" size={18} />
+                </button>
+                {menu && (
+                  <div className="menu" role="menu" onMouseLeave={() => setMenu(false)}>
+                    {buildItems.map((b) => (
+                      <button
+                        key={b.kind}
+                        className="menu-item"
+                        role="menuitem"
+                        disabled={!b.ok}
+                        onClick={() => {
+                          setMenu(false);
+                          if (b.kind === 'dev') run({ type: 'buyDev' }).then((ok) => ok && notify('Carte achetée : regarde tes cartes.'));
+                          else setBuild(b.kind);
+                        }}
+                      >
+                        <span>
+                          {b.label}
+                          {b.left !== undefined && <span className="faint"> · {b.left} en réserve</span>}
+                        </span>
+                        <Cost cost={b.cost} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button className="btn lg" disabled={!canBuild} onClick={() => setModal('trade')}>
+                Échanger
+              </button>
+              <button className="btn lg" disabled={!!view.pending} onClick={() => run({ type: 'endTurn' }).then(() => setBuild(null))}>
+                Fin du tour
+              </button>
+            </>
+          )}
+        </div>
+      </section>
+
+      <aside className="g-side">
+        <div className="side-section">
+          {view.phase === 'ended' ? (
+            <>
+              <span style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 14 }}>Partie terminée</span>
+              <div className="timer-big" style={{ fontSize: 28 }}>
+                {view.players[view.winner!].name} gagne
+              </div>
+            </>
+          ) : (
+            <>
+              <span style={{ color: myCall ? 'var(--accent)' : 'var(--text-2)', fontWeight: 600, fontSize: 14 }}>
+                {myCall ? "C'est à toi" : `On attend ${waiting.map((i) => view.players[i].name).join(', ')}`}
+              </span>
+              <div className="timer-big">{remaining(left)}</div>
+              <span className="muted" style={{ fontSize: 13.5 }}>
+                restantes avant le jeu automatique
+              </span>
+              <div className="progress">
+                <div style={{ width: `${Math.max(0, Math.min(100, (left / view.config.turnMs) * 100))}%` }} />
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="side-section">
+          <h2>Joueurs</h2>
+          <div className="col" style={{ gap: 2 }}>
+            {view.players.map((p, i) => {
+              const seat = room.seats.find((s) => s.idx === p.seat);
+              const active = waiting.includes(i);
+              return (
+                <div key={i} className={`player ${active ? 'active' : ''}`}>
+                  <span className="dot" style={{ background: p.color, width: 14, height: 14 }} />
+                  <div className="grow">
+                    <div className="row" style={{ gap: 6, fontWeight: 600 }}>
+                      {p.name}
+                      {i === me && <span className="faint" style={{ fontWeight: 400 }}>(toi)</span>}
+                      {seat?.online && <span className="online" title="En ligne" />}
+                    </div>
+                    <div className="meta">
+                      <span style={active ? { color: 'var(--accent)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
+                    </div>
+                    <div className="meta">
+                      <span title="Cartes ressource">{p.resourceCount} cartes</span>
+                      <span title="Cartes développement">{p.devCount} dév.</span>
+                      {p.knights > 0 && <span title="Chevaliers joués">{p.knights} chev.</span>}
+                      {view.longestRoad?.player === i && <span className="chip accent" style={{ height: 20 }}>Route {view.longestRoad.length}</span>}
+                      {view.largestArmy?.player === i && <span className="chip accent" style={{ height: 20 }}>Armée</span>}
+                    </div>
+                  </div>
+                  <div className="pv num" title="Points de victoire">
+                    {p.points}
+                    <span className="faint" style={{ fontSize: 12, fontWeight: 500 }}>
+                      {' '}
+                      PV
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {view.trade && <OfferPanel view={view} act={act} notify={notify} />}
+        </div>
+
+        <Feed view={view} chat={chat} say={say} />
+
+        <div className="side-section" style={{ borderBottom: 0, borderTop: '1px solid var(--border)', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <ShareButton roomId={room.id} />
+          {myCred && <ResumeLink roomId={room.id} />}
+        </div>
+      </aside>
+
+      {discardNeed !== undefined && <DiscardDialog view={view} need={discardNeed} act={act} />}
+      {victims && (
+        <VictimDialog
+          view={view}
+          victims={victims.list}
+          onClose={() => setVictims(null)}
+          onPick={(p) => {
+            run({ type: 'moveRobber', tile: victims.tile, victim: p });
+            setVictims(null);
+          }}
+        />
+      )}
+      {modal === 'trade' && <TradeDialog view={view} act={act} notify={notify} onClose={() => setModal(null)} />}
+      {modal === 'rules' && <RulesDialog onClose={() => setModal(null)} />}
+      {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
+      {view.phase === 'ended' && <Victory view={view} />}
+      {toast && <div className={`toast ${toast.err ? 'err' : ''}`}>{toast.text}</div>}
+    </div>
+  );
+}
+
+const PIPS: Record<number, [number, number][]> = {
+  1: [[50, 50]],
+  2: [[28, 28], [72, 72]],
+  3: [[26, 26], [50, 50], [74, 74]],
+  4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+  5: [[26, 26], [74, 26], [50, 50], [26, 74], [74, 74]],
+  6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
+};
+
+function Dice({ dice, rolling }: { dice: [number, number] | null; rolling: boolean }) {
+  const [shown, setShown] = useState(dice ?? [5, 2]);
+  useEffect(() => {
+    if (!rolling) {
+      if (dice) setShown(dice);
+      return;
+    }
+    const t = setInterval(() => setShown([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]), 70);
+    return () => clearInterval(t);
+  }, [rolling, dice]);
+  return (
+    <div className="dice" aria-label={dice ? `Dés : ${dice[0]} et ${dice[1]}` : 'Pas encore de lancer'}>
+      {shown.map((v, i) => (
+        <div key={i} className={`die ${rolling ? 'rolling' : ''}`} style={{ opacity: dice ? 1 : 0.35, transform: rolling ? undefined : `rotate(${i ? 6 : -5}deg)` }}>
+          {PIPS[v].map(([x, y], j) => (
+            <i key={j} style={{ left: `${x}%`, top: `${y}%` }} />
+          ))}
+        </div>
+      ))}
+      {dice && !rolling && <span className="dice-sum">{dice[0] + dice[1]}</span>}
+    </div>
+  );
+}
+
+function Feed({ view, chat, say }: { view: GameView; chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {
+  const [tab, setTab] = useState<'log' | 'chat'>('log');
+  const [text, setText] = useState('');
+  const seen = useRef(chat.length);
+  const [unread, setUnread] = useState(0);
+  const feed = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (tab === 'chat') {
+      seen.current = chat.length;
+      setUnread(0);
+    } else setUnread(chat.length - seen.current);
+  }, [chat.length, tab]);
+
+  useEffect(() => {
+    // Défilement du seul journal : scrollIntoView ferait sauter toute la page sur mobile.
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [tab, chat.length, view.log.length]);
+
+  const colorOf = (seat: number | null) => view.players.find((p) => p.seat === seat)?.color;
+  const hhmm = (t: number) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <div className="col" style={{ flex: 1, minHeight: 0, gap: 0 }}>
+      <div className="tabs" role="tablist">
+        <button className={`tab ${tab === 'log' ? 'on' : ''}`} role="tab" aria-selected={tab === 'log'} onClick={() => setTab('log')}>
+          Journal
+        </button>
+        <button className={`tab ${tab === 'chat' ? 'on' : ''}`} role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>
+          Discussion
+          {unread > 0 && <span className="badge">{unread}</span>}
+        </button>
+      </div>
+      <div className="feed" ref={feed}>
+        {tab === 'log'
+          ? view.log.map((l, i) => (
+              <div key={i} className={`entry ${l.to ? 'private' : ''}`}>
+                <span className="time">{hhmm(l.at)}</span>
+                {l.text}
+              </div>
+            ))
+          : chat.map((m) => (
+              <div key={m.id} className="msg">
+                <span className="who">
+                  <span style={{ color: colorOf(m.seat) }}>{m.author}</span>
+                  <span className="faint" style={{ fontWeight: 400 }}>
+                    {hhmm(m.at)}
+                  </span>
+                </span>
+                <span className="txt">{m.text}</span>
+              </div>
+            ))}
+        {tab === 'chat' && chat.length === 0 && <span className="faint">Personne n'a encore rien dit.</span>}
+      </div>
+      {tab === 'chat' && (
+        <form
+          className="chat-form"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (text.trim()) say(text).then((r) => r.ok && setText(''));
+          }}
+        >
+          <input className="input grow" value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder="Message…" aria-label="Message" />
+          <button className="btn">Envoyer</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function ResumeLink({ roomId }: { roomId: string }) {
+  const [open, setOpen] = useState(false);
+  const c = creds.seat(roomId)!;
+  const url = `${location.origin}/r/${roomId}#seat=${c.seat}.${c.token}.${encodeURIComponent(c.name)}`;
+  return (
+    <>
+      <button className="btn ghost" onClick={() => setOpen(true)}>
+        Jouer sur un autre appareil
+      </button>
+      {open && (
+        <Modal title="Lien de reprise" onClose={() => setOpen(false)}>
+          <p className="muted" style={{ margin: 0 }}>
+            Ouvre ce lien sur ton téléphone ou un autre ordinateur pour y retrouver ton siège. Il est personnel : ne le partage pas.
+          </p>
+          <input className="input" readOnly value={url} onFocus={(e) => e.target.select()} />
+          <button className="btn primary" onClick={() => navigator.clipboard?.writeText(url).then(() => setOpen(false))}>
+            Copier le lien
+          </button>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function Victory({ view }: { view: GameView }) {
+  const [open, setOpen] = useState(true);
+  if (!open) return null;
+  const ranking = view.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.points - a.points);
+  return (
+    <Modal onClose={() => setOpen(false)}>
+      <div className="col winner" style={{ gap: 14 }}>
+        <Logo size={48} />
+        <div className="crown">{view.players[view.winner!].name}</div>
+        <div className="muted">remporte la partie au tour {view.turnNumber}.</div>
+        <div className="col" style={{ width: '100%', gap: 6 }}>
+          {ranking.map((p) => (
+            <div key={p.i} className="row">
+              <span className="dot" style={{ background: p.color }} />
+              <span className="grow" style={{ textAlign: 'left' }}>
+                {p.name}
+              </span>
+              <span className="num" style={{ fontWeight: 700 }}>
+                {p.points} PV
+              </span>
+            </div>
+          ))}
+        </div>
+        <button className="btn primary block" onClick={() => navigate('/')}>
+          Retour au hall
+        </button>
+      </div>
+    </Modal>
+  );
+}

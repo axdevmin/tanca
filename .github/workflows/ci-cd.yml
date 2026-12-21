@@ -1,0 +1,67 @@
+name: CI / CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Vérifications
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: npm run typecheck
+      - name: Tests du moteur de règles
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Image Docker (construite, non publiée)
+        run: docker build -t tanca:ci .
+
+  # Render (recette) se déploie tout seul quand « check » passe : voir render.yaml.
+  # Le hook ci-dessous ne sert que si le service Render n'est pas géré par le blueprint.
+  render:
+    name: Recette (Render)
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+    steps:
+      - name: Déclencher le déploiement Render
+        if: env.HOOK != ''
+        run: curl -fsS -X POST "$HOOK" > /dev/null && echo "Déploiement Render demandé."
+
+  production:
+    name: Production (tanca.availl.fr)
+    needs: check
+    # Activé par la variable de dépôt DEPLOY_PROD=true, une fois C3PO prêt.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_PROD == 'true'
+    runs-on: ubuntu-latest
+    # Ajoute des « required reviewers » à cet environnement dans GitHub
+    # (Settings › Environments › production) pour valider chaque mise en prod.
+    environment:
+      name: production
+      url: https://tanca.availl.fr
+    steps:
+      - name: Déployer sur C3PO
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.C3PO_HOST }}
+          username: ubuntu
+          key: ${{ secrets.C3PO_SSH_KEY }}
+          timeout: 5m
+          command_timeout: 20m
+          script: sudo /opt/stacks/tanca/deployer.sh
