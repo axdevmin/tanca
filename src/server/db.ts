@@ -16,6 +16,8 @@ export interface RoomRow {
   vp: number;
   dice: 'dice' | 'deck';
   scenario: 'shores' | 'fourIslands' | 'unknown' | null;
+  /** Cités et Remparts (0 ou 1). */
+  ck: number;
   status: 'waiting' | 'playing' | 'ended';
   state: string | null;
   created_at: number;
@@ -133,6 +135,11 @@ export class Store {
       `);
       this.db.exec('PRAGMA user_version = 5');
     }
+    if (version < 6) {
+      const rooms = (this.db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map((c) => c.name);
+      if (!rooms.includes('ck')) this.db.exec(`ALTER TABLE rooms ADD COLUMN ck INTEGER NOT NULL DEFAULT 0`);
+      this.db.exec('PRAGMA user_version = 6');
+    }
   }
 
   addPush(roomId: string, seat: number, sub: PushSub) {
@@ -165,10 +172,10 @@ export class Store {
   createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
     this.db
       .prepare(
-        `INSERT INTO rooms (id, name, password_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, status, state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
+        `INSERT INTO rooms (id, name, password_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, status, state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
       )
-      .run(r.id, r.name, r.password_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.dice, r.scenario, r.created_at, r.created_at);
+      .run(r.id, r.name, r.password_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.dice, r.scenario, r.ck, r.created_at, r.created_at);
     const ins = this.db.prepare(`INSERT INTO seats (room_id, idx, color, name, token_hash, claimed_at, bot) VALUES (?, ?, ?, ?, ?, ?, ?)`);
     for (let i = 0; i < r.seats_count; i++) {
       const b = bots[i];

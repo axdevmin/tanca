@@ -407,6 +407,8 @@ export function applyAction(prev: GameState, player: number, action: Action, now
       else doMain(ctx, action);
   }
 
+  // Une réponse attendue d'autres joueurs a son propre délai, puis le tour reprend avec un délai neuf.
+  if ((prev.pending?.kind === 'respond') !== (s.pending?.kind === 'respond')) startTurnClock(s, now);
   s.players[player].lastActionAt = now;
   s.rng = rng.state;
   checkWinner(ctx);
@@ -1140,10 +1142,17 @@ export function autoPlay(prev: GameState, now: number): ApplyResult {
     s = r.state;
     events.push(...r.events);
   };
-  log(s = structuredClone(s), now, `Délai dépassé : ${s.pending?.kind === 'discard' ? 'défausse automatique' : `${name(s, s.current)} joue automatiquement`}.`);
+  // Si l'on n'attendait que d'autres joueurs, le joueur actif garde son tour.
+  const others = waitingOn(s).every((p) => p !== s.current);
+  s = structuredClone(s);
+  log(s, now, others ? `Délai dépassé : réponse automatique de ${waitingOn(s).map((p) => name(s, p)).join(', ')}.` : `Délai dépassé : ${name(s, s.current)} joue automatiquement.`);
 
   for (let guard = 0; guard < 40 && s.phase !== 'ended'; guard++) {
     const p = s.pending;
+    if (others && waitingOn(s).includes(s.current)) {
+      startTurnClock(s, now);
+      break;
+    }
     if (p?.kind === 'discard') {
       for (const who of Object.keys(p.amounts).map(Number)) {
         const hand = CARDS.flatMap((k) => Array<Card>(s.players[who].resources[k] ?? 0).fill(k));
@@ -1249,6 +1258,13 @@ export function viewFor(s: GameState, me: number | null): GameView {
   const board = rest.board.tiles.some((t) => t.hidden)
     ? { ...rest.board, tiles: rest.board.tiles.map((t) => (t.hidden ? { ...t, terrain: 'fog' as const, number: null, island: null } : t)) }
     : rest.board;
+  // Une demande adressée à un autre ne montre ni ses cartes ni ses choix.
+  if (rest.pending?.kind === 'respond') {
+    const requests = Object.fromEntries(
+      Object.entries(rest.pending.requests).map(([p, r]) => [p, Number(p) === me ? r : r.type === 'cards' ? { ...r, kinds: [] } : { ...r, options: [] }]),
+    );
+    rest.pending = { ...rest.pending, requests };
+  }
   return {
     ...rest,
     board,

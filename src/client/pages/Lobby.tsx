@@ -1,3 +1,4 @@
+import { CK_VP } from '../../shared/ck';
 import { InstallBanner } from '../InstallBanner';
 import { useEffect, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
@@ -135,10 +136,13 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
   const [board, setBoard] = useState<'random' | 'classic'>('random');
   const [dice, setDice] = useState<'dice' | 'deck'>('dice');
   const [scenario, setScenario] = useState<ScenarioId | ''>('');
-  const maxSeats = scenario ? 4 : 6;
-  function pickScenario(v: ScenarioId | '') {
-    setScenario(v);
-    setVp(v ? SCENARIOS[v].vp : 10);
+  const [ck, setCk] = useState(false);
+  const maxSeats = scenario || ck ? 4 : 6;
+  function pickExtension(v: ScenarioId | '' | 'ck') {
+    setCk(v === 'ck');
+    setScenario(v === 'ck' ? '' : v);
+    if (v === 'ck') setDice('dice');
+    setVp(v === 'ck' ? CK_VP : v ? SCENARIOS[v].vp : 10);
     if (v && seats.length > 4) setSeats(seats.slice(0, 4));
   }
   const [vp, setVp] = useState(10);
@@ -161,6 +165,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
         vp,
         dice,
         scenario: scenario || null,
+        ck,
       });
       creds.setAccess(r.id, r.access);
       navigate(`/r/${r.id}`);
@@ -220,8 +225,9 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
           </div>
           <div className="field grow" style={{ minWidth: 160 }}>
             <label htmlFor="rx">Extension</label>
-            <select id="rx" className="input" value={scenario} onChange={(e) => pickScenario(e.target.value as ScenarioId | '')}>
+            <select id="rx" className="input" value={ck ? 'ck' : scenario} onChange={(e) => pickExtension(e.target.value as ScenarioId | '' | 'ck')}>
               <option value="">Jeu de base</option>
+              <option value="ck">Cités et Remparts</option>
               {(Object.keys(SCENARIOS) as ScenarioId[]).map((k) => (
                 <option key={k} value={k}>
                   Archipel : {SCENARIOS[k].name}
@@ -238,6 +244,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
             </select>
           </div>
           )}
+          {!ck && (
           <div className="field grow" style={{ minWidth: 160 }}>
             <label htmlFor="rd">Production</label>
             <select id="rd" className="input" value={dice} onChange={(e) => setDice(e.target.value as 'dice' | 'deck')}>
@@ -245,6 +252,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
               <option value="deck">Paquet du destin</option>
             </select>
           </div>
+          )}
           <div className="field" style={{ width: 130 }}>
             <label htmlFor="rv">Points pour gagner</label>
             <input id="rv" className="input" type="number" min={5} max={20} value={vp} onChange={(e) => setVp(Math.max(5, Math.min(20, Number(e.target.value) || 10)))} />
@@ -287,6 +295,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
             {humans === 1 ? 'Partie en solo contre les bots : elle démarre dès que tu prends ton siège.' : `La partie démarre quand les ${humans} joueurs ont pris leur siège.`}
             {seats.length > 4 && ' Grande tablée : plateau de 30 cases et phase de construction spéciale après chaque tour.'}
             {dice === 'deck' && ' Paquet du destin : 36 cartes réparties comme deux dés, rebattues à la carte Nouvel An.'}
+            {ck && ' Cités et Remparts : marchandises, chevaliers contre les barbares, améliorations de ville et cartes progrès (4 joueurs au plus).'}
             {scenario && ` Archipel, ${SCENARIOS[scenario].name} : ${SCENARIOS[scenario].summary} (4 joueurs au plus)`}
           </span>
         </div>

@@ -3,12 +3,14 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { COSTS, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
 import { isLand, isSea } from '../../shared/scenarios';
-import { RESOURCE_COLOR, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
+import { CARDS, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, navigate, remaining, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
-import { Cost, Icon, Logo, Modal } from '../ui';
+import { Cost, Icon, Logo, Modal, Swatch } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
+import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
+import { BarbarianTrack, CityPanel, CkDialogs, CkPlayerMeta, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
 import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
 
 type Act = (a: Action) => Promise<Ack>;
@@ -24,7 +26,7 @@ interface Props {
 }
 
 function afford(hand: ResMap | null, cost: Partial<ResMap>) {
-  return !!hand && RESOURCES.every((r) => hand[r] >= (cost[r] ?? 0));
+  return !!hand && CARDS.every((r) => (hand[r] ?? 0) >= (cost[r] ?? 0));
 }
 
 export function Game({ room, payload, chat, act, say, connected }: Props) {
@@ -36,7 +38,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   const waiting = waitingOn(view);
 
   const [build, setBuild] = useState<BuildKind | null>(null);
-  const [panel, setPanel] = useState<null | 'cards' | 'stats'>(null);
+  const [panel, setPanel] = useState<null | 'cards' | 'city' | 'stats'>(null);
   const [modal, setModal] = useState<null | 'trade' | 'rules'>(null);
   const [victims, setVictims] = useState<{ tile: number; list: number[] } | null>(null);
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
@@ -46,6 +48,8 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   const [recover, setRecover] = useState<number | null>(null);
   /** Navire choisi pour un déplacement. */
   const [moveFrom, setMoveFrom] = useState<number | null>(null);
+  /** Cités et Remparts : choix en cours sur le plateau (chevalier, rempart, carte). */
+  const [pick, setPick] = useState<BoardPick | null>(null);
 
   const notify = (text: string, err = false) => {
     setToast({ text, err });
@@ -75,7 +79,24 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   }, []);
 
   // Mode de pose selon la situation.
+  // Une réponse attendue de moi peut se jouer sur le plateau, même hors de mon tour.
+  const request = view.pending?.kind === 'respond' && me !== null ? view.pending.requests[me] : undefined;
+  const boardPick: BoardPick | null = useMemo(() => {
+    const onBoard = boardRequest(request);
+    if (onBoard)
+      return { title: onBoard.reason, kind: 'vertex', high: onBoard.ctx !== 'displace', options: onBoard.options.map((o) => o.id), onPick: (id) => void run({ type: 'respond', option: id }) };
+    if (view.pending?.kind === 'placeKnight' && myTurn && me !== null)
+      return { title: 'Place le chevalier déserteur sur tes routes', kind: 'vertex', options: knightSpots(view, me), onPick: (id) => void run({ type: 'placeKnight', vertex: id }) };
+    return pick;
+  }, [view, me, myTurn, request, pick]);
+
   const mode: Mode = useMemo(() => {
+    if (boardPick)
+      return boardPick.kind === 'vertex'
+        ? { kind: 'vertex', vertices: boardPick.options, high: boardPick.high }
+        : boardPick.kind === 'edge'
+          ? { kind: 'road', edges: boardPick.options }
+          : { kind: 'robber', tiles: boardPick.options };
     if (!myTurn || me === null) return { kind: 'none' };
     if (view.pending?.kind === 'gold') return { kind: 'none' };
     if (view.phase === 'setup') {
@@ -101,7 +122,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
     }
     if (build === 'settlement') return { kind: 'settlement', vertices: validSettlements(view, me) };
     return { kind: 'city', vertices: validCities(view, me) };
-  }, [view, me, myTurn, build, moveFrom]);
+  }, [view, me, myTurn, build, moveFrom, boardPick]);
 
   useEffect(() => {
     if (build !== 'moveShip') setMoveFrom(null);
@@ -119,11 +140,18 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
 
   // Fin d'un mode de construction quand il n'a plus de sens.
   useEffect(() => {
-    if (!myTurn || view.pending) setBuild(null);
+    if (!myTurn || view.pending) {
+      setBuild(null);
+      setPick(null);
+    }
   }, [myTurn, view.pending]);
+  useEffect(() => {
+    if (build) setPick(null);
+  }, [build]);
 
   handlers.current = {
     onVertex: async (id) => {
+      if (boardPick) return void (boardPick.options.includes(id) && boardPick.onPick(id));
       if (mode.kind === 'settlement') {
         if (await run({ type: 'placeSettlement', vertex: id })) setBuild(null);
       } else if (mode.kind === 'city') {
@@ -131,6 +159,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
       }
     },
     onEdge: async (id) => {
+      if (boardPick) return void (boardPick.options.includes(id) && boardPick.onPick(id));
       if (mode.kind !== 'road') return;
       if (build === 'moveShip') {
         if (moveFrom === null) return setMoveFrom(id);
@@ -143,9 +172,12 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
       if (ok && view.phase === 'main' && !view.pending) setBuild(null);
     },
     onTile: (tile) => {
+      if (boardPick) return void (boardPick.options.includes(tile) && boardPick.onPick(tile));
       if (mode.kind !== 'robber' || me === null) return;
       const list = robberVictims(view, tile, me);
-      if (list.length <= 1) run({ type: 'moveRobber', tile, victim: list[0] ?? null });
+      // L'évêque vole tous les voisins : personne à choisir.
+      const bishop = view.pending?.kind === 'robber' && view.pending.reason === 'bishop';
+      if (list.length <= 1 || bishop) run({ type: 'moveRobber', tile, victim: list[0] ?? null });
       else setVictims({ tile, list });
     },
   };
@@ -191,6 +223,12 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   const status = useMemo(() => {
     if (view.phase === 'ended') return `${view.players[view.winner!].name} a gagné la partie !`;
     const p = view.pending;
+    if (boardPick) return boardPick.title;
+    if (p?.kind === 'respond') {
+      if (request) return request.reason;
+      return `On attend la réponse de ${waiting.map((i) => view.players[i].name).join(', ')}.`;
+    }
+    if (p?.kind === 'pick' && myTurn) return 'Choisis ce que tu prends';
     if (p?.kind === 'gold') {
       if (me !== null && p.amounts[me] !== undefined) return "Choisis tes ressources contre l'or";
       return `On attend le choix de l'or de ${Object.keys(p.amounts).map((i) => view.players[Number(i)].name).join(', ')}.`;
@@ -210,6 +248,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
     if (!myTurn) return `Au tour de ${cur}`;
     if (view.phase === 'setup') {
       const n = view.setup?.round === 1 ? 'première' : 'seconde';
+      if (view.ck && view.setup?.round === 2 && view.setup.need === 'settlement') return 'Pose ta ville de départ';
       return view.setup?.need === 'settlement' ? `Pose ta ${n} colonie` : 'Pose une route qui part de cette colonie';
     }
     if (p?.kind === 'robber') return view.pirate !== null && view.pirate !== undefined ? 'Déplace la brume (sur terre) ou le corsaire (en mer)' : 'Choisis la case où déplacer la brume';
@@ -221,25 +260,27 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
     if (build === 'settlement') return mode.kind === 'settlement' && mode.vertices.length === 0 ? 'Aucun emplacement : prolonge d’abord tes routes' : 'Choisis où fonder ta colonie';
     if (build === 'city') return 'Choisis la colonie à agrandir';
     return 'Construis, échange ou termine ton tour';
-  }, [view, me, myTurn, build, mode]);
+  }, [view, me, myTurn, build, mode, boardPick]);
 
   const canBuild = myTurn && view.phase === 'main' && view.rolled && !view.pending;
   const pieces = meP;
+  const cityCost = view.ck?.turn.medicine && !afford(hand, COSTS.city) ? CK_COSTS.medicineCity : COSTS.city;
   const buildItems: { kind: BuildKind | 'dev'; label: string; cost: Partial<ResMap>; ok: boolean; left?: number }[] = [
     { kind: 'road', label: 'Route', cost: COSTS.road, ok: afford(hand, COSTS.road) && (pieces?.roadsLeft ?? 0) > 0 && me !== null && validRoads(view, me).length > 0, left: pieces?.roadsLeft },
     { kind: 'settlement', label: 'Colonie', cost: COSTS.settlement, ok: afford(hand, COSTS.settlement) && (pieces?.settlementsLeft ?? 0) > 0, left: pieces?.settlementsLeft },
-    { kind: 'city', label: 'Ville', cost: COSTS.city, ok: afford(hand, COSTS.city) && (pieces?.citiesLeft ?? 0) > 0 && me !== null && validCities(view, me).length > 0, left: pieces?.citiesLeft },
+    { kind: 'city', label: 'Ville', cost: view.ck?.turn.medicine ? CK_COSTS.medicineCity : COSTS.city, ok: afford(hand, cityCost) && (pieces?.citiesLeft ?? 0) > 0 && me !== null && validCities(view, me).length > 0, left: pieces?.citiesLeft },
     ...(view.ships
       ? [
           { kind: 'ship' as const, label: 'Navire', cost: COSTS.ship, ok: afford(hand, COSTS.ship) && (pieces?.shipsLeft ?? 0) > 0 && me !== null && validShips(view, me).length > 0, left: pieces?.shipsLeft },
         ]
       : []),
-    { kind: 'dev', label: 'Carte développement', cost: COSTS.dev, ok: afford(hand, COSTS.dev) && view.devDeckCount > 0 },
+    ...(view.ck ? [] : [{ kind: 'dev' as const, label: 'Carte développement', cost: COSTS.dev, ok: afford(hand, COSTS.dev) && view.devDeckCount > 0 }]),
     ...(view.ships && !view.specialBuild
       ? [{ kind: 'moveShip' as const, label: 'Déplacer un navire', cost: {}, ok: me !== null && movableShips(view, me).length > 0 }]
       : []),
   ];
   const [menu, setMenu] = useState(false);
+  const ckItems = view.ck && me !== null ? knightItems(view, me, hand, run, setPick) : [];
 
   const discardNeed = view.pending?.kind === 'discard' && me !== null ? view.pending.amounts[me] : undefined;
   const goldNeed = view.pending?.kind === 'gold' && me !== null ? view.pending.amounts[me] : undefined;
@@ -289,9 +330,14 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
             <Icon name="board" />
           </button>
           {me !== null && (
-            <button className={`tool ${panel === 'cards' ? 'on' : ''}`} onClick={() => setPanel(panel === 'cards' ? null : 'cards')} aria-label="Cartes développement" title="Cartes">
+            <button className={`tool ${panel === 'cards' ? 'on' : ''}`} onClick={() => setPanel(panel === 'cards' ? null : 'cards')} aria-label={view.ck ? 'Cartes progrès' : 'Cartes développement'} title="Cartes">
               <Icon name="cards" />
-              {(meP?.devCount ?? 0) > 0 && <span className="badge">{meP!.devCount}</span>}
+              {(view.ck ? meP!.progressCount : meP!.devCount) > 0 && <span className="badge">{view.ck ? meP!.progressCount : meP!.devCount}</span>}
+            </button>
+          )}
+          {me !== null && view.ck && (
+            <button className={`tool ${panel === 'city' ? 'on' : ''}`} onClick={() => setPanel(panel === 'city' ? null : 'city')} aria-label="Améliorations de ville" title="Améliorations">
+              <Icon name="city" />
             </button>
           )}
           <button className={`tool ${panel === 'stats' ? 'on' : ''}`} onClick={() => setPanel(panel === 'stats' ? null : 'stats')} aria-label="Statistiques" title="Statistiques">
@@ -301,9 +347,14 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
         <div className={`floating status-chip ${myCall ? 'mine' : ''}`} aria-live="polite">
           {myCall && <span className="dot" style={{ background: 'var(--accent)' }} />}
           {status}
-          {build && (
-            <button className="btn sm ghost" onClick={() => setBuild(null)}>
+          {(build || pick) && (
+            <button className="btn sm ghost" onClick={() => (setBuild(null), setPick(null))}>
               Annuler
+            </button>
+          )}
+          {view.pending?.kind === 'placeKnight' && myTurn && (
+            <button className="btn sm ghost" onClick={() => run({ type: 'placeKnight', vertex: null })}>
+              Renoncer
             </button>
           )}
         </div>
@@ -319,20 +370,22 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
             {tile.id === view.robber && <span className="muted"> · sous la brume</span>}
           </div>
         )}
-        {panel === 'cards' && <DevCardsPanel view={view} act={act} notify={notify} onClose={() => setPanel(null)} canAct={myTurn} />}
+        {panel === 'cards' && view.ck && me !== null && <ProgressPanel view={view} run={run} notify={notify} pick={setPick} onClose={() => setPanel(null)} myTurn={myTurn} />}
+        {panel === 'city' && view.ck && me !== null && <CityPanel view={view} run={run} canAct={canBuild} onClose={() => setPanel(null)} />}
+        {panel === 'cards' && !view.ck && <DevCardsPanel view={view} act={act} notify={notify} onClose={() => setPanel(null)} canAct={myTurn} />}
         {panel === 'stats' && <StatsPanel view={view} onClose={() => setPanel(null)} />}
       </main>
 
       <section className="g-hand">
         {hand ? (
-          <div className="hand-res" aria-label="Ta main">
-            {RESOURCES.map((r) => (
+          <div className={`hand-res ${view.ck ? 'ck' : ''}`} aria-label="Ta main">
+            {(view.ck ? CARDS : RESOURCES).map((r) => (
               <div key={r} className={`res-card ${hand[r] ? '' : 'zero'} ${bumped.has(r) ? 'bump' : ''}`}>
                 <span className="lbl">
-                  <span className="res-swatch" style={{ background: RESOURCE_COLOR[r] }} />
+                  <Swatch r={r} />
                   {RESOURCE_LABEL[r]}
                 </span>
-                <span className="n">{hand[r]}</span>
+                <span className="n">{hand[r] ?? 0}</span>
               </div>
             ))}
           </div>
@@ -366,7 +419,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
                   Construire <Icon name="chevron" size={18} />
                 </button>
                 {menu && (
-                  <div className="menu" role="menu" onMouseLeave={() => setMenu(false)}>
+                  <div className="menu tall" role="menu" onMouseLeave={() => setMenu(false)}>
                     {buildItems.map((b) => (
                       <button
                         key={b.kind}
@@ -382,6 +435,15 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
                         <span>
                           {b.label}
                           {b.left !== undefined && <span className="faint"> · {b.left} en réserve</span>}
+                        </span>
+                        <Cost cost={b.cost} />
+                      </button>
+                    ))}
+                    {ckItems.map((b) => (
+                      <button key={b.label} className="menu-item" role="menuitem" disabled={!b.ok} title={b.hint} onClick={() => (setMenu(false), setBuild(null), b.go())}>
+                        <span>
+                          {b.label}
+                          {b.note && <span className="faint"> · {b.note}</span>}
                         </span>
                         <Cost cost={b.cost} />
                       </button>
@@ -450,7 +512,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
                     </div>
                     <div className="meta">
                       <span title="Cartes ressource">{p.resourceCount} cartes</span>
-                      <span title="Cartes développement">{p.devCount} dév.</span>
+                      {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title="Cartes développement">{p.devCount} dév.</span>}
                       {p.knights > 0 && <span title="Chevaliers joués">{p.knights} chev.</span>}
                       {view.longestRoad?.player === i && <span className="chip accent" style={{ height: 20 }}>Route {view.longestRoad.length}</span>}
                       {view.largestArmy?.player === i && <span className="chip accent" style={{ height: 20 }}>Armée</span>}
@@ -469,6 +531,8 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
           {view.trade && <OfferPanel view={view} act={act} notify={notify} />}
         </div>
 
+        {view.ck && <BarbarianTrack view={view} />}
+
         <Feed view={view} chat={chat} say={say} />
 
         <div className="side-section" style={{ borderBottom: 0, borderTop: '1px solid var(--border)', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -477,6 +541,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
         </div>
       </aside>
 
+      <CkDialogs view={view} run={run} />
       {goldNeed !== undefined && <GoldDialog view={view} need={goldNeed} act={act} />}
       {discardNeed !== undefined && <DiscardDialog view={view} need={discardNeed} act={act} />}
       {victims && (
@@ -497,6 +562,48 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
       {toast && <div className={`toast ${toast.err ? 'err' : ''}`}>{toast.text}</div>}
     </div>
   );
+}
+
+/** Cités et Remparts : rempart et chevaliers, dans le menu Construire. */
+function knightItems(view: GameView, me: number, hand: ResMap | null, run: (a: Action) => Promise<boolean>, pick: (p: BoardPick | null) => void) {
+  const ck = view.ck!;
+  const mine = knightsOf(ck, me);
+  const ready = mine.filter(([, k]) => canAct(view, k)).map(([v]) => v);
+  const walls = wallSpots(view);
+  const recruits = knightPiecesLeft(ck, me, 1) > 0 ? knightSpots(view, me) : [];
+  const idle = mine.filter(([, k]) => !k.active).map(([v]) => v);
+  const promo = promotable(view);
+  const targets = (v: number) => {
+    const m = knightMoves(view, v);
+    return [...m.move, ...m.displace];
+  };
+  const movers = ready.filter((v) => targets(v).length > 0);
+  const chasers = ck.attacks > 0 ? ready.filter((v) => view.board.vertices[v].tiles.includes(view.robber)) : [];
+  const one = (title: string, options: number[], high: boolean, act: (v: number) => Action) => () =>
+    pick({ title, kind: 'vertex', options, high, onPick: (v) => (pick(null), void run(act(v))) });
+  const rest = 'Un chevalier actif depuis un tour précédent';
+  return [
+    { label: 'Rempart', note: '+2 cartes sur un 7', cost: CK_COSTS.wall, ok: walls.length > 0 && afford(hand, CK_COSTS.wall), go: one('Choisis la ville à fortifier', walls, true, (vertex) => ({ type: 'buildWall', vertex })) },
+    { label: 'Chevalier', note: `${knightPiecesLeft(ck, me, 1)} en réserve`, cost: CK_COSTS.knight, ok: recruits.length > 0 && afford(hand, CK_COSTS.knight), go: one('Choisis où poster ton chevalier', recruits, false, (vertex) => ({ type: 'recruitKnight', vertex })) },
+    { label: 'Activer un chevalier', cost: CK_COSTS.activate, ok: idle.length > 0 && afford(hand, CK_COSTS.activate), go: one('Choisis le chevalier à activer', idle, true, (vertex) => ({ type: 'activateKnight', vertex })) },
+    { label: 'Promouvoir un chevalier', cost: CK_COSTS.promote, ok: promo.length > 0 && afford(hand, CK_COSTS.promote), go: one('Choisis le chevalier à promouvoir', promo, true, (vertex) => ({ type: 'promoteKnight', vertex })) },
+    {
+      label: 'Déplacer un chevalier',
+      hint: rest,
+      cost: {},
+      ok: movers.length > 0,
+      go: () =>
+        pick({
+          title: 'Choisis le chevalier à déplacer',
+          kind: 'vertex',
+          high: true,
+          options: movers,
+          onPick: (from) =>
+            pick({ title: 'Choisis sa destination (ou un chevalier plus faible à chasser)', kind: 'vertex', high: true, options: targets(from), onPick: (to) => (pick(null), void run({ type: 'moveKnight', from, to })) }),
+        }),
+    },
+    { label: 'Chasser la brume', hint: rest, cost: {}, ok: chasers.length > 0, go: one('Choisis le chevalier qui chasse la brume', chasers, true, (vertex) => ({ type: 'chaseRobber', vertex })) },
+  ] as { label: string; note?: string; hint?: string; cost: Partial<ResMap>; ok: boolean; go: () => void }[];
 }
 
 const PIPS: Record<number, [number, number][]> = {

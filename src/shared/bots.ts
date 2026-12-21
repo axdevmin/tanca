@@ -607,7 +607,8 @@ function ckPending(s: GameState, p: number, level: BotLevel, rng: Rng): Action |
     }
     const hand = { ...s.players[pend.target].resources };
     const cards: Partial<ResMap> = {};
-    for (let i = 0; i < Math.min(2, resTotal(hand)); i++) {
+    const want = Math.min(2, resTotal(hand));
+    for (let i = 0; i < want; i++) {
       const k = CARDS.filter((x) => (hand[x] ?? 0) > 0).reduce((a, b) => (cardKeep(s, p, b) > cardKeep(s, p, a) ? b : a));
       hand[k] = (hand[k] ?? 0) - 1;
       cards[k] = (cards[k] ?? 0) + 1;

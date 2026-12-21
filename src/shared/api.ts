@@ -20,6 +20,8 @@ export interface RoomSummary {
   vp: number;
   dice: 'dice' | 'deck';
   scenario: 'shores' | 'fourIslands' | 'unknown' | null;
+  /** Extension Cités et Remparts. */
+  ck: boolean;
   seats: SeatInfo[];
   createdAt: number;
   updatedAt: number;

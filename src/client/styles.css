@@ -237,6 +237,13 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-sp
 .menu-item:hover:not(:disabled) { background: var(--hover); }
 .menu-item:disabled { opacity: .4; cursor: not-allowed; }
 .cost { display: flex; gap: 3px; margin-left: auto; }
+.res-swatch.com, .cost .res-swatch.com { border-radius: 50%; }
+.cost .res-swatch.com { width: 11px; height: 11px; align-self: center; }
+.hand-res.ck .res-card { min-width: 58px; padding-inline: 8px; }
+.barb-track, .lvl-track { display: flex; gap: 4px; }
+.barb-track span, .lvl-track span { flex: 1; height: 8px; border-radius: 3px; background: rgba(255,255,255,.08); }
+.barb-track span.on { background: var(--danger); }
+.menu.tall { max-height: min(60vh, 480px); overflow-y: auto; }
 .cost .res-swatch { width: 10px; height: 14px; border-radius: 2px; }
 
 /* Panneau latéral */
@@ -318,6 +325,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-sp
   .hand-actions .btn { flex: 1; }
   .res-card { min-width: 0; flex: 1; }
   .hand-res { width: 100%; flex-wrap: nowrap; }
+  .hand-res.ck { display: grid; grid-template-columns: repeat(4, 1fr); }
   .g-side { border-left: 0; }
   .feed { max-height: 50vh; }
   .status-chip { max-width: calc(100% - 80px); left: auto; right: 12px; transform: none; font-size: 14px; }

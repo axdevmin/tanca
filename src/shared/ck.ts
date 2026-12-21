@@ -180,24 +180,27 @@ export function canAct(s: Pick<GameState, 'turnNumber'>, k: Knight) {
 }
 
 /** Coût d'une amélioration au niveau suivant. */
-export function improveCost(s: GameState | { ck?: Pick<CkState, 'levels' | 'turn'> }, p: number, t: Track): number {
+export function improveCost(s: { ck?: Pick<CkState, 'levels' | 'turn'> }, p: number, t: Track): number {
   const lvl = s.ck!.levels[p][t];
   return Math.max(0, lvl + 1 - (s.ck!.turn.crane ? 1 : 0));
 }
 
-function citiesOf(s: Pick<GameState, 'buildings'>, p: number, withMetropolis = true): number[] {
+export function citiesOf(s: Pick<GameState, 'buildings'> & { ck?: Pick<CkState, 'metropolis'> }, p: number, withMetropolis = true): number[] {
   return Object.entries(s.buildings)
     .filter(([, b]) => b.owner === p && b.kind === 'city')
     .map(([v]) => Number(v))
-    .filter((v) => withMetropolis || !isMetropolis(s as GameState, v));
+    .filter((v) => withMetropolis || !isMetropolis(s, v));
 }
 
-function isMetropolis(s: GameState, v: number) {
+function isMetropolis(s: { ck?: Pick<CkState, 'metropolis'> }, v: number) {
   return TRACKS.some((t) => s.ck!.metropolis[t] === v);
 }
 
-export function canImprove(s: GameState, p: number, t: Track): string | null {
-  const c = ck(s);
+/** Ce qu'il faut lire pour juger une amélioration : l'état serveur ou la vue du joueur. */
+type CityLike = Pick<GameState, 'buildings'> & { ck?: Pick<CkState, 'levels' | 'turn' | 'metropolis' | 'walls'>; players: { resources: ResMap | null }[] };
+
+export function canImprove(s: CityLike, p: number, t: Track): string | null {
+  const c = s.ck!;
   const lvl = c.levels[p][t];
   if (lvl >= 5) return 'Niveau maximal atteint.';
   if (!citiesOf(s, p).length) return 'Il faut au moins une ville.';
@@ -206,7 +209,7 @@ export function canImprove(s: GameState, p: number, t: Track): string | null {
     if (holder !== p && !citiesOf(s, p, false).length) return 'Il faut une ville sans métropole pour viser la métropole.';
   }
   const com = TRACK_COMMODITY[t];
-  if ((s.players[p].resources[com] ?? 0) < improveCost(s, p, t)) return `Il faut ${improveCost(s, p, t)} ${RESOURCE_LABEL[com].toLowerCase()}.`;
+  if ((s.players[p].resources?.[com] ?? 0) < improveCost(s, p, t)) return `Il faut ${improveCost(s, p, t)} ${RESOURCE_LABEL[com].toLowerCase()}.`;
   return null;
 }
 
@@ -223,7 +226,7 @@ export function ckRate(s: GameState | (Pick<GameState, 'board' | 'buildings'> & 
 }
 
 /** Limite de main sur un 7 : 7, plus 2 par rempart. */
-export function handLimit(s: GameState, p: number): number {
+export function handLimit(s: Pick<GameState, 'buildings'> & { ck?: Pick<CkState, 'walls'> }, p: number): number {
   if (!s.ck) return 7;
   return 7 + 2 * s.ck.walls.filter((v) => s.buildings[v]?.owner === p).length;
 }
@@ -455,6 +458,9 @@ export function ckRespond(ctx: Ctx, action: Extract<Action, { type: 'respond' }>
     switch (req.ctx) {
       case 'loseCity':
         reduceCity(ctx, opt.id);
+        break;
+      case 'metropolis':
+        setMetropolis(ctx, TRACKS[req.data![0]], opt.id);
         break;
       case 'progressDiscard': {
         const [card] = c.progress[player].splice(opt.id, 1);
@@ -688,12 +694,30 @@ function checkMetropolis(ctx: Ctx, t: Track) {
   const holder = at !== null ? s.buildings[at]?.owner : null;
   if (holder === player) return;
   if (at === null || (lvl === 5 && c.levels[holder!][t] < 5)) {
-    const city = citiesOf(s, player, false)[0];
-    if (city === undefined) return;
-    c.metropolis[t] = city;
-    ctx.ev.push({ type: 'build', kind: 'city', at: city, player });
+    const cities = citiesOf(s, player, false);
+    if (!cities.length) return;
     log(s, now, `${name(s, player)} ${at === null ? 'fonde' : 'prend'} la métropole ${TRACK_LABEL[t].toLowerCase()} : +2 points.`, { player });
+    // La métropole change de main tout de suite ; son propriétaire choisit ensuite la ville.
+    setMetropolis(ctx, t, cities[0]);
+    if (cities.length > 1)
+      s.pending = {
+        kind: 'respond',
+        requests: {
+          [player]: {
+            type: 'option',
+            ctx: 'metropolis',
+            reason: 'Quelle ville devient métropole ? (elle ne craint plus les barbares)',
+            options: cities.map((v) => ({ id: v, label: vertexLabel(s.board, v) })),
+            data: [TRACKS.indexOf(t)],
+          },
+        },
+      };
   }
+}
+
+function setMetropolis(ctx: Ctx, t: Track, city: number) {
+  ck(ctx.s).metropolis[t] = city;
+  ctx.ev.push({ type: 'build', kind: 'city', at: city, player: ctx.s.buildings[city].owner });
 }
 
 // ───────────────────────── Cartes progrès ─────────────────────────

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { COSTS, tradeRate } from '../../shared/engine';
+import { handLimit } from '../../shared/ck';
 import type { Ack } from '../../shared/api';
 import {
   DEV_HELP,
@@ -8,7 +9,9 @@ import {
   RESOURCES,
   emptyRes,
   resTotal,
+  CARDS,
   type Action,
+  type Card,
   type DevCard,
   type GameView,
   type ResMap,
@@ -18,10 +21,14 @@ import { Cost, Icon, Modal, Stepper, Swatch } from '../ui';
 
 type Act = (a: Action) => Promise<Ack>;
 
-export function ResPicker({ value, onPick, disabled }: { value: Resource | null; onPick: (r: Resource) => void; disabled?: (r: Resource) => boolean }) {
+/** Cartes en jeu dans cette partie : les marchandises n'existent qu'avec Cités et Remparts. */
+const kindsOf = (view: GameView): readonly Card[] => (view.ck ? CARDS : RESOURCES);
+
+export function ResPicker<T extends Card = Resource>({ value, onPick, disabled, kinds }: { value: T | null; onPick: (r: T) => void; disabled?: (r: T) => boolean; kinds?: readonly T[] }) {
+  const list = kinds ?? (RESOURCES as readonly Card[] as readonly T[]);
   return (
-    <div className="res-pick">
-      {RESOURCES.map((r) => (
+    <div className="res-pick" style={list.length === 5 ? undefined : { gridTemplateColumns: `repeat(${Math.min(4, list.length)}, 1fr)` }}>
+      {list.map((r) => (
         <button key={r} type="button" className={value === r ? 'on' : ''} onClick={() => onPick(r)} disabled={disabled?.(r)}>
           <Swatch r={r} />
           {RESOURCE_LABEL[r]}
@@ -39,16 +46,16 @@ export function DiscardDialog({ view, need, act }: { view: GameView; need: numbe
   return (
     <Modal title={`La brume se lève : défausse ${need} cartes`}>
       <p className="muted" style={{ margin: 0 }}>
-        Tu as plus de 7 cartes en main. Choisis celles que tu rends à la banque.
+        Tu as plus de {handLimit(view, view.me!)} cartes en main. Choisis celles que tu rends à la banque.
       </p>
       <div>
-        {RESOURCES.map((r) => (
+        {kindsOf(view).map((r) => (
           <div key={r} className="res-row">
             <Swatch r={r} />
             <span className="grow">
-              {RESOURCE_LABEL[r]} <span className="faint">({hand[r]})</span>
+              {RESOURCE_LABEL[r]} <span className="faint">({hand[r] ?? 0})</span>
             </span>
-            <Stepper value={pick[r]} max={hand[r]} onChange={(n) => setPick({ ...pick, [r]: n })} />
+            <Stepper value={pick[r] ?? 0} max={hand[r] ?? 0} onChange={(n) => setPick({ ...pick, [r]: n })} />
           </div>
         ))}
       </div>
@@ -128,14 +135,15 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
   const me = view.me!;
   const hand = view.players[me].resources!;
   const [tab, setTab] = useState<'bank' | 'players'>('bank');
-  const [give, setGive] = useState<Resource | null>(null);
-  const [get, setGet] = useState<Resource | null>(null);
+  const [give, setGive] = useState<Card | null>(null);
+  const [get, setGet] = useState<Card | null>(null);
   const [count, setCount] = useState(1);
   const [offerGive, setOfferGive] = useState<ResMap>(emptyRes());
   const [offerGet, setOfferGet] = useState<ResMap>(emptyRes());
   const rate = give ? tradeRate(view, me, give) : 4;
-  const maxCount = give ? Math.max(1, Math.floor(hand[give] / rate)) : 1;
+  const maxCount = give ? Math.max(1, Math.floor((hand[give] ?? 0) / rate)) : 1;
   const others = view.players.length - 1;
+  const kinds = kindsOf(view);
 
   return (
     <Modal title="Échanger" onClose={onClose} wide>
@@ -152,15 +160,15 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
         <div className="col" style={{ gap: 14 }}>
           <div className="field">
             <label>Je donne</label>
-            <ResPicker value={give} onPick={(r) => (setGive(r), setCount(1))} disabled={(r) => hand[r] < tradeRate(view, me, r)} />
+            <ResPicker kinds={kinds} value={give} onPick={(r) => (setGive(r), setCount(1))} disabled={(r) => (hand[r] ?? 0) < tradeRate(view, me, r)} />
             <span className="faint" style={{ fontSize: 13 }}>
               Taux :{' '}
-              {RESOURCES.map((r) => `${RESOURCE_LABEL[r]} ${tradeRate(view, me, r)}:1`).join(' · ')}
+              {kinds.map((r) => `${RESOURCE_LABEL[r]} ${tradeRate(view, me, r)}:1`).join(' · ')}
             </span>
           </div>
           <div className="field">
             <label>Je reçois</label>
-            <ResPicker value={get} onPick={setGet} disabled={(r) => r === give || view.bank[r] === 0} />
+            <ResPicker kinds={kinds} value={get} onPick={setGet} disabled={(r) => r === give || !view.bank[r]} />
           </div>
           <div className="row">
             <span className="grow muted">
@@ -170,7 +178,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
           </div>
           <button
             className="btn primary lg"
-            disabled={!give || !get || hand[give] < rate * count}
+            disabled={!give || !get || (hand[give] ?? 0) < rate * count}
             onClick={async () => {
               const r = await act({ type: 'bankTrade', give: give!, get: get!, count });
               if (r.ok) {
@@ -190,11 +198,11 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
               <div className="field">
                 <label>Je donne</label>
               </div>
-              {RESOURCES.map((r) => (
+              {kinds.map((r) => (
                 <div key={r} className="res-row">
                   <Swatch r={r} />
                   <span className="grow">{RESOURCE_LABEL[r]}</span>
-                  <Stepper value={offerGive[r]} max={hand[r]} onChange={(n) => setOfferGive({ ...offerGive, [r]: n })} />
+                  <Stepper value={offerGive[r] ?? 0} max={hand[r] ?? 0} onChange={(n) => setOfferGive({ ...offerGive, [r]: n })} />
                 </div>
               ))}
             </div>
@@ -202,11 +210,11 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
               <div className="field">
                 <label>Je veux</label>
               </div>
-              {RESOURCES.map((r) => (
+              {kinds.map((r) => (
                 <div key={r} className="res-row">
                   <Swatch r={r} />
                   <span className="grow">{RESOURCE_LABEL[r]}</span>
-                  <Stepper value={offerGet[r]} max={9} onChange={(n) => setOfferGet({ ...offerGet, [r]: n })} />
+                  <Stepper value={offerGet[r] ?? 0} max={9} onChange={(n) => setOfferGet({ ...offerGet, [r]: n })} />
                 </div>
               ))}
             </div>
@@ -225,7 +233,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
           </label>
           <button
             className="btn primary lg"
-            disabled={!resTotal(offerGive) || !resTotal(offerGet) || RESOURCES.some((r) => offerGive[r] && offerGet[r])}
+            disabled={!resTotal(offerGive) || !resTotal(offerGet) || kinds.some((r) => offerGive[r] && offerGet[r])}
             onClick={async () => {
               const r = await act({ type: 'offerTrade', give: offerGive, get: offerGet, auto });
               if (r.ok) {
@@ -249,7 +257,7 @@ export function OfferPanel({ view, act, notify }: { view: GameView; act: Act; no
   const from = view.players[t.from];
   const mine = t.from === me;
   const hand = view.players[me].resources!;
-  const canAccept = RESOURCES.every((r) => hand[r] >= (t.get[r] ?? 0));
+  const canAccept = CARDS.every((r) => (hand[r] ?? 0) >= (t.get[r] ?? 0));
   const run = async (a: Action) => {
     const r = await act(a);
     if (!r.ok) notify(r.error ?? 'Erreur', true);
@@ -376,12 +384,12 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
           <p className="muted" style={{ margin: 0 }}>
             Tous les autres joueurs te donnent leurs cartes de cette ressource.
           </p>
-          <ResPicker value={null} onPick={(r) => play({ type: 'playDev', card: 'monopoly', resource: r })} />
+          <ResPicker<Resource> value={null} onPick={(r) => play({ type: 'playDev', card: 'monopoly', resource: r })} />
         </Modal>
       )}
       {picking === 'yearOfPlenty' && (
         <Modal title="Abondance : choisis deux ressources" onClose={() => setPicking(null)}>
-          <ResPicker value={null} onPick={(r) => setYop((y) => [...y, r].slice(-2))} disabled={(r) => view.bank[r] === 0} />
+          <ResPicker<Resource> value={null} onPick={(r) => setYop((y) => [...y, r].slice(-2))} disabled={(r) => view.bank[r] === 0} />
           <div className="row">
             <span className="grow muted">{yop.length ? yop.map((r) => RESOURCE_LABEL[r]).join(' + ') : 'Aucune sélection'}</span>
             <button className="btn sm ghost" onClick={() => setYop([])}>
@@ -421,7 +429,7 @@ export function StatsPanel({ view, onClose }: { view: GameView; onClose: () => v
         ))}
       </div>
       <span className="faint" style={{ fontSize: 13 }}>
-        {total} lancers · banque : {RESOURCES.map((r) => `${RESOURCE_LABEL[r]} ${view.bank[r]}`).join(', ')}
+        {total} lancers · banque : {kindsOf(view).map((r) => `${RESOURCE_LABEL[r]} ${view.bank[r] ?? 0}`).join(', ')}
       </span>
     </div>
   );
@@ -465,6 +473,21 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
           comptent ensemble. Sur un 7 ou un chevalier, tu déplaces la brume sur terre ou le corsaire en mer : il vole un joueur dont un navire borde sa case et empêche d'y
           construire ou d'y déplacer des navires. Les rivières d'or donnent une ressource au choix (2 pour une ville). Première colonie sur une nouvelle île : des points en bonus.
           Sous le brouillard, une route ou un navire posé à côté révèle la case ; une terre découverte rapporte sa ressource.
+        </p>
+        <p style={{ margin: 0 }}>
+          <strong>Cités et Remparts : production.</strong> La seconde pièce de départ est une ville. Une ville en forêt, prairie ou montagne donne 1 ressource et 1 marchandise
+          (papier, étoffe, pièces) ; en champ ou en colline, 2 ressources. Les marchandises paient les améliorations : le niveau n coûte n marchandises de sa voie. Au niveau 4, le
+          premier arrivé fonde une métropole (+2 points) ; un rival peut la prendre en atteignant le niveau 5 avant lui.
+        </p>
+        <p style={{ margin: 0 }}>
+          <strong>Dé événement et cartes progrès.</strong> Une porte de couleur fait piocher ceux dont le niveau dans cette voie est assez haut pour le dé rouge. 4 cartes au plus en
+          main, autant de cartes jouées que tu veux par tour, après les dés (l’alchimiste, avant). Elles remplacent les cartes développement et l’armée.
+        </p>
+        <p style={{ margin: 0 }}>
+          <strong>Chevaliers et barbares.</strong> Recruter : laine + minerai, sur tes routes. Activer : 1 blé. Promouvoir : laine + minerai (niveau 3 avec la forteresse). Un
+          chevalier actif depuis un tour précédent peut se déplacer, chasser un plus faible ou chasser la brume, puis redevient inactif. Au 7e pas du navire, les barbares attaquent
+          avec une force égale au nombre de villes : si les chevaliers actifs ne suffisent pas, ceux qui ont le moins aidé perdent une ville ; sinon, le meilleur défenseur gagne 1
+          point. La brume ne bouge pas avant la première attaque. Rempart : 2 argile, +2 cartes permises en main sur un 7. Partie en 13 points.
         </p>
       </div>
     </Modal>

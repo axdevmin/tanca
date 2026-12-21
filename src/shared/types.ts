@@ -37,7 +37,7 @@ export type CkRequest =
   /** Donner (ou défausser, ou prendre à la banque) exactement `count` cartes parmi `kinds`. */
   | { type: 'cards'; count: number; kinds: Card[]; to: number | null; take?: boolean; reason: string; then?: 'harbor' }
   /** Choisir une option dans une liste. */
-  | { type: 'option'; options: { id: number; label: string }[]; reason: string; ctx: 'loseCity' | 'deserter' | 'displace' | 'defender' | 'progressDiscard'; data?: number[] };
+  | { type: 'option'; options: { id: number; label: string }[]; reason: string; ctx: 'loseCity' | 'deserter' | 'displace' | 'defender' | 'progressDiscard' | 'metropolis'; data?: number[] };
 
 export interface CkState {
   /** Position du navire barbare (0 à 7 ; à 7, il attaque). */
@@ -401,9 +401,9 @@ export const RESOURCE_COLOR: Record<Card, string> = {
   sheep: '#a9d070',
   wheat: '#efc255',
   ore: '#a4aab8',
-  paper: '#d9e8c8',
-  cloth: '#f0d9a2',
-  coin: '#c9d6ea',
+  paper: '#f1ead6',
+  cloth: '#c98bcb',
+  coin: '#7fa9ea',
 };
 
 export const TERRAIN_LABEL: Record<Terrain, string> = {

@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { RESOURCE_COLOR, RESOURCES, type ResMap, type Resource } from '../shared/types';
+import { CARDS, COMMODITIES, RESOURCE_COLOR, type Card, type ResMap } from '../shared/types';
 
 const PATHS: Record<string, ReactNode> = {
   board: (
@@ -24,6 +24,7 @@ const PATHS: Record<string, ReactNode> = {
   trade: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
   back: <path d="M15 5l-7 7 7 7" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  city: <path d="M4 20V10l4-3 4 3v10M12 20V6l4-3 4 3v14M3 20h18M7.5 13v2M16 9v2M16 14v2" />,
   minus: <path d="M5 12h14" />,
   link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
@@ -77,13 +78,14 @@ export function Modal({ title, children, onClose, wide }: { title?: ReactNode; c
 export function Cost({ cost }: { cost: Partial<ResMap> }) {
   return (
     <span className="cost" aria-hidden="true">
-      {RESOURCES.flatMap((r) => Array.from({ length: cost[r] ?? 0 }, (_, i) => <span key={r + i} className="res-swatch" style={{ background: RESOURCE_COLOR[r] }} />))}
+      {CARDS.flatMap((r) => Array.from({ length: cost[r] ?? 0 }, (_, i) => <Swatch key={r + i} r={r} />))}
     </span>
   );
 }
 
-export function Swatch({ r }: { r: Resource }) {
-  return <span className="res-swatch" style={{ background: RESOURCE_COLOR[r] }} />;
+/** Pastille d'une carte ; les marchandises sont rondes. */
+export function Swatch({ r }: { r: Card }) {
+  return <span className={`res-swatch ${(COMMODITIES as readonly string[]).includes(r) ? 'com' : ''}`} style={{ background: RESOURCE_COLOR[r] }} />;
 }
 
 export function Stepper({ value, onChange, max = 19, min = 0 }: { value: number; onChange: (n: number) => void; max?: number; min?: number }) {

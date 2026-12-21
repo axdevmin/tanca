@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/shared/board';
 import { BOT_MAX_ACTIONS_PER_TURN, botMove, type BotLevel } from '../src/shared/bots';
 import { applyAction, createGame } from '../src/shared/engine';
-import type { Action, GameState, ScenarioId } from '../src/shared/types';
+import { CARDS, COMMODITIES, type Action, type GameState, type ScenarioId } from '../src/shared/types';
 import { SCENARIOS } from '../src/shared/scenarios';
 
 const T0 = 1_700_000_000_000;
@@ -15,12 +15,13 @@ export function simulate(
   vpToWin = 10,
   dice: 'dice' | 'deck' = 'dice',
   scenario: ScenarioId | null = null,
+  ck = false,
 ) {
   let s: GameState = createGame(
     levels.map((_, i) => ({ seat: i, name: `B${i}`, color: '#fff' })),
     seed,
     T0,
-    { board, vpToWin: scenario ? SCENARIOS[scenario].vp : vpToWin, dice, scenario },
+    { board, vpToWin: scenario ? SCENARIOS[scenario].vp : vpToWin, dice, scenario, ck },
   );
   const level = (p: number) => levels[s.players[p].seat];
   const rng = new Rng(seed * 7 + 1);
@@ -99,6 +100,29 @@ describe('bots', () => {
       expect(ships[sc]).toBeGreaterThan(0);
     }
     process.stderr.write(`Archipel, tours par partie : ${JSON.stringify(turns)}\n`);
+  }, 180_000);
+
+  it('terminent des parties de Cités et Remparts, cartes conservées', () => {
+    let attacks = 0;
+    let metros = 0;
+    let knights = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const mix: BotLevel[] = seed % 2 ? ['hard', 'medium', 'easy'] : ['hard', 'hard', 'medium', 'easy'];
+      const { s } = simulate(mix, seed, 'random', 13, 'dice', null, true);
+      expect(s.phase).toBe('ended');
+      attacks += s.ck!.attacks;
+      metros += Object.values(s.ck!.metropolis).filter((v) => v !== null).length;
+      knights += Object.keys(s.ck!.knights).length;
+      // Aucune carte créée ni perdue, et jamais de main négative.
+      for (const k of CARDS) {
+        const hands = s.players.map((p) => p.resources[k] ?? 0);
+        expect(Math.min(...hands, s.bank[k] ?? 0)).toBeGreaterThanOrEqual(0);
+        expect(hands.reduce((a, b) => a + b, 0) + (s.bank[k] ?? 0)).toBe((COMMODITIES as readonly string[]).includes(k) ? 12 : 19);
+      }
+    }
+    expect(attacks).toBeGreaterThan(40);
+    expect(metros).toBeGreaterThan(0);
+    expect(knights).toBeGreaterThan(0);
   }, 180_000);
 
   it('respecte un objectif de points personnalisé', () => {

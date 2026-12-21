@@ -6,13 +6,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../shared/board';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
-import { RESOURCE_COLOR, RESOURCE_LABEL } from '../../shared/types';
+import { RESOURCE_COLOR, RESOURCE_LABEL, TRACK_COLOR, TRACKS } from '../../shared/types';
 
 export type Mode =
   | { kind: 'none' }
   | { kind: 'settlement' | 'city'; vertices: number[] }
   | { kind: 'road'; edges: number[]; shipEdges?: number[] }
-  | { kind: 'robber'; tiles: number[] };
+  | { kind: 'robber'; tiles: number[] }
+  /** Choix libre d'un sommet (chevaliers, remparts…) ; `high` : au-dessus des pièces. */
+  | { kind: 'vertex'; vertices: number[]; high?: boolean };
 
 export interface BoardHandlers {
   onVertex(id: number): void;
@@ -99,6 +101,16 @@ const GEO = {
   cloak: new THREE.ConeGeometry(0.13, 0.36, 6),
   hood: new THREE.IcosahedronGeometry(0.08, 0),
   plank: new THREE.BoxGeometry(0.42, 0.03, 0.07),
+  knightBase: new THREE.CylinderGeometry(0.13, 0.15, 0.05, 10),
+  knightBody: new THREE.CylinderGeometry(0.06, 0.11, 0.2, 7),
+  knightHead: new THREE.IcosahedronGeometry(0.07, 0),
+  knightShield: new THREE.CylinderGeometry(0.085, 0.085, 0.03, 6),
+  wallSide: new THREE.BoxGeometry(0.5, 0.12, 0.06),
+  wallTower: new THREE.CylinderGeometry(0.06, 0.07, 0.18, 6),
+  metroTower: new THREE.CylinderGeometry(0.075, 0.09, 0.62, 6),
+  metroRoof: new THREE.ConeGeometry(0.13, 0.22, 6),
+  merchantBody: new THREE.ConeGeometry(0.12, 0.34, 7),
+  merchantHat: new THREE.CylinderGeometry(0.1, 0.1, 0.03, 9),
 };
 
 /** Déforme légèrement une géométrie, sommets fusionnés, pour un rendu moins « primitive ». */
@@ -892,6 +904,7 @@ export class BoardView {
       g.position.set(v.x, TOP, v.y);
       this.addPiece(key, g);
     }
+    if (view.ck) this.syncCk(view, seen);
     for (const [key, obj] of this.pieceKeys) {
       if (!seen.has(key)) {
         this.pieces.remove(obj);
@@ -935,6 +948,101 @@ export class BoardView {
     }
   }
 
+  /** Cités et Remparts : chevaliers, remparts, métropoles et marchand. */
+  private syncCk(view: GameView, seen: Set<string>) {
+    const ck = view.ck!;
+    const at = (v: number) => view.board.vertices[v];
+    const put = (key: string, make: () => THREE.Group, x: number, z: number) => {
+      seen.add(key);
+      if (this.pieceKeys.has(key)) return;
+      const g = make();
+      g.traverse((o) => (o.castShadow = !(o instanceof THREE.Sprite)));
+      g.position.set(x, TOP, z);
+      this.addPiece(key, g);
+    };
+    const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+      const o = new THREE.Mesh(geo, m);
+      o.position.set(x, y, z);
+      return o;
+    };
+    for (const [vid, k] of Object.entries(ck.knights)) {
+      const v = at(Number(vid));
+      put(
+        `k${vid}:${k.owner}:${k.level}:${k.active}`,
+        () => {
+          const g = new THREE.Group();
+          const color = mat(this.colors[k.owner]);
+          // Actif : casque et écu dorés ; inactif : acier terne.
+          const metal = mat(k.active ? '#f2c14e' : '#6d7178');
+          const h = 0.85 + k.level * 0.18;
+          const body = mesh(GEO.knightBody, color, 0, 0.05 + 0.1 * h, 0);
+          body.scale.y = h;
+          g.add(mesh(GEO.knightBase, color, 0, 0.025, 0), body, mesh(GEO.knightHead, metal, 0, 0.09 + 0.2 * h, 0));
+          const shield = mesh(GEO.knightShield, metal, 0, 0.05 + 0.1 * h, 0.11);
+          shield.rotation.x = Math.PI / 2;
+          g.add(shield);
+          const badge = textSprite(String(k.level), k.active ? '#1d1608' : '#e8e8ea', { bg: k.active ? '#f2c14e' : '#3a3c42', size: 0.22 });
+          badge.position.set(0, 0.34 + 0.2 * h, 0);
+          g.add(badge);
+          return g;
+        },
+        v.x,
+        v.y,
+      );
+    }
+    for (const vid of ck.walls) {
+      const v = at(vid);
+      put(
+        `w${vid}`,
+        () => {
+          const g = new THREE.Group();
+          const stone = mat('#b9b4a8');
+          for (const [x, z, r] of [[0, 0.24, 0], [0, -0.24, 0], [0.24, 0, Math.PI / 2], [-0.24, 0, Math.PI / 2]] as const) {
+            const w = mesh(GEO.wallSide, stone, x, 0.06, z);
+            w.rotation.y = r;
+            g.add(w);
+          }
+          for (const x of [-0.24, 0.24]) for (const z of [-0.24, 0.24]) g.add(mesh(GEO.wallTower, stone, x, 0.09, z));
+          return g;
+        },
+        v.x,
+        v.y,
+      );
+    }
+    for (const t of TRACKS) {
+      const vid = ck.metropolis[t];
+      if (vid === null) continue;
+      const v = at(vid);
+      put(
+        `m${t}${vid}`,
+        () => {
+          const g = new THREE.Group();
+          g.add(mesh(GEO.metroTower, mat('#f3ead6'), 0.13, 0.31, -0.06), mesh(GEO.metroRoof, mat(TRACK_COLOR[t]), 0.13, 0.73, -0.06));
+          return g;
+        },
+        v.x,
+        v.y,
+      );
+    }
+    if (ck.merchant) {
+      const t = view.board.tiles[ck.merchant.tile];
+      const owner = ck.merchant.player;
+      put(
+        `merchant${t.id}:${owner}`,
+        () => {
+          const g = new THREE.Group();
+          g.add(mesh(GEO.merchantBody, mat(this.colors[owner]), 0, 0.17, 0), mesh(GEO.knightHead, mat('#e9c9a0'), 0, 0.37, 0), mesh(GEO.merchantHat, mat('#e2b23c'), 0, 0.43, 0));
+          const tag = textSprite('2:1', '#1d1608', { bg: '#e2b23c', size: 0.22 });
+          tag.position.set(0, 0.62, 0);
+          g.add(tag);
+          return g;
+        },
+        t.x - 0.36,
+        t.y + 0.3,
+      );
+    }
+  }
+
   private addPiece(key: string, obj: THREE.Object3D) {
     this.pieceKeys.set(key, obj);
     this.pieces.add(obj);
@@ -958,13 +1066,16 @@ export class BoardView {
     this.mode = mode;
     this.markers.clear();
     if (!this.board) return;
+    // Sur une pièce du joueur, un repère à sa couleur se perdrait : on le met en blanc.
+    if (mode.kind === 'vertex' && mode.high) color = '#ffffff';
     const markMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 });
     const seaMat = new THREE.MeshStandardMaterial({ color: '#e8fbff', emissive: '#9be7ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.9 });
-    if (mode.kind === 'settlement' || mode.kind === 'city') {
+    if (mode.kind === 'settlement' || mode.kind === 'city' || mode.kind === 'vertex') {
+      const y = mode.kind === 'city' ? 0.36 : mode.kind === 'vertex' && mode.high ? 0.62 : 0.04;
       for (const id of mode.vertices) {
         const v = this.board.vertices[id];
         const m = new THREE.Mesh(GEO.vertexMarker, markMat);
-        m.position.set(v.x, TOP + (mode.kind === 'city' ? 0.36 : 0.04), v.y);
+        m.position.set(v.x, TOP + y, v.y);
         m.userData = { kind: 'vertex', id, pulse: true };
         this.markers.add(m);
       }
