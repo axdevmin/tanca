@@ -4,8 +4,12 @@
 
 import { generateBoard, Rng } from './board';
 import { generateScenarioBoard, isLand, isSea, SCENARIOS } from './scenarios';
+import { CK_COSTS, ckAutoRespond, ckEndTurn, ckMain, ckPickFrom, ckPlaceKnight, ckPoints, ckRate, ckRespond, ckRoll, initCk } from './ck';
 import {
   type Action,
+  type Card,
+  type CkState,
+  CARDS,
   type Board,
   type Building,
   type DevCard,
@@ -28,7 +32,7 @@ import {
 
 export class GameError extends Error {}
 
-function assert(cond: unknown, msg: string): asserts cond {
+export function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new GameError(msg);
 }
 
@@ -150,6 +154,7 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
     specialBuild: null,
     ...(cfg.scenario ? { ships: {}, pirate, shipMoved: false, newShips: [], homeIslands: {} } : {}),
   };
+  if (cfg.ck) initCk(state, rng);
   state.rng = rng.state;
   log(state, now, `La partie commence. Ordre : ${state.players.map((p) => p.name).join(', ')}.`);
   return state;
@@ -166,6 +171,14 @@ export interface BoardLike {
   setup: GameState['setup'];
   ships?: Record<number, number>;
   pirate?: number | null;
+  ck?: Pick<CkState, 'knights'>;
+}
+
+/** Pièce adverse (bâtiment ou chevalier) qui coupe les routes. */
+function blocks(g: BoardLike, v: number, player: number): boolean {
+  const b = g.buildings[v];
+  const k = g.ck?.knights[v];
+  return (!!b && b.owner !== player) || (!!k && k.owner !== player);
 }
 
 /** Une route se pose le long d'une terre connue ; un navire le long de la mer. */
@@ -196,7 +209,7 @@ function otherEnd(board: Board, edge: number, v: number) {
 }
 
 export function settlementAllowed(g: BoardLike, player: number, v: number): boolean {
-  if (g.buildings[v]) return false;
+  if (g.buildings[v] || g.ck?.knights[v]) return false;
   const vert = g.board.vertices[v];
   if (vert.neighbors.some((n) => g.buildings[n])) return false;
   if (!vertexOnLand(g, v)) return false;
@@ -215,7 +228,7 @@ export function roadAllowed(g: BoardLike, player: number, edge: number): boolean
   return [e.a, e.b].some((v) => {
     const b = g.buildings[v];
     if (b && b.owner === player) return true;
-    if (b && b.owner !== player) return false;
+    if (blocks(g, v, player)) return false;
     return g.board.vertices[v].edges.some((x) => x !== edge && g.roads[x] === player);
   });
 }
@@ -278,7 +291,11 @@ export function validCities(g: BoardLike, player: number): number[] {
     .map(([v]) => Number(v));
 }
 
-export function tradeRate(g: BoardLike, player: number, res: Resource): number {
+export function tradeRate(g: BoardLike & { ck?: Pick<CkState, 'levels' | 'merchant' | 'turn'> }, player: number, res: Card): number {
+  return ckRate(g, player, res, portRate(g, player, res));
+}
+
+function portRate(g: BoardLike, player: number, res: Card): number {
   let rate = 4;
   for (const [v, b] of Object.entries(g.buildings)) {
     if (b.owner !== player) continue;
@@ -316,7 +333,7 @@ export function longestRoadOf(g: BoardLike, player: number): number {
   const dfs = (v: number, len: number, last: 'road' | 'ship' | null) => {
     if (len > best) best = len;
     const b = g.buildings[v];
-    if (len > 0 && b && b.owner !== player) return;
+    if (len > 0 && blocks(g, v, player)) return;
     const mine = !!b && b.owner === player;
     for (const e of g.board.vertices[v].edges) {
       const k = kind(e);
@@ -337,10 +354,14 @@ export function longestRoadOf(g: BoardLike, player: number): number {
 }
 
 export function publicPoints(
-  s: Pick<GameState, 'buildings' | 'longestRoad' | 'largestArmy'> & { players?: { bonusIslands?: number[] }[]; config?: Pick<GameConfig, 'islandBonus'> },
+  s: Pick<GameState, 'buildings' | 'longestRoad' | 'largestArmy'> & {
+    players?: { bonusIslands?: number[] }[];
+    config?: Pick<GameConfig, 'islandBonus'>;
+    ck?: Pick<CkState, 'metropolis' | 'defender' | 'vpCards' | 'merchant'>;
+  },
   player: number,
 ): number {
-  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0);
+  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player);
   for (const b of Object.values(s.buildings)) if (b.owner === player) pts += b.kind === 'city' ? 2 : 1;
   if (s.longestRoad?.player === player) pts += 2;
   if (s.largestArmy?.player === player) pts += 2;
@@ -376,6 +397,10 @@ export function applyAction(prev: GameState, player: number, action: Action, now
     case 'pickGold':
       doPickGold(ctx, action.resources);
       break;
+    case 'respond':
+      assert(s.ck, 'Action impossible.');
+      ckRespond(ctx, action);
+      break;
     default:
       assert(player === s.current, "Ce n'est pas ton tour.");
       if (s.phase === 'setup') doSetup(ctx, action);
@@ -388,7 +413,7 @@ export function applyAction(prev: GameState, player: number, action: Action, now
   return { state: s, events: ev };
 }
 
-interface Ctx {
+export interface Ctx {
   s: GameState;
   rng: Rng;
   ev: GameEvent[];
@@ -396,44 +421,46 @@ interface Ctx {
   player: number;
 }
 
-function name(s: GameState, p: number) {
+export function name(s: GameState, p: number) {
   return s.players[p].name;
 }
 
-function log(s: GameState, now: number, text: string, extra: { to?: number[]; player?: number } = {}) {
+export function log(s: GameState, now: number, text: string, extra: { to?: number[]; player?: number } = {}) {
   s.log.push({ at: now, text, ...extra });
   if (s.log.length > LOG_MAX) s.log.splice(0, s.log.length - LOG_MAX);
 }
 
 export function fmtRes(r: Partial<ResMap>): string {
-  const parts = RESOURCES.filter((k) => (r[k] ?? 0) > 0).map((k) => `${r[k]} ${RESOURCE_LABEL[k].toLowerCase()}`);
+  const parts = CARDS.filter((k) => (r[k] ?? 0) > 0).map((k) => `${r[k]} ${RESOURCE_LABEL[k].toLowerCase()}`);
   return parts.length ? parts.join(', ') : 'rien';
 }
 
-function hasRes(have: ResMap, need: Partial<ResMap>) {
-  return RESOURCES.every((k) => have[k] >= (need[k] ?? 0));
+export function hasRes(have: ResMap, need: Partial<ResMap>) {
+  return CARDS.every((k) => (have[k] ?? 0) >= (need[k] ?? 0));
 }
 
-function pay(s: GameState, p: number, cost: Partial<ResMap>) {
+export function pay(s: GameState, p: number, cost: Partial<ResMap>) {
   assert(hasRes(s.players[p].resources, cost), 'Ressources insuffisantes.');
-  for (const k of RESOURCES) {
+  for (const k of CARDS) {
     const n = cost[k] ?? 0;
-    s.players[p].resources[k] -= n;
-    s.bank[k] += n;
+    if (!n) continue;
+    s.players[p].resources[k] = (s.players[p].resources[k] ?? 0) - n;
+    s.bank[k] = (s.bank[k] ?? 0) + n;
   }
 }
 
-function give(s: GameState, p: number, gain: Partial<ResMap>) {
-  for (const k of RESOURCES) {
+export function give(s: GameState, p: number, gain: Partial<ResMap>) {
+  for (const k of CARDS) {
     const n = gain[k] ?? 0;
-    s.players[p].resources[k] += n;
-    s.bank[k] -= n;
+    if (!n) continue;
+    s.players[p].resources[k] = (s.players[p].resources[k] ?? 0) + n;
+    s.bank[k] = (s.bank[k] ?? 0) - n;
   }
 }
 
-function sanitize(r: Partial<ResMap> | undefined): Partial<ResMap> {
+export function sanitize(r: Partial<ResMap> | undefined): Partial<ResMap> {
   const out: Partial<ResMap> = {};
-  for (const k of RESOURCES) {
+  for (const k of CARDS) {
     const n = r?.[k] ?? 0;
     assert(Number.isInteger(n) && n >= 0 && n <= 19, 'Quantité invalide.');
     if (n > 0) out[k] = n;
@@ -441,7 +468,7 @@ function sanitize(r: Partial<ResMap> | undefined): Partial<ResMap> {
   return out;
 }
 
-function startTurnClock(s: GameState, now: number) {
+export function startTurnClock(s: GameState, now: number) {
   s.turnStartedAt = now;
   s.deadline = now + s.config.turnMs;
 }
@@ -465,8 +492,10 @@ function doSetup(ctx: Ctx, action: Action) {
     assert(st.need === 'settlement', "Pose d'abord ta route.");
     assert(s.board.vertices[action.vertex], 'Emplacement inconnu.');
     assert(settlementAllowed(s, player, action.vertex), 'Emplacement interdit (règle de distance).');
-    s.buildings[action.vertex] = { owner: player, kind: 'settlement' };
-    ctx.ev.push({ type: 'build', kind: 'settlement', at: action.vertex, player });
+    // Cités et Remparts : la seconde pièce de la mise en place est une ville.
+    const city = !!s.ck && st.round === 2;
+    s.buildings[action.vertex] = { owner: player, kind: city ? 'city' : 'settlement' };
+    ctx.ev.push({ type: 'build', kind: city ? 'city' : 'settlement', at: action.vertex, player });
     st.need = 'road';
     st.lastVertex = action.vertex;
     if (st.round === 2) {
@@ -477,7 +506,7 @@ function doSetup(ctx: Ctx, action: Action) {
       }
       give(s, player, gain);
       ctx.ev.push({ type: 'produce', tiles: s.board.vertices[action.vertex].tiles, gains: { [player]: gain } });
-      log(s, now, `${name(s, player)} pose sa seconde colonie et reçoit ${fmtRes(gain)}.`, { player });
+      log(s, now, `${name(s, player)} pose ${city ? 'sa ville' : 'sa seconde colonie'} et reçoit ${fmtRes(gain)}.`, { player });
       const gold = s.board.vertices[action.vertex].tiles.filter((t) => s.board.tiles[t].terrain === 'gold' && isLand(s.board.tiles[t])).length;
       if (gold) addGold(ctx, player, gold);
     } else {
@@ -535,6 +564,15 @@ function doMain(ctx: Ctx, action: Action) {
 
   if (pending?.kind === 'discard') throw new GameError('On attend que les joueurs défaussent.');
   if (pending?.kind === 'gold') throw new GameError("On attend que les joueurs choisissent leur or.");
+  if (pending?.kind === 'respond') throw new GameError('On attend la réponse des joueurs.');
+  if (pending?.kind === 'pick') {
+    assert(action.type === 'pickFrom', 'Choisis d’abord les cartes à prendre.');
+    return ckPickFrom(ctx, action);
+  }
+  if (pending?.kind === 'placeKnight') {
+    assert(action.type === 'placeKnight', 'Place d’abord le chevalier déserteur.');
+    return ckPlaceKnight(ctx, action.vertex);
+  }
   if (pending?.kind === 'robber') {
     assert(action.type === 'moveRobber', "Déplace d'abord la brume.");
     return doMoveRobber(ctx, action.tile, action.victim ?? null);
@@ -567,9 +605,14 @@ function doMain(ctx: Ctx, action: Action) {
     if (action.type === 'endTurn') return nextSpecialBuilder(ctx);
   }
 
+  if (s.ck && action.type === 'playProgress' && action.card === 'alchemist') {
+    ckMain(ctx, action);
+    return;
+  }
+
   switch (action.type) {
     case 'roll':
-      return doRoll(ctx);
+      return s.ck ? ckRoll(ctx) : doRoll(ctx);
     case 'playDev':
       return doPlayDev(ctx, action);
     case 'endTurn':
@@ -578,6 +621,7 @@ function doMain(ctx: Ctx, action: Action) {
   }
 
   assert(s.rolled, "Lance d'abord les dés.");
+  if (s.ck && ckMain(ctx, action)) return;
 
   switch (action.type) {
     case 'placeRoad': {
@@ -637,13 +681,18 @@ function doMain(ctx: Ctx, action: Action) {
       const b = s.buildings[action.vertex];
       assert(b && b.owner === player && b.kind === 'settlement', 'Il faut une de tes colonies.');
       assert(countPieces(s, player).cities < LIMITS.city, 'Plus de ville disponible.');
-      pay(s, player, COSTS.city);
+      // Médecine : la ville coûte 2 minerai et 1 blé, une fois.
+      if (s.ck?.turn.medicine && hasRes(s.players[player].resources, CK_COSTS.medicineCity)) {
+        pay(s, player, CK_COSTS.medicineCity);
+        s.ck.turn.medicine = false;
+      } else pay(s, player, COSTS.city);
       b.kind = 'city';
       ctx.ev.push({ type: 'build', kind: 'city', at: action.vertex, player });
       log(s, now, `${name(s, player)} transforme une colonie en ville.`, { player });
       return;
     }
     case 'buyDev': {
+      assert(!s.ck, 'Pas de cartes développement avec Cités et Remparts : les cartes progrès viennent du dé événement.');
       assert(s.devDeck.length > 0, 'La pioche de cartes est vide.');
       pay(s, player, COSTS.dev);
       const card = s.devDeck.pop()!;
@@ -656,10 +705,11 @@ function doMain(ctx: Ctx, action: Action) {
     case 'bankTrade': {
       const count = action.count ?? 1;
       assert(Number.isInteger(count) && count >= 1 && count <= 10, 'Quantité invalide.');
-      assert(RESOURCES.includes(action.give) && RESOURCES.includes(action.get), 'Ressource inconnue.');
+      const kinds: readonly Card[] = s.ck ? CARDS : RESOURCES;
+      assert(kinds.includes(action.give) && kinds.includes(action.get), 'Ressource inconnue.');
       assert(action.give !== action.get, 'Choisis deux ressources différentes.');
       const rate = tradeRate(s, player, action.give);
-      assert(s.bank[action.get] >= count, 'La banque est à court.');
+      assert((s.bank[action.get] ?? 0) >= count, 'La banque est à court.');
       pay(s, player, { [action.give]: rate * count });
       give(s, player, { [action.get]: count });
       ctx.ev.push({ type: 'trade', a: player, b: 'bank' });
@@ -670,7 +720,7 @@ function doMain(ctx: Ctx, action: Action) {
       const giveR = sanitize(action.give);
       const getR = sanitize(action.get);
       assert(resTotal(giveR) > 0 && resTotal(getR) > 0, 'Il faut donner et recevoir quelque chose.');
-      assert(RESOURCES.every((k) => !(giveR[k] && getR[k])), 'Une même ressource ne peut pas être des deux côtés.');
+      assert(CARDS.every((k) => !(giveR[k] && getR[k])), 'Une même ressource ne peut pas être des deux côtés.');
       assert(hasRes(s.players[player].resources, giveR), "Tu n'as pas ces ressources.");
       s.trade = { from: player, give: giveR, get: getR, responses: {}, auto: !!action.auto };
       log(s, now, `${name(s, player)} propose ${fmtRes(giveR)} contre ${fmtRes(getR)}${action.auto ? ' (conclu avec le premier qui accepte)' : ''}.`, { player });
@@ -778,7 +828,8 @@ function doDiscard(ctx: Ctx, resources: Partial<ResMap>) {
   delete p.amounts[player];
   log(s, now, `${name(s, player)} défausse ${resTotal(r)} cartes.`, { player });
   if (Object.keys(p.amounts).length === 0) {
-    s.pending = { kind: 'robber', reason: 'seven' };
+    // Cités et Remparts : la brume ne bouge qu'après la première attaque barbare.
+    s.pending = s.ck && !s.ck.attacks ? null : { kind: 'robber', reason: 'seven' };
     startTurnClock(s, now);
   }
 }
@@ -794,22 +845,28 @@ function doMoveRobber(ctx: Ctx, tile: number, victim: number | null) {
     assert(tile !== s.pirate, 'Le corsaire doit changer de case.');
   } else assert(tile !== s.robber, 'La brume doit changer de case.');
   const victims = robberVictims(s, tile, player);
-  if (victims.length) {
+  const bishop = s.pending?.kind === 'robber' && s.pending.reason === 'bishop';
+  if (bishop) victim = null;
+  else if (victims.length) {
     assert(victim !== null && victims.includes(victim), 'Choisis un joueur à voler.');
   } else victim = null;
   if (pirate) s.pirate = tile;
   else s.robber = tile;
   s.pending = null;
-  let stolen: Resource | null = null;
-  if (victim !== null) {
-    const hand = RESOURCES.flatMap((k) => Array<Resource>(s.players[victim!].resources[k]).fill(k));
-    stolen = rng.pick(hand);
-    s.players[victim].resources[stolen]--;
-    s.players[player].resources[stolen]++;
-  }
   ctx.ev.push({ type: 'robber', tile, player, victim });
-  log(s, now, `${name(s, player)} déplace ${pirate ? 'le corsaire' : 'la brume'}${victim !== null ? ` et vole une carte à ${name(s, victim)}` : ''}.`, { player });
-  if (stolen && victim !== null) log(s, now, `Carte volée : ${RESOURCE_LABEL[stolen]}.`, { to: [player, victim] });
+  log(s, now, `${name(s, player)} déplace ${pirate ? 'le corsaire' : 'la brume'}${victim !== null ? ` et vole une carte à ${name(s, victim)}` : bishop && victims.length ? ` et vole une carte à ${victims.map((v) => name(s, v)).join(', ')}` : ''}.`, { player });
+  for (const v of bishop ? victims : victim !== null ? [victim] : []) stealFrom(ctx, v);
+}
+
+/** Vole une carte au hasard (marchandises comprises). */
+function stealFrom(ctx: Ctx, victim: number) {
+  const { s, rng, now, player } = ctx;
+  const hand = CARDS.flatMap((k) => Array<Card>(s.players[victim].resources[k] ?? 0).fill(k));
+  if (!hand.length) return;
+  const stolen = rng.pick(hand);
+  s.players[victim].resources[stolen] = (s.players[victim].resources[stolen] ?? 0) - 1;
+  s.players[player].resources[stolen] = (s.players[player].resources[stolen] ?? 0) + 1;
+  log(s, now, `Carte volée à ${name(s, victim)} : ${RESOURCE_LABEL[stolen]}.`, { to: [player, victim] });
 }
 
 export function robberVictims(s: BoardLike & { players: { resources?: ResMap | null; resourceCount?: number }[] }, tile: number, player: number): number[] {
@@ -828,6 +885,7 @@ export function robberVictims(s: BoardLike & { players: { resources?: ResMap | n
 
 function doPlayDev(ctx: Ctx, action: Extract<Action, { type: 'playDev' }>) {
   const { s, player, now } = ctx;
+  assert(!s.ck, 'Pas de cartes développement avec Cités et Remparts.');
   assert(!s.devPlayedThisTurn, 'Une seule carte développement par tour.');
   const me = s.players[player];
   const idx = me.dev.findIndex((d) => d.card === action.card && d.boughtOnTurn < s.turnNumber);
@@ -882,11 +940,12 @@ function doPlayDev(ctx: Ctx, action: Extract<Action, { type: 'playDev' }>) {
 function executeTrade(ctx: Ctx, other: number) {
   const { s, now } = ctx;
   const t = s.trade!;
-  for (const k of RESOURCES) {
+  for (const k of CARDS) {
     const a = t.give[k] ?? 0;
     const b = t.get[k] ?? 0;
-    s.players[t.from].resources[k] += b - a;
-    s.players[other].resources[k] += a - b;
+    if (!a && !b) continue;
+    s.players[t.from].resources[k] = (s.players[t.from].resources[k] ?? 0) + b - a;
+    s.players[other].resources[k] = (s.players[other].resources[k] ?? 0) + a - b;
   }
   s.trade = null;
   ctx.ev.push({ type: 'trade', a: t.from, b: other });
@@ -908,6 +967,7 @@ function doRespondTrade(ctx: Ctx, accept: boolean) {
 function endTurn(ctx: Ctx) {
   const { s } = ctx;
   s.trade = null;
+  ckEndTurn(s);
   if (isLarge(s)) {
     const n = s.players.length;
     const queue = Array.from({ length: n - 1 }, (_, i) => (s.current + 1 + i) % n);
@@ -961,7 +1021,7 @@ function startNextTurn(ctx: Ctx, next: number) {
   log(s, now, `Au tour de ${name(s, s.current)}.`);
 }
 
-function canPlaceFreeRoad(s: GameState, player: number): boolean {
+export function canPlaceFreeRoad(s: GameState, player: number): boolean {
   const pieces = countPieces(s, player);
   return (pieces.roads < LIMITS.road && validRoads(s, player).length > 0) || (pieces.ships < LIMITS.ship && validShips(s, player).length > 0);
 }
@@ -1031,7 +1091,7 @@ function awardIsland(ctx: Ctx, vertex: number) {
   log(s, now, `${me.name} s'installe sur une nouvelle île : +${pts} points.`, { player });
 }
 
-function updateLongestRoad(ctx: Ctx) {
+export function updateLongestRoad(ctx: Ctx) {
   const { s, now } = ctx;
   const lengths = s.players.map((_, i) => longestRoadOf(s, i));
   const max = Math.max(...lengths);
@@ -1086,7 +1146,7 @@ export function autoPlay(prev: GameState, now: number): ApplyResult {
     const p = s.pending;
     if (p?.kind === 'discard') {
       for (const who of Object.keys(p.amounts).map(Number)) {
-        const hand = RESOURCES.flatMap((k) => Array<Resource>(s.players[who].resources[k]).fill(k));
+        const hand = CARDS.flatMap((k) => Array<Card>(s.players[who].resources[k] ?? 0).fill(k));
         rng.shuffle(hand);
         const drop: Partial<ResMap> = {};
         for (const r of hand.slice(0, p.amounts[who])) drop[r] = (drop[r] ?? 0) + 1;
@@ -1120,6 +1180,10 @@ export function autoPlay(prev: GameState, now: number): ApplyResult {
     if (p?.kind === 'roadBuilding') {
       s = structuredClone(s);
       s.pending = null;
+      continue;
+    }
+    if (p?.kind === 'respond' || p?.kind === 'pick' || p?.kind === 'placeKnight') {
+      for (const { player: who, action } of ckAutoRespond(s, rng)) run(who, action);
       continue;
     }
     if (s.phase === 'setup') {
@@ -1167,9 +1231,20 @@ export function viewFor(s: GameState, me: number | null): GameView {
       citiesLeft: LIMITS.city - pieces.cities,
       shipsLeft: s.ships ? LIMITS.ship - pieces.ships : 0,
       bonusIslands: p.bonusIslands ?? [],
+      progress: s.ck && mine ? s.ck.progress[i] : null,
+      progressCount: s.ck?.progress[i].length ?? 0,
     };
   });
-  const { rng: _rng, devDeck, log: fullLog, players: _p, fateDeck, ...rest } = s;
+  const { rng: _rng, devDeck, log: fullLog, players: _p, fateDeck, ck, ...rest } = s;
+  let ckView: GameView['ck'];
+  if (ck) {
+    const { decks, progress, ...pub } = ck;
+    ckView = { ...pub, deckCounts: { science: decks.science.length, trade: decks.trade.length, politics: decks.politics.length } };
+    // Maître marchand / espion : le joueur actif voit la main visée.
+    const pk = s.pending;
+    if (pk?.kind === 'pick' && me === s.current)
+      ckView.reveal = pk.card === 'spy' ? { progress: progress[pk.target] } : { hand: s.players[pk.target].resources };
+  }
   // Les cases sous le brouillard restent secrètes.
   const board = rest.board.tiles.some((t) => t.hidden)
     ? { ...rest.board, tiles: rest.board.tiles.map((t) => (t.hidden ? { ...t, terrain: 'fog' as const, number: null, island: null } : t)) }
@@ -1178,6 +1253,7 @@ export function viewFor(s: GameState, me: number | null): GameView {
     ...rest,
     board,
     players,
+    ...(ckView ? { ck: ckView } : {}),
     devDeckCount: devDeck.length,
     fateCount: fateDeck ? fateDeck.filter((c) => c !== 0).length : null,
     log: fullLog.filter((l) => !l.to || (me !== null && l.to.includes(me))).slice(-80),
@@ -1189,5 +1265,6 @@ export function viewFor(s: GameState, me: number | null): GameView {
 export function waitingOn(s: Pick<GameState, 'phase' | 'pending' | 'current'>): number[] {
   if (s.phase === 'ended') return [];
   if (s.pending?.kind === 'discard' || s.pending?.kind === 'gold') return Object.keys(s.pending.amounts).map(Number);
+  if (s.pending?.kind === 'respond') return Object.keys(s.pending.requests).map(Number);
   return [s.current];
 }

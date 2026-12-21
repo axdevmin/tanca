@@ -2,7 +2,66 @@
 
 export const RESOURCES = ['wood', 'brick', 'sheep', 'wheat', 'ore'] as const;
 export type Resource = (typeof RESOURCES)[number];
-export type ResMap = Record<Resource, number>;
+/** Cités et Remparts : marchandises produites par les villes. */
+export const COMMODITIES = ['paper', 'cloth', 'coin'] as const;
+export type Commodity = (typeof COMMODITIES)[number];
+/** Toute carte de la main : ressource ou marchandise. */
+export const CARDS = [...RESOURCES, ...COMMODITIES] as const;
+export type Card = Resource | Commodity;
+/** Main ou banque ; les marchandises n'existent qu'avec Cités et Remparts. */
+export type ResMap = Record<Resource, number> & Partial<Record<Commodity, number>>;
+
+export type Track = 'trade' | 'politics' | 'science';
+export const TRACKS: Track[] = ['science', 'trade', 'politics'];
+export const TRACK_COMMODITY: Record<Track, Commodity> = { science: 'paper', trade: 'cloth', politics: 'coin' };
+export const TRACK_LABEL: Record<Track, string> = { science: 'Science', trade: 'Commerce', politics: 'Politique' };
+export const TRACK_COLOR: Record<Track, string> = { science: '#5fb36a', trade: '#e2b23c', politics: '#4f8fe0' };
+
+export type ProgressCard =
+  | 'alchemist' | 'inventor' | 'crane' | 'engineer' | 'irrigation' | 'medicine' | 'mining' | 'printer' | 'roadBuilding' | 'smith'
+  | 'commercialHarbor' | 'masterMerchant' | 'merchant' | 'merchantFleet' | 'resourceMonopoly' | 'tradeMonopoly'
+  | 'bishop' | 'constitution' | 'deserter' | 'diplomat' | 'intrigue' | 'saboteur' | 'spy' | 'warlord' | 'wedding';
+
+export interface Knight {
+  owner: number;
+  level: 1 | 2 | 3;
+  active: boolean;
+  /** Tour où il a été activé (il n'agit pas ce tour-là). */
+  activatedOn: number;
+  /** Tour de sa dernière promotion (une seule par tour). */
+  promotedOn: number;
+}
+
+/** Une réponse attendue d'un joueur (Cités et Remparts). */
+export type CkRequest =
+  /** Donner (ou défausser, ou prendre à la banque) exactement `count` cartes parmi `kinds`. */
+  | { type: 'cards'; count: number; kinds: Card[]; to: number | null; take?: boolean; reason: string; then?: 'harbor' }
+  /** Choisir une option dans une liste. */
+  | { type: 'option'; options: { id: number; label: string }[]; reason: string; ctx: 'loseCity' | 'deserter' | 'displace' | 'defender' | 'progressDiscard'; data?: number[] };
+
+export interface CkState {
+  /** Position du navire barbare (0 à 7 ; à 7, il attaque). */
+  barbarian: number;
+  attacks: number;
+  levels: Record<number, Record<Track, number>>;
+  /** Métropoles : sommet de la ville qui la porte. */
+  metropolis: Record<Track, number | null>;
+  walls: number[];
+  knights: Record<number, Knight>;
+  /** Cartes progrès en main (secrètes). */
+  progress: Record<number, ProgressCard[]>;
+  decks: Record<Track, ProgressCard[]>;
+  /** Cartes « Défenseur de l'île » (1 point chacune). */
+  defender: Record<number, number>;
+  /** Cartes progrès points de victoire révélées. */
+  vpCards: Record<number, number>;
+  merchant: { player: number; tile: number } | null;
+  /** Dernier dé événement et dé rouge. */
+  event: Track | 'barbarian' | null;
+  red: number | null;
+  /** Effets en cours pendant ce tour. */
+  turn: { crane?: boolean; medicine?: boolean; fleet?: Card | null };
+}
 
 export type Terrain = 'forest' | 'hills' | 'pasture' | 'fields' | 'mountains' | 'desert' | 'sea' | 'gold' | 'fog';
 /** Scénarios de l'extension Archipel. */
@@ -89,10 +148,16 @@ export interface PlayerState {
 
 export type Pending =
   | { kind: 'discard'; amounts: Record<number, number> }
-  | { kind: 'robber'; reason: 'seven' | 'knight' }
+  | { kind: 'robber'; reason: 'seven' | 'knight' | 'bishop' }
   | { kind: 'roadBuilding'; remaining: number }
   /** Archipel : ressources au choix à prendre (champs d'or, découverte). */
-  | { kind: 'gold'; amounts: Record<number, number> };
+  | { kind: 'gold'; amounts: Record<number, number> }
+  /** Cités et Remparts : réponses attendues ; `produce` reprend la production après une attaque. */
+  | { kind: 'respond'; requests: Record<number, CkRequest>; produce?: [number, number] | null; follow?: { kind: 'placeKnight'; level: 1 | 2 | 3; active: boolean } | null }
+  /** Maître marchand / espion : le joueur actif choisit chez `target`. */
+  | { kind: 'pick'; card: 'masterMerchant' | 'spy'; target: number }
+  /** Déserteur : placer gratuitement un chevalier de ce niveau. */
+  | { kind: 'placeKnight'; level: 1 | 2 | 3; active: boolean };
 
 export interface TradeOffer {
   from: number;
@@ -123,6 +188,8 @@ export interface GameConfig {
   islandBonus?: number;
   /** Découvrir une terre sous le brouillard rapporte sa ressource. */
   discoveryBonus?: boolean;
+  /** Extension Cités et Remparts. */
+  ck?: boolean;
 }
 
 /** Phase de construction spéciale (Grande tablée, 5-6 joueurs). */
@@ -179,6 +246,8 @@ export interface GameState {
   newShips?: number[];
   /** Archipel : îles de départ de chaque joueur (sans bonus). */
   homeIslands?: Record<number, number[]>;
+  /** Cités et Remparts. */
+  ck?: CkState;
 }
 
 export type Action =
@@ -193,7 +262,30 @@ export type Action =
   | { type: 'playDev'; card: Exclude<DevCard, 'victory'>; resources?: Resource[]; resource?: Resource }
   | { type: 'moveRobber'; tile: number; victim?: number | null }
   | { type: 'discard'; resources: Partial<ResMap> }
-  | { type: 'bankTrade'; give: Resource; get: Resource; count?: number }
+  | { type: 'bankTrade'; give: Card; get: Card; count?: number }
+  // ───── Cités et Remparts ─────
+  | { type: 'buildWall'; vertex: number }
+  | { type: 'improve'; track: Track }
+  | { type: 'recruitKnight'; vertex: number }
+  | { type: 'activateKnight'; vertex: number }
+  | { type: 'promoteKnight'; vertex: number }
+  | { type: 'moveKnight'; from: number; to: number }
+  | { type: 'chaseRobber'; vertex: number }
+  | { type: 'respond'; cards?: Partial<ResMap>; option?: number }
+  | { type: 'pickFrom'; cards?: Partial<ResMap>; progress?: number }
+  | { type: 'placeKnight'; vertex: number | null }
+  | {
+      type: 'playProgress';
+      card: ProgressCard;
+      dice?: [number, number];
+      tiles?: number[];
+      vertex?: number;
+      vertices?: number[];
+      edge?: number;
+      player?: number;
+      kind?: Card;
+      gives?: Record<number, Resource>;
+    }
   | { type: 'offerTrade'; give: Partial<ResMap>; get: Partial<ResMap>; auto?: boolean }
   | { type: 'respondTrade'; accept: boolean }
   | { type: 'confirmTrade'; with: number }
@@ -206,6 +298,8 @@ export type GameEvent =
   | { type: 'produce'; tiles: number[]; gains: Record<number, Partial<ResMap>> }
   | { type: 'build'; kind: 'road' | 'settlement' | 'city' | 'ship'; at: number; player: number }
   | { type: 'reveal'; tile: number; player: number }
+  | { type: 'event'; event: Track | 'barbarian'; red: number }
+  | { type: 'barbarians'; won: boolean }
   | { type: 'robber'; tile: number; player: number; victim: number | null }
   | { type: 'dev'; player: number; card: DevCard | null }
   | { type: 'trade'; a: number; b: number | 'bank' }
@@ -229,9 +323,14 @@ export interface PlayerView {
   citiesLeft: number;
   shipsLeft: number;
   bonusIslands: number[];
+  /** Cités et Remparts : marchandises, cartes progrès (miennes seulement), compteur. */
+  progress: ProgressCard[] | null;
+  progressCount: number;
 }
 
-export interface GameView extends Omit<GameState, 'rng' | 'players' | 'devDeck' | 'log' | 'fateDeck'> {
+export interface GameView extends Omit<GameState, 'rng' | 'players' | 'devDeck' | 'log' | 'fateDeck' | 'ck'> {
+  /** Cités et Remparts, sans les paquets ni les mains des autres. */
+  ck?: Omit<CkState, 'decks' | 'progress'> & { deckCounts: Record<Track, number>; reveal?: { hand?: ResMap; progress?: ProgressCard[] } };
   players: PlayerView[];
   devDeckCount: number;
   /** Cartes restantes du Paquet du destin, null si on joue aux dés. */
@@ -240,20 +339,71 @@ export interface GameView extends Omit<GameState, 'rng' | 'players' | 'devDeck' 
   me: number | null;
 }
 
-export const RESOURCE_LABEL: Record<Resource, string> = {
+export const RESOURCE_LABEL: Record<Card, string> = {
   wood: 'Bois',
   brick: 'Argile',
   sheep: 'Laine',
   wheat: 'Blé',
   ore: 'Minerai',
+  paper: 'Papier',
+  cloth: 'Étoffe',
+  coin: 'Pièces',
 };
 
-export const RESOURCE_COLOR: Record<Resource, string> = {
+export const PROGRESS_TRACK: Record<ProgressCard, Track> = {
+  alchemist: 'science', inventor: 'science', crane: 'science', engineer: 'science', irrigation: 'science',
+  medicine: 'science', mining: 'science', printer: 'science', roadBuilding: 'science', smith: 'science',
+  commercialHarbor: 'trade', masterMerchant: 'trade', merchant: 'trade', merchantFleet: 'trade', resourceMonopoly: 'trade', tradeMonopoly: 'trade',
+  bishop: 'politics', constitution: 'politics', deserter: 'politics', diplomat: 'politics', intrigue: 'politics',
+  saboteur: 'politics', spy: 'politics', warlord: 'politics', wedding: 'politics',
+};
+
+export const PROGRESS_LABEL: Record<ProgressCard, string> = {
+  alchemist: 'Alchimiste', inventor: 'Inventeur', crane: 'Grue', engineer: 'Ingénieur', irrigation: 'Irrigation',
+  medicine: 'Médecine', mining: 'Mines', printer: 'Imprimerie', roadBuilding: 'Construction de routes', smith: 'Forgeron',
+  commercialHarbor: 'Port marchand', masterMerchant: 'Maître marchand', merchant: 'Marchand', merchantFleet: 'Flotte marchande',
+  resourceMonopoly: 'Monopole de ressource', tradeMonopoly: 'Monopole commercial',
+  bishop: 'Évêque', constitution: 'Constitution', deserter: 'Déserteur', diplomat: 'Diplomate', intrigue: 'Intrigue',
+  saboteur: 'Saboteur', spy: 'Espion', warlord: 'Seigneur de guerre', wedding: 'Mariage',
+};
+
+export const PROGRESS_HELP: Record<ProgressCard, string> = {
+  alchemist: 'À jouer avant de lancer : tu choisis la valeur des deux dés de production.',
+  inventor: 'Échange deux jetons numérotés (ni 2, ni 12, ni 6, ni 8).',
+  crane: 'Ta prochaine amélioration de ville ce tour coûte une marchandise de moins.',
+  engineer: 'Construis gratuitement un rempart sous une de tes villes.',
+  irrigation: 'Reçois 2 blé par champ de blé voisin d’une de tes colonies ou villes.',
+  medicine: 'Ce tour, transforme une colonie en ville pour 2 minerai et 1 blé.',
+  mining: 'Reçois 2 minerai par montagne voisine d’une de tes colonies ou villes.',
+  printer: '1 point de victoire, révélé aussitôt.',
+  roadBuilding: 'Pose gratuitement deux routes.',
+  smith: 'Promeus gratuitement jusqu’à deux chevaliers.',
+  commercialHarbor: 'Chaque adversaire te donne une marchandise de son choix contre une ressource que tu lui donnes.',
+  masterMerchant: 'Regarde la main d’un joueur qui a plus de points que toi et prends-lui 2 cartes.',
+  merchant: 'Place le marchand près d’une de tes colonies : échange 2:1 de cette ressource, et 1 point tant que tu le gardes.',
+  merchantFleet: 'Ce tour, échange 2:1 avec la banque une ressource ou marchandise de ton choix.',
+  resourceMonopoly: 'Nomme une ressource : chaque adversaire t’en donne 2 (s’il les a).',
+  tradeMonopoly: 'Nomme une marchandise : chaque adversaire t’en donne 1 (s’il l’a).',
+  bishop: 'Déplace la brume et vole une carte à chaque joueur qui borde la case.',
+  constitution: '1 point de victoire, révélé aussitôt.',
+  deserter: 'Un adversaire retire un de ses chevaliers ; tu peux en placer un de même force.',
+  diplomat: 'Retire une route ouverte ; si c’est la tienne, repose-la ailleurs.',
+  intrigue: 'Chasse un chevalier adverse posé sur une de tes routes.',
+  saboteur: 'Chaque joueur qui a au moins autant de points que toi défausse la moitié de sa main.',
+  spy: 'Regarde les cartes progrès d’un adversaire et prends-en une.',
+  warlord: 'Active gratuitement tous tes chevaliers.',
+  wedding: 'Chaque joueur qui a plus de points que toi te donne 2 cartes de son choix.',
+};
+
+export const RESOURCE_COLOR: Record<Card, string> = {
   wood: '#6fae6a',
   brick: '#dd7f55',
   sheep: '#a9d070',
   wheat: '#efc255',
   ore: '#a4aab8',
+  paper: '#d9e8c8',
+  cloth: '#f0d9a2',
+  coin: '#c9d6ea',
 };
 
 export const TERRAIN_LABEL: Record<Terrain, string> = {
@@ -303,8 +453,9 @@ export function emptyRes(): ResMap {
   return { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
 }
 
+/** Nombre de cartes, marchandises comprises. */
 export function resTotal(r: Partial<ResMap>): number {
   let n = 0;
-  for (const k of RESOURCES) n += r[k] ?? 0;
+  for (const k of CARDS) n += r[k] ?? 0;
   return n;
 }

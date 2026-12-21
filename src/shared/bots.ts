@@ -27,7 +27,34 @@ import {
   validSettlements,
 } from './engine';
 import { isLand, isSea } from './scenarios';
-import { RESOURCES, TERRAIN_RESOURCE, resTotal, type Action, type GameState, type ResMap, type Resource } from './types';
+import {
+  canAct,
+  canImprove,
+  CK_COSTS,
+  isOpenRoad,
+  knightMoves,
+  knightPiecesLeft,
+  knightsOf,
+  knightSpots,
+  knightStrength,
+  MAX_WALLS,
+} from './ck';
+import {
+  CARDS,
+  COMMODITIES,
+  RESOURCES,
+  TERRAIN_RESOURCE,
+  TRACK_COMMODITY,
+  TRACKS,
+  resTotal,
+  type Action,
+  type Card,
+  type GameState,
+  type ProgressCard,
+  type ResMap,
+  type Resource,
+  type Track,
+} from './types';
 
 export type BotLevel = 'easy' | 'medium' | 'hard';
 
@@ -47,6 +74,10 @@ export function botMove(s: GameState, p: number, level: BotLevel, rng: Rng): Act
   if (pend?.kind === 'gold') {
     if (pend.amounts[p] === undefined) return null;
     return { type: 'pickGold', resources: chooseGold(s, p, pend.amounts[p], level, rng) };
+  }
+  if (s.ck) {
+    const a = ckPending(s, p, level, rng);
+    if (a !== undefined) return a;
   }
   if (s.trade && s.trade.from !== p && s.trade.responses[p] === undefined && s.current !== p) {
     return { type: 'respondTrade', accept: acceptTrade(s, p, level, rng) };
@@ -74,6 +105,10 @@ export function botMove(s: GameState, p: number, level: BotLevel, rng: Rng): Act
     return { type: 'roll' };
   }
 
+  if (s.ck) {
+    const a = ckMainMove(s, p, level, rng);
+    if (a) return a;
+  }
   return mainPhase(s, p, level, rng, playable);
 }
 
@@ -453,11 +488,12 @@ function chooseDiscard(s: GameState, p: number, n: number, level: BotLevel, rng:
   const keep: Partial<ResMap> = level === 'easy' ? {} : goals(s, p).includes('city') ? COSTS.city : COSTS.settlement;
   const drop: Partial<ResMap> = {};
   for (let i = 0; i < n; i++) {
-    const options = RESOURCES.filter((r) => hand[r] > 0);
-    let r: Resource;
+    const options = CARDS.filter((r) => (hand[r] ?? 0) > 0);
+    if (!options.length) break;
+    let r: Card;
     if (level === 'easy') r = rng.pick(options);
-    else r = options.reduce((a, b) => (hand[b] - (keep[b] ?? 0) > hand[a] - (keep[a] ?? 0) ? b : a));
-    hand[r]--;
+    else r = options.reduce((a, b) => ((hand[b] ?? 0) - (keep[b] ?? 0) > (hand[a] ?? 0) - (keep[a] ?? 0) ? b : a));
+    hand[r] = (hand[r] ?? 0) - 1;
     drop[r] = (drop[r] ?? 0) + 1;
   }
   return drop;
@@ -489,7 +525,9 @@ function chooseGold(s: GameState, p: number, n: number, level: BotLevel, rng: Rn
 function acceptTrade(s: GameState, p: number, level: BotLevel, rng: Rng): boolean {
   const t = s.trade!;
   const hand = s.players[p].resources;
-  if (!RESOURCES.every((r) => hand[r] >= (t.get[r] ?? 0))) return false;
+  if (!CARDS.every((r) => (hand[r] ?? 0) >= (t.get[r] ?? 0))) return false;
+  // Les marchandises servent aux améliorations : on ne les cède pas.
+  if (COMMODITIES.some((c) => (t.get[c] ?? 0) > 0) && level !== 'easy') return false;
   if (level === 'easy') return rng.next() < 0.35;
   // Ce que je reçois (t.give) doit m'aider, ce que je cède (t.get) doit être du surplus.
   const target = goals(s, p).includes('city') ? COSTS.city : COSTS.settlement;
@@ -520,3 +558,246 @@ export function botDelay(a: Action): number {
       return 1300;
   }
 }
+
+// ───────────────────────── Cités et Remparts ─────────────────────────
+
+/** Réponses attendues (hors tour aussi). `undefined` : rien de propre à l'extension. */
+function ckPending(s: GameState, p: number, level: BotLevel, rng: Rng): Action | null | undefined {
+  const pend = s.pending;
+  const c = s.ck!;
+  if (pend?.kind === 'respond') {
+    const req = pend.requests[p];
+    if (!req) return s.current === p ? null : undefined;
+    if (req.type === 'option') {
+      let pick = req.options[0];
+      if (level !== 'easy') {
+        if (req.ctx === 'loseCity') pick = req.options.reduce((a, b) => (vertexScore(s, p, b.id, level) < vertexScore(s, p, a.id, level) ? b : a));
+        else if (req.ctx === 'deserter') pick = req.options.reduce((a, b) => (c.knights[b.id].level < c.knights[a.id].level ? b : a));
+        else if (req.ctx === 'progressDiscard') {
+          const hand = c.progress[p];
+          pick = req.options.reduce((a, b) => (progressValue(hand[b.id]) < progressValue(hand[a.id]) ? b : a));
+        } else if (req.ctx === 'defender') pick = req.options.reduce((a, b) => (c.levels[p][TRACKS[b.id]] > c.levels[p][TRACKS[a.id]] ? b : a));
+      } else pick = rng.pick(req.options);
+      return { type: 'respond', option: pick.id };
+    }
+    const src = req.take ? s.bank : s.players[p].resources;
+    const avail = req.kinds.reduce((n, k) => n + (src[k] ?? 0), 0);
+    const want = Math.min(req.count, avail);
+    const cards: Partial<ResMap> = {};
+    const left = { ...src };
+    for (let i = 0; i < want; i++) {
+      const opts = req.kinds.filter((k) => (left[k] ?? 0) > 0);
+      // On prend ce qui manque pour une ville ; on cède ou défausse ce qu'on a en trop.
+      const k = req.take
+        ? (opts.find((x) => (s.players[p].resources[x] ?? 0) < ((COSTS.city as Partial<ResMap>)[x] ?? 0)) ?? rng.pick(opts))
+        : level === 'easy'
+          ? rng.pick(opts)
+          : opts.reduce((a, b) => (cardKeep(s, p, b) < cardKeep(s, p, a) ? b : a));
+      left[k] = (left[k] ?? 0) - 1;
+      cards[k] = (cards[k] ?? 0) + 1;
+    }
+    return { type: 'respond', cards };
+  }
+  if (s.current !== p) return undefined;
+  if (pend?.kind === 'pick') {
+    if (pend.card === 'spy') {
+      const hand = c.progress[pend.target];
+      const best = hand.reduce((bi, x, i) => (progressValue(x) > progressValue(hand[bi]) ? i : bi), 0);
+      return { type: 'pickFrom', progress: best };
+    }
+    const hand = { ...s.players[pend.target].resources };
+    const cards: Partial<ResMap> = {};
+    for (let i = 0; i < Math.min(2, resTotal(hand)); i++) {
+      const k = CARDS.filter((x) => (hand[x] ?? 0) > 0).reduce((a, b) => (cardKeep(s, p, b) > cardKeep(s, p, a) ? b : a));
+      hand[k] = (hand[k] ?? 0) - 1;
+      cards[k] = (cards[k] ?? 0) + 1;
+    }
+    return { type: 'pickFrom', cards };
+  }
+  if (pend?.kind === 'placeKnight') {
+    const spots = knightSpots(s, p);
+    return { type: 'placeKnight', vertex: spots.length ? rng.pick(spots) : null };
+  }
+  return undefined;
+}
+
+/** Envie de garder une carte : plus c'est haut, moins on la lâche. */
+function cardKeep(s: GameState, p: number, k: Card): number {
+  const hand = s.players[p].resources;
+  if ((COMMODITIES as readonly string[]).includes(k)) return 3 - (hand[k] ?? 0) * 0.3;
+  return 1.5 + ((COSTS.city as Partial<ResMap>)[k] ?? 0) * 0.3 - (hand[k] ?? 0) * 0.25;
+}
+
+function progressValue(c: ProgressCard): number {
+  const v: Partial<Record<ProgressCard, number>> = { warlord: 3, medicine: 4, crane: 3, resourceMonopoly: 4, tradeMonopoly: 3, wedding: 3, merchant: 3, smith: 2, engineer: 2, irrigation: 3, mining: 3, roadBuilding: 2, saboteur: 2, spy: 2, masterMerchant: 3, bishop: 2, deserter: 2 };
+  return v[c] ?? 1;
+}
+
+const ckCan = (s: GameState, p: number, cost: Partial<ResMap>) => CARDS.every((k) => (s.players[p].resources[k] ?? 0) >= (cost[k] ?? 0));
+
+/** Coups propres à l'extension pendant le tour, avant les constructions classiques. */
+function ckMainMove(s: GameState, p: number, level: BotLevel, rng: Rng): Action | null {
+  const c = s.ck!;
+  const hand = s.players[p].resources;
+  const points = s.players.map((_, i) => publicPoints(s, i));
+  const mine = points[p];
+
+  // Cartes progrès.
+  const others = s.players.map((_, i) => i).filter((i) => i !== p);
+  const myCities = Object.entries(s.buildings).filter(([, b]) => b.owner === p && b.kind === 'city').map(([v]) => Number(v));
+  for (const card of [...c.progress[p]]) {
+    if (level === 'easy' && rng.next() < 0.5) continue;
+    const play = playProgressMove(s, p, card, level, rng, { others, myCities, points, mine });
+    if (play) return play;
+  }
+
+  // Le chevalier qui borde la brume la chasse.
+  if (c.attacks > 0 && level !== 'easy') {
+    const t = s.board.tiles[s.robber];
+    if (t.number !== null && t.vertices.some((v) => s.buildings[v]?.owner === p)) {
+      const k = knightsOf(c, p).find(([v, k]) => canAct(s, k) && t.vertices.includes(v));
+      if (k) return { type: 'chaseRobber', vertex: k[0] };
+    }
+  }
+
+  // Défense : plus les barbares approchent, plus on arme.
+  const cities = Object.values(s.buildings).filter((b) => b.kind === 'city').length;
+  const total = s.players.reduce((n, _, i) => n + knightStrength(c, i), 0);
+  const mineK = knightsOf(c, p);
+  const threat = c.barbarian >= (level === 'hard' ? 3 : 4) && myCities.length > 0;
+  if (threat || (level === 'hard' && total < cities)) {
+    const idle = mineK.find(([, k]) => !k.active);
+    if (idle && ckCan(s, p, CK_COSTS.activate)) return { type: 'activateKnight', vertex: idle[0] };
+    const spots = knightSpots(s, p);
+    if (mineK.length < 3 && spots.length && knightPiecesLeft(c, p, 1) > 0 && ckCan(s, p, CK_COSTS.knight))
+      return { type: 'recruitKnight', vertex: level === 'easy' ? rng.pick(spots) : spots.reduce((a, b) => (vertexScore(s, p, b, level) > vertexScore(s, p, a, level) ? b : a)) };
+  }
+
+  // Améliorations de ville : on pousse la voie la plus avancée.
+  const tracks = TRACKS.filter((t) => !canImprove(s, p, t));
+  if (tracks.length) {
+    const t = level === 'easy' ? rng.pick(tracks) : tracks.reduce((a, b) => (c.levels[p][b] > c.levels[p][a] ? b : a));
+    return { type: 'improve', track: t };
+  }
+  // Promotion utile : forteresse acquise ou chevalier simple.
+  if (level !== 'easy' && ckCan(s, p, CK_COSTS.promote) && (hand.sheep ?? 0) + (hand.ore ?? 0) >= 4) {
+    const k = mineK.find(([, k]) => k.promotedOn !== s.turnNumber && ((k.level === 1 && knightPiecesLeft(c, p, 2) > 0) || (k.level === 2 && c.levels[p].politics >= 3 && knightPiecesLeft(c, p, 3) > 0)));
+    if (k) return { type: 'promoteKnight', vertex: k[0] };
+  }
+  // Rempart quand l'argile dort.
+  const walls = c.walls.filter((v) => s.buildings[v]?.owner === p).length;
+  const bare = myCities.filter((v) => !c.walls.includes(v));
+  if (bare.length && walls < MAX_WALLS && (hand.brick ?? 0) >= (level === 'hard' ? 3 : 4)) return { type: 'buildWall', vertex: bare[0] };
+  // Échange des marchandises en trop (maison de commerce : 2:1).
+  for (const com of COMMODITIES) {
+    const track = TRACKS.find((t) => TRACK_COMMODITY[t] === com)!;
+    const need = c.levels[p][track] + 1;
+    const rate = tradeRate(s, p, com);
+    if (level !== 'easy' && c.levels[p][track] >= 5 && (hand[com] ?? 0) >= rate) {
+      const get = RESOURCES.find((r) => (hand[r] ?? 0) < ((COSTS.city as Partial<ResMap>)[r] ?? 0) && s.bank[r] > 0);
+      if (get) return { type: 'bankTrade', give: com, get };
+    }
+    void need;
+  }
+  return null;
+}
+
+function playProgressMove(
+  s: GameState,
+  p: number,
+  card: ProgressCard,
+  level: BotLevel,
+  rng: Rng,
+  ctx: { others: number[]; myCities: number[]; points: number[]; mine: number },
+): Action | null {
+  const c = s.ck!;
+  const hand = s.players[p].resources;
+  const { others, myCities, points, mine } = ctx;
+  const touches = (terrain: string) => s.board.tiles.some((t) => t.terrain === terrain && t.vertices.some((v) => s.buildings[v]?.owner === p));
+  switch (card) {
+    case 'warlord':
+      return knightsOf(c, p).some(([, k]) => !k.active) ? { type: 'playProgress', card } : null;
+    case 'irrigation':
+      return touches('fields') ? { type: 'playProgress', card } : null;
+    case 'mining':
+      return touches('mountains') ? { type: 'playProgress', card } : null;
+    case 'medicine':
+      return validCities(s, p).length && ckCan(s, p, CK_COSTS.medicineCity) && !ckCan(s, p, COSTS.city) && countPieces(s, p).cities < LIMITS.city
+        ? { type: 'playProgress', card }
+        : null;
+    case 'crane':
+      return TRACKS.some((t) => (hand[TRACK_COMMODITY[t]] ?? 0) === c.levels[p][t] && c.levels[p][t] > 0 && c.levels[p][t] < 5 && myCities.length)
+        ? { type: 'playProgress', card }
+        : null;
+    case 'engineer': {
+      const v = myCities.find((x) => !c.walls.includes(x));
+      return v !== undefined && c.walls.filter((w) => s.buildings[w]?.owner === p).length < MAX_WALLS ? { type: 'playProgress', card, vertex: v } : null;
+    }
+    case 'roadBuilding':
+      return validSettlements(s, p).length === 0 && anyLink(s, p, rng) ? { type: 'playProgress', card } : null;
+    case 'smith': {
+      const ks = knightsOf(c, p)
+        .filter(([, k]) => k.promotedOn !== s.turnNumber && ((k.level === 1 && knightPiecesLeft(c, p, 2) > 0) || (k.level === 2 && c.levels[p].politics >= 3 && knightPiecesLeft(c, p, 3) > 0)))
+        .slice(0, 1)
+        .map(([v]) => v);
+      return ks.length ? { type: 'playProgress', card, vertices: ks } : null;
+    }
+    case 'resourceMonopoly':
+      return { type: 'playProgress', card, kind: level === 'easy' ? rng.pick(RESOURCES) : 'ore' };
+    case 'tradeMonopoly': {
+      const t: Track = TRACKS.reduce((a, b) => (c.levels[p][b] > c.levels[p][a] ? b : a));
+      return { type: 'playProgress', card, kind: TRACK_COMMODITY[t] };
+    }
+    case 'wedding':
+      return others.some((o) => points[o] > mine && resTotal(s.players[o].resources) > 0) ? { type: 'playProgress', card } : null;
+    case 'saboteur':
+      return others.some((o) => points[o] >= mine && resTotal(s.players[o].resources) >= 4) ? { type: 'playProgress', card } : null;
+    case 'masterMerchant': {
+      const t = others.filter((o) => points[o] > mine && resTotal(s.players[o].resources) > 0);
+      return t.length ? { type: 'playProgress', card, player: t.reduce((a, b) => (resTotal(s.players[b].resources) > resTotal(s.players[a].resources) ? b : a)) } : null;
+    }
+    case 'spy': {
+      const t = others.filter((o) => c.progress[o].length > 0);
+      return t.length && c.progress[p].length <= 3 ? { type: 'playProgress', card, player: rng.pick(t) } : null;
+    }
+    case 'merchant': {
+      const tiles = s.board.tiles.filter((t) => TERRAIN_RESOURCE[t.terrain] && t.vertices.some((v) => s.buildings[v]?.owner === p));
+      if (!tiles.length || c.merchant?.player === p) return null;
+      return { type: 'playProgress', card, tiles: [tiles.reduce((a, b) => (pips(b.number) > pips(a.number) ? b : a)).id] };
+    }
+    case 'bishop':
+      return c.attacks > 0 ? { type: 'playProgress', card } : null;
+    case 'deserter': {
+      const t = others.filter((o) => knightsOf(c, o).length > 0);
+      return t.length && level !== 'easy' ? { type: 'playProgress', card, player: t.reduce((a, b) => (knightStrength(c, b) > knightStrength(c, a) ? b : a)) } : null;
+    }
+    case 'diplomat': {
+      const e = Object.keys(s.roads).map(Number).find((x) => s.roads[x] !== p && isOpenRoad(s, x) && s.longestRoad?.player === s.roads[x]);
+      return e !== undefined ? { type: 'playProgress', card, edge: e } : null;
+    }
+    case 'intrigue': {
+      const v = Object.keys(c.knights).map(Number).find((x) => c.knights[x].owner !== p && s.board.vertices[x].edges.some((e) => s.roads[e] === p));
+      return v !== undefined ? { type: 'playProgress', card, vertex: v } : null;
+    }
+    case 'commercialHarbor': {
+      const gives: Record<number, Resource> = {};
+      const left = { ...hand };
+      for (const o of others) {
+        if (!COMMODITIES.some((k) => (s.players[o].resources[k] ?? 0) > 0)) continue;
+        const r = RESOURCES.find((x) => (left[x] ?? 0) > ((COSTS.city as Partial<ResMap>)[x] ?? 0) + 1);
+        if (!r) break;
+        left[r]--;
+        gives[o] = r;
+      }
+      return Object.keys(gives).length ? { type: 'playProgress', card, gives } : null;
+    }
+    case 'merchantFleet':
+    case 'inventor':
+    case 'alchemist':
+    case 'printer':
+    case 'constitution':
+      return null;
+  }
+}
+
+void knightMoves;
