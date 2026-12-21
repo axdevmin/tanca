@@ -79,8 +79,9 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     status: room.status,
     mode: room.mode,
     turnSeconds: room.turn_seconds,
-    board: room.board,
+    board: room.seats_count > 4 ? 'random' : room.board,
     vp: room.vp,
+    dice: room.dice,
     seats: store.seats(roomId).map((s) => ({
       idx: s.idx,
       name: s.name,
@@ -109,7 +110,7 @@ function maybeStart(roomId: string) {
     seats.map((s) => ({ seat: s.idx, name: s.name!, color: s.color })),
     randomInt(2 ** 31),
     now,
-    { turnMs: room.turn_seconds * 1000, board: room.board, vpToWin: room.vp },
+    { turnMs: room.turn_seconds * 1000, board: room.board, vpToWin: room.vp, dice: room.dice },
   );
   cache.set(roomId, state);
   store.saveState(roomId, state, 'playing');
@@ -129,7 +130,7 @@ function commit(roomId: string, state: GameState, events: GameEvent[]) {
 
 const timers = new Map<string, NodeJS.Timeout>();
 const botTurnCount = new Map<string, { turn: number; n: number }>();
-const BOT_NAMES = ['Ada', 'Basile', 'Capucine', 'Dorian'];
+const BOT_NAMES = ['Ada', 'Basile', 'Capucine', 'Dorian', 'Élise', 'Félix'];
 
 function botLevels(roomId: string, s: GameState): (BotLevel | null)[] {
   const seats = store.seats(roomId);
@@ -266,8 +267,9 @@ app.post('/api/rooms', (req, res) => {
       turn_hours: Math.max(1, Math.round(d.turnSeconds / 3600)),
       mode: d.mode,
       turn_seconds: d.turnSeconds,
-      board: d.board,
+      board: d.seats.length > 4 ? 'random' : d.board,
       vp: d.vp,
+      dice: d.dice,
       created_at: now,
     },
     PLAYER_COLORS,

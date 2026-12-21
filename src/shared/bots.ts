@@ -55,6 +55,9 @@ export function botMove(s: GameState, p: number, level: BotLevel, rng: Rng): Act
   const me = s.players[p];
   const playable = (card: string) => !s.devPlayedThisTurn && me.dev.some((d) => d.card === card && d.boughtOnTurn < s.turnNumber);
 
+  // Phase de construction spéciale : construire si possible, sinon passer.
+  if (s.specialBuild) return mainPhase(s, p, level, rng, () => false, true);
+
   if (!s.rolled) {
     if (playable('knight') && level !== 'easy' && (robberOnMe(s, p) || (level === 'hard' && wouldTakeArmy(s, p)))) return { type: 'playDev', card: 'knight' };
     if (playable('knight') && level === 'easy' && rng.next() < 0.3) return { type: 'playDev', card: 'knight' };
@@ -277,7 +280,7 @@ function goals(s: GameState, p: number): Goal[] {
   return list;
 }
 
-function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable: (c: string) => boolean): Action {
+function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable: (c: string) => boolean, special = false): Action {
   const me = s.players[p];
   const hand = me.resources;
   const pieces = countPieces(s, p);
@@ -344,6 +347,8 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
     const cityClose = level === 'hard' && validCities(s, p).length > 0 && resTotal(missing(hand, COSTS.city)) <= 1;
     if (!cityClose) return { type: 'buyDev' };
   }
+
+  if (special) return { type: 'endTurn' };
 
   // Échange avec la banque pour terminer un objectif.
   if (level !== 'easy') {

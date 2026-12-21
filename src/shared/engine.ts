@@ -46,7 +46,47 @@ export const DEV_DECK: DevCard[] = [
   ...Array<DevCard>(2).fill('monopoly'),
 ];
 
-export const DEFAULT_CONFIG: GameConfig = { vpToWin: 10, turnMs: 24 * 3600 * 1000, board: 'random' };
+/** Grande tablée : 34 cartes. */
+export const LARGE_DEV_DECK: DevCard[] = [
+  ...Array<DevCard>(20).fill('knight'),
+  ...Array<DevCard>(5).fill('victory'),
+  ...Array<DevCard>(3).fill('roadBuilding'),
+  ...Array<DevCard>(3).fill('yearOfPlenty'),
+  ...Array<DevCard>(3).fill('monopoly'),
+];
+
+export const DEFAULT_CONFIG: GameConfig = { vpToWin: 10, turnMs: 24 * 3600 * 1000, board: 'random', dice: 'dice' };
+
+/** À partir de 5 joueurs : grand plateau et phase de construction spéciale. */
+export const isLarge = (s: { players: unknown[] }) => s.players.length >= 5;
+
+/** Durée maximale de la phase de construction spéciale pour chaque joueur. */
+export const SPECIAL_BUILD_MS = { live: 30_000, async: 2 * 3600_000 };
+
+// ───── Paquet du destin ─────
+// 36 cartes, autant de chaque somme que de façons de l'obtenir avec deux dés.
+// La carte Nouvel An est glissée parmi les 5 dernières ; quand elle sort, on
+// rebat tout le paquet.
+
+export function fateDeckCards(): number[] {
+  const out: number[] = [];
+  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) out.push(a + b);
+  return out;
+}
+
+function shuffleFate(rng: Rng): number[] {
+  const cards = rng.shuffle(fateDeckCards());
+  // On pioche par la fin du tableau : la carte Nouvel An va parmi les 5 premières cases.
+  cards.splice(rng.int(5), 0, 0);
+  return cards;
+}
+
+/** Deux faces de dé qui donnent cette somme, pour l'affichage. */
+function facesFor(sum: number, rng: Rng): [number, number] {
+  const pairs: [number, number][] = [];
+  for (let a = 1; a <= 6; a++) if (sum - a >= 1 && sum - a <= 6) pairs.push([a, sum - a]);
+  return rng.pick(pairs);
+}
 
 const LOG_MAX = 200;
 
@@ -59,9 +99,10 @@ export interface NewPlayer {
 export function createGame(players: NewPlayer[], seed: number, now: number, config: Partial<GameConfig> = {}): GameState {
   const rng = new Rng(seed);
   const cfg = { ...DEFAULT_CONFIG, ...config };
-  const board = generateBoard(rng, cfg.board);
+  const large = players.length >= 5;
+  const board = generateBoard(rng, cfg.board, large ? 'large' : 'base');
   const order = rng.shuffle([...players]);
-  const desert = board.tiles.find((t) => t.terrain === 'desert')!;
+  const desert = rng.pick(board.tiles.filter((t) => t.terrain === 'desert'));
   const state: GameState = {
     config: cfg,
     rng: 0,
@@ -78,8 +119,8 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
     buildings: {},
     roads: {},
     robber: desert.id,
-    bank: { wood: 19, brick: 19, sheep: 19, wheat: 19, ore: 19 },
-    devDeck: rng.shuffle([...DEV_DECK]),
+    bank: large ? { wood: 24, brick: 24, sheep: 24, wheat: 24, ore: 24 } : { wood: 19, brick: 19, sheep: 19, wheat: 19, ore: 19 },
+    devDeck: rng.shuffle([...(large ? LARGE_DEV_DECK : DEV_DECK)]),
     trade: null,
     longestRoad: null,
     largestArmy: null,
@@ -88,6 +129,8 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
     deadline: now + cfg.turnMs,
     diceHistory: Array(13).fill(0),
     log: [],
+    fateDeck: cfg.dice === 'deck' ? shuffleFate(rng) : null,
+    specialBuild: null,
   };
   state.rng = rng.state;
   log(state, now, `La partie commence. Ordre : ${state.players.map((p) => p.name).join(', ')}.`);
@@ -384,6 +427,13 @@ function doMain(ctx: Ctx, action: Action) {
     return;
   }
 
+  if (s.specialBuild) {
+    // Phase de construction spéciale : construire ou acheter, rien d'autre.
+    const allowed = ['placeRoad', 'placeSettlement', 'buildCity', 'buyDev', 'endTurn'];
+    assert(allowed.includes(action.type), 'Pendant la phase de construction spéciale, on peut seulement construire ou acheter une carte.');
+    if (action.type === 'endTurn') return nextSpecialBuilder(ctx);
+  }
+
   switch (action.type) {
     case 'roll':
       return doRoll(ctx);
@@ -481,7 +531,16 @@ function doMain(ctx: Ctx, action: Action) {
 function doRoll(ctx: Ctx) {
   const { s, rng, now, player } = ctx;
   assert(!s.rolled, 'Les dés ont déjà été lancés.');
-  const dice: [number, number] = [1 + rng.int(6), 1 + rng.int(6)];
+  let dice: [number, number];
+  if (s.fateDeck) {
+    let card = s.fateDeck.pop();
+    if (card === 0 || card === undefined) {
+      log(s, now, 'Carte Nouvel An : le Paquet du destin est rebattu.');
+      s.fateDeck = shuffleFate(rng);
+      card = s.fateDeck.pop()!;
+    }
+    dice = facesFor(card, rng);
+  } else dice = [1 + rng.int(6), 1 + rng.int(6)];
   const sum = dice[0] + dice[1];
   s.dice = dice;
   s.rolled = true;
@@ -664,9 +723,49 @@ function doRespondTrade(ctx: Ctx, accept: boolean) {
 }
 
 function endTurn(ctx: Ctx) {
-  const { s, now } = ctx;
+  const { s } = ctx;
   s.trade = null;
-  s.current = (s.current + 1) % s.players.length;
+  if (isLarge(s)) {
+    const n = s.players.length;
+    const queue = Array.from({ length: n - 1 }, (_, i) => (s.current + 1 + i) % n);
+    s.specialBuild = { after: s.current, queue };
+    return nextSpecialBuilder(ctx);
+  }
+  startNextTurn(ctx, (s.current + 1) % s.players.length);
+}
+
+/** Un joueur peut-il construire ou acheter quoi que ce soit ? */
+export function canBuildAnything(s: GameState, p: number): boolean {
+  const have = s.players[p].resources;
+  const pieces = countPieces(s, p);
+  if (hasRes(have, COSTS.road) && pieces.roads < LIMITS.road && validRoads(s, p).length) return true;
+  if (hasRes(have, COSTS.settlement) && pieces.settlements < LIMITS.settlement && validSettlements(s, p).length) return true;
+  if (hasRes(have, COSTS.city) && pieces.cities < LIMITS.city && validCities(s, p).length) return true;
+  return hasRes(have, COSTS.dev) && s.devDeck.length > 0;
+}
+
+/** Passe au constructeur suivant ; ceux qui ne peuvent rien construire passent d'office. */
+function nextSpecialBuilder(ctx: Ctx) {
+  const { s, now } = ctx;
+  const sb = s.specialBuild!;
+  while (sb.queue.length) {
+    const p = sb.queue.shift()!;
+    if (!canBuildAnything(s, p)) continue;
+    s.current = p;
+    s.turnStartedAt = now;
+    s.deadline = now + Math.min(s.config.turnMs, s.config.turnMs <= 600_000 ? SPECIAL_BUILD_MS.live : SPECIAL_BUILD_MS.async);
+    ctx.ev.push({ type: 'turn', player: p });
+    log(s, now, `Construction spéciale : ${name(s, p)} peut construire.`);
+    return;
+  }
+  const next = (sb.after + 1) % s.players.length;
+  s.specialBuild = null;
+  startNextTurn(ctx, next);
+}
+
+function startNextTurn(ctx: Ctx, next: number) {
+  const { s, now } = ctx;
+  s.current = next;
   s.turnNumber++;
   s.rolled = false;
   s.devPlayedThisTurn = false;
@@ -697,7 +796,8 @@ function updateLongestRoad(ctx: Ctx) {
 function checkWinner(ctx: Ctx) {
   const { s, now } = ctx;
   if (s.phase !== 'main') return;
-  // On ne gagne que pendant son propre tour.
+  // On ne gagne que pendant son propre tour, pas en construction spéciale.
+  if (s.specialBuild) return;
   const p = s.current;
   if (totalPoints(s, p) >= s.config.vpToWin) {
     s.phase = 'ended';
@@ -792,11 +892,12 @@ export function viewFor(s: GameState, me: number | null): GameView {
       citiesLeft: LIMITS.city - pieces.cities,
     };
   });
-  const { rng: _rng, devDeck, log: fullLog, players: _p, ...rest } = s;
+  const { rng: _rng, devDeck, log: fullLog, players: _p, fateDeck, ...rest } = s;
   return {
     ...rest,
     players,
     devDeckCount: devDeck.length,
+    fateCount: fateDeck ? fateDeck.filter((c) => c !== 0).length : null,
     log: fullLog.filter((l) => !l.to || (me !== null && l.to.includes(me))).slice(-80),
     me,
   };

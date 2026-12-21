@@ -62,6 +62,30 @@ export const BASE_PORTS: (Resource | 'any')[] = ['any', 'any', 'any', 'any', 'wo
 const PORT_GAPS = [3, 3, 4, 3, 3, 4, 3, 3, 4];
 
 export type BoardKind = 'random' | 'classic';
+export type BoardSize = 'base' | 'large';
+
+/** Grande tablée (5-6 joueurs) : 30 cases en colonnes de 3-4-5-6-5-4-3. */
+export const LARGE_TERRAINS: Terrain[] = [
+  ...Array<Terrain>(6).fill('forest'),
+  ...Array<Terrain>(6).fill('pasture'),
+  ...Array<Terrain>(6).fill('fields'),
+  ...Array<Terrain>(5).fill('hills'),
+  ...Array<Terrain>(5).fill('mountains'),
+  'desert',
+  'desert',
+];
+export const LARGE_NUMBERS = [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12];
+export const LARGE_PORTS: (Resource | 'any')[] = ['any', 'any', 'any', 'any', 'any', 'wood', 'brick', 'sheep', 'sheep', 'wheat', 'ore'];
+
+function largeCoords(): [number, number][] {
+  const out: [number, number][] = [];
+  for (let q = -3; q <= 3; q++) {
+    const count = 6 - Math.abs(q);
+    const rMin = -(6 - Math.abs(q) + q) / 2;
+    for (let r = rMin; r < rMin + count; r++) out.push([q, r]);
+  }
+  return out;
+}
 
 /** Cases dans l'ordre d'une spirale : couronne extérieure, puis intérieure, puis centre. */
 export function spiralCoords(radius: number): [number, number][] {
@@ -90,10 +114,15 @@ const CLASSIC_TERRAINS: Terrain[] = [
 export const SPIRAL_NUMBERS = [5, 2, 6, 3, 8, 10, 9, 12, 11, 4, 8, 10, 9, 4, 5, 6, 3, 11];
 const CLASSIC_PORTS: (Resource | 'any')[] = ['any', 'sheep', 'any', 'any', 'brick', 'wood', 'any', 'wheat', 'ore'];
 
-export function generateBoard(rng: Rng, kind: BoardKind = 'random', radius = 2): Board {
+export function generateBoard(rng: Rng, kind: BoardKind = 'random', size: BoardSize = 'base'): Board {
+  const radius = 2;
+  const large = size === 'large';
+  if (large) kind = 'random'; // pas de disposition fixe pour la Grande tablée
   const coords: [number, number][] = [];
-  for (let q = -radius; q <= radius; q++)
-    for (let r = -radius; r <= radius; r++) if (Math.abs(q + r) <= radius) coords.push([q, r]);
+  if (large) coords.push(...largeCoords());
+  else
+    for (let q = -radius; q <= radius; q++)
+      for (let r = -radius; r <= radius; r++) if (Math.abs(q + r) <= radius) coords.push([q, r]);
 
   let terrainAt: (q: number, r: number, i: number) => Terrain;
   const spiral = spiralCoords(radius);
@@ -101,12 +130,14 @@ export function generateBoard(rng: Rng, kind: BoardKind = 'random', radius = 2):
   if (kind === 'classic') {
     terrainAt = (q, r) => CLASSIC_TERRAINS[spiralIndex(q, r)];
   } else {
-    const terrains = rng.shuffle([...BASE_TERRAINS]);
+    const terrains = rng.shuffle([...(large ? LARGE_TERRAINS : BASE_TERRAINS)]);
     terrainAt = (_q, _r, i) => terrains[i];
   }
+  // Le grand plateau n'est pas centré sur une case : on le recentre.
+  const offY = large ? SQ3 / 2 : 0;
   const tiles: Tile[] = coords.map(([q, r], id) => {
     const c = hexCenter(q, r);
-    return { id, q, r, x: c.x, y: c.y, terrain: terrainAt(q, r, id), number: null, vertices: [], edges: [] };
+    return { id, q, r, x: c.x, y: c.y + offY, terrain: terrainAt(q, r, id), number: null, vertices: [], edges: [] };
   });
 
   // Sommets et arêtes, dédoublonnés par position.
@@ -154,7 +185,7 @@ export function generateBoard(rng: Rng, kind: BoardKind = 'random', radius = 2):
       const t = tiles.find((x) => x.q === q && x.r === r)!;
       if (t.terrain !== 'desert') t.number = SPIRAL_NUMBERS[n++];
     }
-  } else placeNumbers(tiles, rng);
+  } else placeNumbers(tiles, rng, large ? LARGE_NUMBERS : BASE_NUMBERS);
 
   // Ports : arêtes côtières triées par angle autour du centre.
   const coastal = edges
@@ -168,11 +199,15 @@ export function generateBoard(rng: Rng, kind: BoardKind = 'random', radius = 2):
     })
     .sort((a, b) => a.ang - b.ang);
 
-  const kinds = kind === 'classic' ? [...CLASSIC_PORTS] : rng.shuffle([...BASE_PORTS]);
+  const kinds = kind === 'classic' ? [...CLASSIC_PORTS] : rng.shuffle([...(large ? LARGE_PORTS : BASE_PORTS)]);
   const ports: Port[] = [];
-  let idx = kind === 'classic' ? 1 : rng.int(coastal.length);
-  PORT_GAPS.forEach((gap, i) => {
-    const c = coastal[idx % coastal.length];
+  const start = kind === 'classic' ? 1 : rng.int(coastal.length);
+  // Plateau de base : écarts 3-3-4 ; grand plateau : ports répartis régulièrement.
+  const offsets: number[] = [];
+  if (large) for (let i = 0; i < kinds.length; i++) offsets.push(Math.round((i * coastal.length) / kinds.length));
+  else PORT_GAPS.reduce((acc, gap) => (offsets.push(acc), acc + gap), 0);
+  offsets.forEach((off, i) => {
+    const c = coastal[(start + off) % coastal.length];
     const tile = tiles[c.e.tiles[0]];
     const dx = c.mx - tile.x;
     const dy = c.my - tile.y;
@@ -188,7 +223,6 @@ export function generateBoard(rng: Rng, kind: BoardKind = 'random', radius = 2):
     ports.push(port);
     vertices[c.e.a].port = i;
     vertices[c.e.b].port = i;
-    idx += gap;
   });
 
   return { tiles, vertices, edges, ports };
@@ -199,12 +233,12 @@ export function tilesAdjacent(a: Tile, b: Tile): boolean {
 }
 
 /** Jetons numérotés : jamais deux 6/8 côte à côte, ni deux numéros identiques voisins. */
-function placeNumbers(tiles: Tile[], rng: Rng) {
+function placeNumbers(tiles: Tile[], rng: Rng, numbers: number[]) {
   const land = tiles.filter((t) => t.terrain !== 'desert');
-  for (let attempt = 0; attempt < 2000; attempt++) {
-    const nums = rng.shuffle([...BASE_NUMBERS]);
+  for (let attempt = 0; attempt < 4000; attempt++) {
+    const nums = rng.shuffle([...numbers]);
     land.forEach((t, i) => (t.number = nums[i]));
-    const strict = attempt < 1500;
+    const strict = attempt < 2500;
     let ok = true;
     for (const a of land) {
       for (const b of land) {

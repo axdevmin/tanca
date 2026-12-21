@@ -18,6 +18,7 @@ export interface RoomSummary {
   turnSeconds: number;
   board: 'random' | 'classic';
   vp: number;
+  dice: 'dice' | 'deck';
   seats: SeatInfo[];
   createdAt: number;
   updatedAt: number;

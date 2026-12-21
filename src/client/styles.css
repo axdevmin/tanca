@@ -152,8 +152,15 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-sp
 .g-board > .canvas { position: absolute; inset: 0; }
 .g-side {
   grid-area: side; border-left: 1px solid var(--border); background: var(--surface);
-  display: flex; flex-direction: column; min-height: 0;
+  display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
 }
+/* Le journal prend la place restante, mais jamais moins de 220 px : au-delà, le panneau défile. */
+.g-side > * { flex-shrink: 0; }
+.g-side > .side-feed { flex: 1 1 220px; min-height: 220px; flex-shrink: 1; }
+.side-feed .feed { min-height: 0; }
+/* Grande tablée : lignes de joueurs plus serrées. */
+.side-section:has(> * > .player:nth-child(5)) .player { padding-block: 4px; }
+.side-section:has(> * > .player:nth-child(5)) .player .meta { font-size: 12px; }
 .g-hand {
   grid-area: hand; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
   padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface);

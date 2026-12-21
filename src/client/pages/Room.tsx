@@ -137,7 +137,8 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
           <h1>{room.name}</h1>
           <small>
             {room.seats.length} joueurs · {room.mode === 'live' ? 'en direct' : 'en différé'}, {turnLabel(room)} · {room.vp} points · plateau{' '}
-            {room.board === 'classic' ? 'classique' : 'aléatoire'} ·{' '}
+            {room.board === 'classic' ? 'classique' : 'aléatoire'}
+            {room.dice === 'deck' && ' · Paquet du destin'} ·{' '}
             {missing ? `en attente de ${missing} joueur${missing > 1 ? 's' : ''}` : 'la partie démarre…'}
           </small>
         </div>

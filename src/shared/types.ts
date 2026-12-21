@@ -101,6 +101,16 @@ export interface GameConfig {
   vpToWin: number;
   turnMs: number;
   board: 'random' | 'classic';
+  /** « deck » : Paquet du destin, 36 cartes à la place des dés. */
+  dice?: 'dice' | 'deck';
+}
+
+/** Phase de construction spéciale (Grande tablée, 5-6 joueurs). */
+export interface SpecialBuild {
+  /** Joueur dont le tour vient de se terminer. */
+  after: number;
+  /** Joueurs qui construiront ensuite, dans l'ordre. */
+  queue: number[];
 }
 
 export interface SetupStep {
@@ -135,6 +145,10 @@ export interface GameState {
   deadline: number;
   diceHistory: number[];
   log: LogEntry[];
+  /** Paquet du destin : sommes restantes, 0 = carte Nouvel An. Secret. */
+  fateDeck?: number[] | null;
+  /** Phase de construction spéciale en cours ; `current` est alors le constructeur. */
+  specialBuild?: SpecialBuild | null;
 }
 
 export type Action =
@@ -181,9 +195,11 @@ export interface PlayerView {
   citiesLeft: number;
 }
 
-export interface GameView extends Omit<GameState, 'rng' | 'players' | 'devDeck' | 'log'> {
+export interface GameView extends Omit<GameState, 'rng' | 'players' | 'devDeck' | 'log' | 'fateDeck'> {
   players: PlayerView[];
   devDeckCount: number;
+  /** Cartes restantes du Paquet du destin, null si on joue aux dés. */
+  fateCount: number | null;
   log: LogEntry[];
   me: number | null;
 }
@@ -238,8 +254,8 @@ export const DEV_HELP: Record<DevCard, string> = {
   monopoly: 'Choisis une ressource : tous les autres te donnent la leur.',
 };
 
-export const PLAYER_COLORS = ['#f58b35', '#3d8fe6', '#f7f3ea', '#dc4a4a'];
-export const PLAYER_COLOR_NAMES = ['Orange', 'Bleu', 'Blanc', 'Rouge'];
+export const PLAYER_COLORS = ['#f58b35', '#3d8fe6', '#f7f3ea', '#dc4a4a', '#2fb58a', '#9a6ee0'];
+export const PLAYER_COLOR_NAMES = ['Orange', 'Bleu', 'Blanc', 'Rouge', 'Vert', 'Violet'];
 
 export function emptyRes(): ResMap {
   return { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };

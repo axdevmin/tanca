@@ -209,6 +209,9 @@ export class BoardView {
   private fx = new THREE.Group();
   private sea!: THREE.Mesh;
   private seaBase: Float32Array | null = null;
+  private seaGroup = new THREE.Group();
+  /** Facteur d'échelle du plateau (1 = 19 cases, plus pour la Grande tablée). */
+  private extent = 1;
   private boats: THREE.Group[] = [];
   private robber = new THREE.Group();
   private robberTile = -1;
@@ -242,7 +245,7 @@ export class BoardView {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 7;
-    this.controls.maxDistance = 24;
+    this.controls.maxDistance = 30;
     this.controls.minPolarAngle = 0.15;
     this.controls.maxPolarAngle = 1.12;
     this.controls.screenSpacePanning = false;
@@ -276,7 +279,7 @@ export class BoardView {
   resetCamera(animate = true) {
     const target = new THREE.Vector3(0, 0, 0.5);
     const narrow = this.el.clientWidth < 700;
-    const pos = new THREE.Vector3(0, narrow ? 12.5 : 13.5, narrow ? 7.5 : 10);
+    const pos = new THREE.Vector3(0, narrow ? 12.5 : 13.5, narrow ? 7.5 : 10).multiplyScalar(this.extent);
     if (!animate) {
       this.camera.position.copy(pos);
       this.controls.target.copy(target);
@@ -357,16 +360,17 @@ export class BoardView {
     this.sea.position.y = -0.06;
     this.sea.receiveShadow = true;
     this.seaBase = new Float32Array(pos);
-    this.scene.add(this.sea);
+    this.seaGroup.add(this.sea);
+    this.scene.add(this.seaGroup);
 
     // Le bord de la mer, net et rond, qui donne son épaisseur au plateau.
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.06, R + 0.18, 0.5, segs, 1, true), mat('#1b5873'));
     rim.position.y = -0.3;
-    this.scene.add(rim);
+    this.seaGroup.add(rim);
     const lip = new THREE.Mesh(new THREE.TorusGeometry(R + 0.06, 0.06, 4, segs), mat('#2a7898'));
     lip.rotation.x = Math.PI / 2;
     lip.position.y = -0.06;
-    this.scene.add(lip);
+    this.seaGroup.add(lip);
   }
 
   /** Teinte de la mer selon la distance à la côte : lagon turquoise, puis large. */
@@ -379,8 +383,8 @@ export class BoardView {
     const c = new THREE.Color();
     const n = this.seaBase.length / 3;
     for (let i = 0; i < n; i++) {
-      const x = this.seaBase[i * 3];
-      const z = this.seaBase[i * 3 + 2];
+      const x = this.seaBase[i * 3] * this.extent;
+      const z = this.seaBase[i * 3 + 2] * this.extent;
       let d = Infinity;
       for (const t of board.tiles) d = Math.min(d, Math.hypot(x - t.x, z - t.y));
       const k = Math.min(1, Math.max(0, (d - 1.0) / 1.1));
@@ -420,6 +424,14 @@ export class BoardView {
     if (key === this.boardKey) return;
     this.boardKey = key;
     this.board = board;
+    // Mer et caméra s'adaptent à la taille de l'île.
+    const reach = Math.max(...board.tiles.map((t) => Math.hypot(t.x, t.y))) + 1;
+    const extent = Math.max(1, reach / (Math.sqrt(12) + 1));
+    if (extent !== this.extent) {
+      this.extent = extent;
+      this.seaGroup.scale.set(extent, 1, extent);
+      this.resetCamera(false);
+    }
     this.colorSea(board);
     for (const t of this.tiles) this.world.remove(t.group);
     for (const b of this.boats) this.world.remove(b);

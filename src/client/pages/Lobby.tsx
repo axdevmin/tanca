@@ -129,6 +129,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
   const [liveTime, setLiveTime] = useState(90);
   const [asyncTime, setAsyncTime] = useState(24);
   const [board, setBoard] = useState<'random' | 'classic'>('random');
+  const [dice, setDice] = useState<'dice' | 'deck'>('dice');
   const [vp, setVp] = useState(10);
   const [seats, setSeats] = useState<SeatKind[]>(['human', 'human', 'human', 'human']);
   const [err, setErr] = useState('');
@@ -145,8 +146,9 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
         seats,
         mode,
         turnSeconds: mode === 'live' ? liveTime : asyncTime * 3600,
-        board,
+        board: seats.length > 4 ? 'random' : board,
         vp,
+        dice,
       });
       creds.setAccess(r.id, r.access);
       navigate(`/r/${r.id}`);
@@ -206,9 +208,16 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
           </div>
           <div className="field grow" style={{ minWidth: 160 }}>
             <label htmlFor="rb">Plateau</label>
-            <select id="rb" className="input" value={board} onChange={(e) => setBoard(e.target.value as 'random' | 'classic')}>
+            <select id="rb" className="input" value={seats.length > 4 ? 'random' : board} disabled={seats.length > 4} onChange={(e) => setBoard(e.target.value as 'random' | 'classic')}>
               <option value="random">Aléatoire</option>
               <option value="classic">Classique (disposition fixe)</option>
+            </select>
+          </div>
+          <div className="field grow" style={{ minWidth: 160 }}>
+            <label htmlFor="rd">Production</label>
+            <select id="rd" className="input" value={dice} onChange={(e) => setDice(e.target.value as 'dice' | 'deck')}>
+              <option value="dice">Dés</option>
+              <option value="deck">Paquet du destin</option>
             </select>
           </div>
           <div className="field" style={{ width: 130 }}>
@@ -243,7 +252,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
                 </button>
               </div>
             ))}
-            {seats.length < 4 && (
+            {seats.length < 6 && (
               <button type="button" className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setSeats([...seats, 'human'])}>
                 <Icon name="plus" size={16} /> Ajouter un siège
               </button>
@@ -251,6 +260,8 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
           </div>
           <span className="faint" style={{ fontSize: 12.5 }}>
             {humans === 1 ? 'Partie en solo contre les bots : elle démarre dès que tu prends ton siège.' : `La partie démarre quand les ${humans} joueurs ont pris leur siège.`}
+            {seats.length > 4 && ' Grande tablée : plateau de 30 cases et phase de construction spéciale après chaque tour.'}
+            {dice === 'deck' && ' Paquet du destin : 36 cartes réparties comme deux dés, rebattues à la carte Nouvel An.'}
           </span>
         </div>
 

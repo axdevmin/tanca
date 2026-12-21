@@ -3,6 +3,7 @@ import {
   applyAction,
   autoPlay,
   createGame,
+  fateDeckCards,
   GameError,
   longestRoadOf,
   validRoads,
@@ -218,5 +219,69 @@ describe('échange automatique', () => {
     expect(s.trade).toBeNull();
     expect(s.players[0].resources.wheat).toBe(1);
     expect(s.players[1].resources.wood).toBe(1);
+  });
+});
+
+describe('Paquet du destin', () => {
+  it('suit la répartition des deux dés et se rebat au Nouvel An', () => {
+    let s = createGame(players, 5, T0, { dice: 'deck' });
+    expect(s.fateDeck).toHaveLength(37);
+    expect(s.fateDeck!.slice(0, 5)).toContain(0);
+    // 32 tirages au plus avant la carte Nouvel An : la répartition est exacte.
+    const counts = Array(13).fill(0);
+    const deck = [...s.fateDeck!];
+    while (deck.length && deck[deck.length - 1] !== 0) counts[deck.pop()!]++;
+    const full = Array(13).fill(0);
+    for (const c of fateDeckCards()) full[c]++;
+    for (let n = 2; n <= 12; n++) expect(counts[n]).toBeLessThanOrEqual(full[n]);
+    expect(full[7]).toBe(6);
+    expect(full[2]).toBe(1);
+    expect(viewFor(s, 0)).not.toHaveProperty('fateDeck');
+    while (s.phase === 'setup') s = autoPlay(s, T0).state;
+    const before = s.fateDeck!.length;
+    s = applyAction(s, s.current, { type: 'roll' }, T0).state;
+    expect(s.fateDeck!.length).toBe(before - 1);
+  });
+});
+
+describe('Grande tablée', () => {
+  const six = Array.from({ length: 6 }, (_, i) => ({ seat: i, name: `P${i}`, color: '#fff' }));
+  it('utilise le grand plateau et les réserves agrandies', () => {
+    const s = createGame(six, 9, T0);
+    expect(s.board.tiles).toHaveLength(30);
+    expect(s.board.tiles.filter((t) => t.terrain === 'desert')).toHaveLength(2);
+    expect(s.board.ports).toHaveLength(11);
+    expect(new Set(s.board.ports.flatMap((p) => [s.board.edges[p.edge].a, s.board.edges[p.edge].b])).size).toBe(22);
+    expect(s.devDeck).toHaveLength(34);
+    expect(s.bank.wood).toBe(24);
+    const nums = s.board.tiles.map((t) => t.number).filter((n) => n !== null).sort((a, b) => a! - b!);
+    expect(nums).toHaveLength(28);
+    const hot = s.board.tiles.filter((t) => t.number === 6 || t.number === 8);
+    for (const x of hot) for (const y of hot) if (x !== y) expect(x.vertices.filter((v) => y.vertices.includes(v)).length).toBeLessThan(2);
+  });
+
+  it('ouvre une phase de construction spéciale après chaque tour', () => {
+    let s = createGame(six, 9, T0);
+    // Mise en place automatique.
+    while (s.phase === 'setup') s = autoPlay(s, T0).state;
+    s.rolled = true;
+    s.pending = null;
+    s.players.forEach((p) => (p.resources = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 }));
+    s.players[2].resources = { wood: 0, brick: 0, sheep: 1, wheat: 1, ore: 1 };
+    s.players[4].resources = { wood: 0, brick: 0, sheep: 1, wheat: 1, ore: 1 };
+    s = applyAction(s, 0, { type: 'endTurn' }, T0).state;
+    // Le joueur 1 ne peut rien construire : il passe d'office.
+    expect(s.specialBuild).toBeTruthy();
+    expect(s.current).toBe(2);
+    expect(() => applyAction(s, 2, { type: 'bankTrade', give: 'sheep', get: 'ore' }, T0)).toThrow();
+    s = applyAction(s, 2, { type: 'buyDev' }, T0).state;
+    s = applyAction(s, 2, { type: 'endTurn' }, T0).state;
+    expect(s.current).toBe(4);
+    s = applyAction(s, 4, { type: 'endTurn' }, T0).state;
+    expect(s.specialBuild).toBeNull();
+    expect(s.current).toBe(1);
+    expect(s.rolled).toBe(false);
+    // La carte achetée en phase spéciale se joue au tour suivant du joueur.
+    expect(s.players[2].dev[0].boughtOnTurn).toBeLessThan(s.turnNumber);
   });
 });

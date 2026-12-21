@@ -282,7 +282,7 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
     if (c.boughtOnTurn < view.turnNumber) g.playable++;
     groups.set(c.card, g);
   }
-  const canPlay = canAct && view.phase === 'main' && !view.devPlayedThisTurn && !view.pending;
+  const canPlay = canAct && view.phase === 'main' && !view.specialBuild && !view.devPlayedThisTurn && !view.pending;
   const play = async (a: Action) => {
     const r = await act(a);
     if (r.ok) {

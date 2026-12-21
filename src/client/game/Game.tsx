@@ -166,6 +166,13 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
       return `On attend la défausse de ${Object.keys(p.amounts).map((i) => view.players[Number(i)].name).join(', ')}.`;
     }
     const cur = view.players[view.current].name;
+    if (view.specialBuild) {
+      if (!myTurn) return `Construction spéciale : ${cur} construit`;
+      if (build === 'road') return 'Choisis où poser ta route';
+      if (build === 'settlement') return 'Choisis où fonder ta colonie';
+      if (build === 'city') return 'Choisis la colonie à agrandir';
+      return 'Construction spéciale : construis ou passe';
+    }
     if (!myTurn) return `Au tour de ${cur}`;
     if (view.phase === 'setup') {
       const n = view.setup?.round === 1 ? 'première' : 'seconde';
@@ -287,9 +294,14 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
 
         <div className="hand-actions">
           <Dice dice={view.dice} rolling={rolling} />
+          {view.fateCount !== null && view.fateCount !== undefined && (
+            <span className="faint" style={{ fontSize: 12.5 }} title="Paquet du destin : cartes restantes avant de rebattre (au plus tard)">
+              {view.fateCount} cartes
+            </span>
+          )}
           {myTurn && view.phase === 'main' && !view.rolled && !view.pending && (
             <button className="btn primary lg" onClick={() => run({ type: 'roll' })}>
-              Lancer les dés
+              {view.fateCount !== null && view.fateCount !== undefined ? 'Tirer une carte' : 'Lancer les dés'}
             </button>
           )}
           {myTurn && view.phase === 'main' && view.rolled && (
@@ -322,11 +334,13 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
                   </div>
                 )}
               </div>
-              <button className="btn lg" disabled={!canBuild} onClick={() => setModal('trade')}>
-                Échanger
-              </button>
+              {!view.specialBuild && (
+                <button className="btn lg" disabled={!canBuild} onClick={() => setModal('trade')}>
+                  Échanger
+                </button>
+              )}
               <button className="btn lg" disabled={!!view.pending} onClick={() => run({ type: 'endTurn' }).then(() => setBuild(null))}>
-                Fin du tour
+                {view.specialBuild ? 'Passer' : 'Fin du tour'}
               </button>
             </>
           )}
@@ -485,7 +499,7 @@ function Feed({ view, chat, say }: { view: GameView; chat: ChatMessage[]; say: (
   const hhmm = (t: number) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
   return (
-    <div className="col" style={{ flex: 1, minHeight: 0, gap: 0 }}>
+    <div className="col side-feed" style={{ gap: 0 }}>
       <div className="tabs" role="tablist">
         <button className={`tab ${tab === 'log' ? 'on' : ''}`} role="tab" aria-selected={tab === 'log'} onClick={() => setTab('log')}>
           Journal

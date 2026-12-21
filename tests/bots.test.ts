@@ -7,12 +7,12 @@ import type { Action, GameState } from '../src/shared/types';
 const T0 = 1_700_000_000_000;
 
 /** Fait jouer une partie entière à des bots ; renvoie l'état final. */
-export function simulate(levels: BotLevel[], seed: number, board: 'random' | 'classic' = 'random', vpToWin = 10) {
+export function simulate(levels: BotLevel[], seed: number, board: 'random' | 'classic' = 'random', vpToWin = 10, dice: 'dice' | 'deck' = 'dice') {
   let s: GameState = createGame(
     levels.map((_, i) => ({ seat: i, name: `B${i}`, color: '#fff' })),
     seed,
     T0,
-    { board, vpToWin },
+    { board, vpToWin, dice },
   );
   const level = (p: number) => levels[s.players[p].seat];
   const rng = new Rng(seed * 7 + 1);
@@ -28,7 +28,7 @@ export function simulate(levels: BotLevel[], seed: number, board: 'random' | 'cl
     for (let p = 0; p < s.players.length && !acted; p++) {
       let a: Action | null = botMove(s, p, level(p), rng);
       if (!a) continue;
-      if (p === s.current && ++turnSteps > BOT_MAX_ACTIONS_PER_TURN && s.rolled && !s.pending) a = { type: 'endTurn' };
+      if (p === s.current && ++turnSteps > BOT_MAX_ACTIONS_PER_TURN * 6 && s.rolled && !s.pending) a = { type: 'endTurn' };
       s = applyAction(s, p, a, T0 + steps).state; // une erreur ici fait échouer le test
       acted = true;
     }
@@ -66,6 +66,15 @@ describe('bots', () => {
       wins[lvl]++;
     }
     expect(wins.hard).toBeGreaterThan(wins.easy * 2);
+  }, 120_000);
+
+  it('terminent des parties à 5 et 6 joueurs, avec le Paquet du destin', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const mix: BotLevel[] = seed % 2 ? ['easy', 'medium', 'hard', 'medium', 'hard'] : ['hard', 'medium', 'easy', 'hard', 'medium', 'easy'];
+      const { s } = simulate(mix, seed, 'random', 10, seed % 3 ? 'deck' : 'dice');
+      expect(s.phase).toBe('ended');
+      expect(s.board.tiles).toHaveLength(30);
+    }
   }, 120_000);
 
   it('respecte un objectif de points personnalisé', () => {
