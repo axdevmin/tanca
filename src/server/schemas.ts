@@ -90,3 +90,9 @@ export const createRoomSchema = z
 
 export const claimSchema = z.object({ name: z.string().trim().min(1).max(20) });
 export const passwordSchema = z.object({ password: z.string().min(1).max(200) });
+
+export const pushSubSchema = z.object({
+  endpoint: z.string().url().max(1000),
+  keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(8).max(100) }),
+});
+export const pushEndpointSchema = z.object({ endpoint: z.string().max(1000) });

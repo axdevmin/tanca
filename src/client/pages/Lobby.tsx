@@ -1,3 +1,4 @@
+import { InstallBanner } from '../InstallBanner';
 import { useEffect, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import type { RoomSummary } from '../../shared/api';
@@ -52,6 +53,8 @@ export function Lobby() {
           </button>
         </div>
       </div>
+
+      <InstallBanner />
 
       <section className="col" style={{ gap: 12 }}>
         <h2 style={{ fontSize: 18 }}>Mes parties</h2>

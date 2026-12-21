@@ -33,6 +33,11 @@ export interface SeatRow {
   bot: 'easy' | 'medium' | 'hard' | null;
 }
 
+export interface PushSub {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
 export interface MessageRow {
   id: number;
   room_id: string;
@@ -111,6 +116,50 @@ export class Store {
       if (!rooms.includes('scenario')) this.db.exec(`ALTER TABLE rooms ADD COLUMN scenario TEXT`);
       this.db.exec('PRAGMA user_version = 4');
     }
+    if (version < 5) {
+      // Abonnements aux notifications push : un appareil par siège (ou plusieurs).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS push_subs (
+          room_id TEXT NOT NULL,
+          seat INTEGER NOT NULL,
+          endpoint TEXT NOT NULL,
+          p256dh TEXT NOT NULL,
+          auth TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (endpoint, room_id),
+          FOREIGN KEY (room_id, seat) REFERENCES seats(room_id, idx) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS push_subs_seat ON push_subs(room_id, seat);
+      `);
+      this.db.exec('PRAGMA user_version = 5');
+    }
+  }
+
+  addPush(roomId: string, seat: number, sub: PushSub) {
+    this.db
+      .prepare(
+        `INSERT INTO push_subs (room_id, seat, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(endpoint, room_id) DO UPDATE SET seat = excluded.seat, p256dh = excluded.p256dh, auth = excluded.auth`,
+      )
+      .run(roomId, seat, sub.endpoint, sub.keys.p256dh, sub.keys.auth, Date.now());
+  }
+
+  pushSubs(roomId: string, seat: number): PushSub[] {
+    const rows = this.db.prepare(`SELECT endpoint, p256dh, auth FROM push_subs WHERE room_id = ? AND seat = ?`).all(roomId, seat) as {
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+    }[];
+    return rows.map((r) => ({ endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth } }));
+  }
+
+  removePush(endpoint: string, roomId?: string) {
+    if (roomId) this.db.prepare(`DELETE FROM push_subs WHERE endpoint = ? AND room_id = ?`).run(endpoint, roomId);
+    else this.db.prepare(`DELETE FROM push_subs WHERE endpoint = ?`).run(endpoint);
+  }
+
+  removeSeatPush(roomId: string, seat: number) {
+    this.db.prepare(`DELETE FROM push_subs WHERE room_id = ? AND seat = ?`).run(roomId, seat);
   }
 
   createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {

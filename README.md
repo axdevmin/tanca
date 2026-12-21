@@ -46,6 +46,16 @@ Sans `SITE_PASSWORD`, le site est ouvert (pratique en local).
 | `DATA_DIRECTORY` | Dossier de la base SQLite (`./data` par défaut). |
 | `PORT` | 3000 par défaut. |
 
+## Application et notifications
+
+Tanca est une application web installable (PWA) :
+
+- sur Android et sur ordinateur (Chrome, Edge), le hall propose **Installer** ; sur iPhone, il explique comment l'ajouter depuis Safari (Partager, puis « Sur l'écran d'accueil ») ;
+- installée, elle s'ouvre en plein écran, sans barre d'adresse ;
+- dans une partie, la cloche active les **notifications push** pour ce siège et cet appareil. Le joueur qui doit agir est prévenu (début de son tour, défausse sur un 7, choix de l'or, fin de partie), sauf s'il a la partie à l'écran ; un clic sur la notification ouvre directement la partie. Sur iPhone, il faut iOS 16.4 ou plus et ouvrir Tanca depuis l'icône de l'écran d'accueil.
+
+Les clés VAPID sont générées au premier démarrage et gardées dans le dossier de données (`.vapid.json`) ; on peut aussi les fournir par `VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY`. `VAPID_SUBJECT` (une adresse `mailto:` ou l'URL du site) est facultatif : par défaut, l'adresse publique du site vue à l'abonnement.
+
 ## Déploiement
 
 Le workflow `.github/workflows/ci-cd.yml` vérifie chaque push et chaque PR (types, tests, build, image Docker). Sur `main` :

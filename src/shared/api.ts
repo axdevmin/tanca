@@ -59,4 +59,6 @@ export interface Ack {
 export interface ClientToServer {
   action: (a: unknown, ack: (r: Ack) => void) => void;
   chat: (text: string, ack: (r: Ack) => void) => void;
+  /** La page est-elle à l'écran ? (sinon on prévient par notification push) */
+  presence: (visible: boolean) => void;
 }

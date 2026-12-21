@@ -328,3 +328,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-sp
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ───── Installation (PWA) ───── */
+.install-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.install-banner > svg { width: 36px; height: 36px; flex-shrink: 0; }

@@ -1,3 +1,4 @@
+import { enablePush, localNotify, pushSupport } from '../pwa';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { COSTS, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
@@ -170,8 +171,9 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   const prevCall = useRef(myCall);
   useEffect(() => {
     document.title = myCall ? '● À toi — Tanca' : `${room.name} — Tanca`;
-    if (myCall && !prevCall.current && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      new Notification('Tanca', { body: `C'est à toi de jouer dans « ${room.name} ».`, icon: '/favicon.svg' });
+    // Sans push (navigateur trop ancien), on prévient depuis l'onglet ouvert.
+    if (myCall && !prevCall.current && document.hidden && pushSupport() === 'no' && 'Notification' in window && Notification.permission === 'granted') {
+      void localNotify(room.name, "C'est à toi de jouer.", room.id);
     }
     prevCall.current = myCall;
   }, [myCall, room.name]);
@@ -263,8 +265,18 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
         <button className="btn ghost icon" onClick={() => setModal('rules')} aria-label="Règles">
           <Icon name="rules" />
         </button>
-        {'Notification' in window && Notification.permission === 'default' && (
-          <button className="btn ghost icon" onClick={() => Notification.requestPermission().then(() => setNow(Date.now()))} aria-label="Activer les notifications" title="Être prévenu quand c'est mon tour">
+        {me !== null && (pushSupport() === 'install' || ('Notification' in window && Notification.permission === 'default')) && (
+          <button
+            className="btn ghost icon"
+            onClick={async () => {
+              if (pushSupport() === 'install') return notify('Pour les notifications sur iPhone, ajoute Tanca à l’écran d’accueil (Partager, puis « Sur l’écran d’accueil ») et ouvre-la depuis là.');
+              const ok = pushSupport() === 'ok' ? await enablePush(room.id) : (await Notification.requestPermission()) === 'granted';
+              notify(ok ? 'Notifications activées : tu seras prévenu quand ce sera ton tour.' : 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.');
+              setNow(Date.now());
+            }}
+            aria-label="Activer les notifications"
+            title="Être prévenu quand c'est mon tour"
+          >
             <Icon name="bell" />
           </button>
         )}

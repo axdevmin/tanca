@@ -7,7 +7,8 @@ import { randomInt } from 'node:crypto';
 import { Server, type Socket } from 'socket.io';
 import { Store, type RoomRow } from './db';
 import { hashPassword, hmac, loadSecret, newToken, parseCookies, RateLimiter, safeEqual, sha256, verifyPassword } from './security';
-import { actionSchema, claimSchema, createRoomSchema, passwordSchema } from './schemas';
+import { actionSchema, claimSchema, createRoomSchema, passwordSchema, pushEndpointSchema, pushSubSchema } from './schemas';
+import { endpointAllowed, Push } from './push';
 import { applyAction, autoPlay, createGame, GameError, viewFor, waitingOn } from '../shared/engine';
 import { BOT_MAX_ACTIONS_PER_TURN, botDelay, botMove, type BotLevel } from '../shared/bots';
 import { Rng } from '../shared/board';
@@ -24,6 +25,7 @@ const SITE_COOKIE = 'tanca_site';
 if (!SITE_PASSWORD) console.warn('[tanca] SITE_PASSWORD absent : le site est ouvert à tous.');
 
 const store = new Store(DATA_DIR);
+const push = new Push(DATA_DIR, store);
 const loginLimiter = new RateLimiter(10, 10 * 60_000);
 const roomLimiter = new RateLimiter(20, 10 * 60_000);
 const chatLimiter = new RateLimiter(30, 60_000);
@@ -116,14 +118,62 @@ function maybeStart(roomId: string) {
   cache.set(roomId, state);
   store.saveState(roomId, state, 'playing');
   broadcastState(roomId, state, [{ type: 'turn', player: state.current }]);
+  notifyTurn(roomId, null, state);
   schedule(roomId);
 }
 
 function commit(roomId: string, state: GameState, events: GameEvent[]) {
+  const prev = cache.get(roomId) ?? null;
   cache.set(roomId, state);
+  notifyTurn(roomId, prev, state);
   store.saveState(roomId, state, state.phase === 'ended' ? 'ended' : 'playing');
   broadcastState(roomId, state, events);
   schedule(roomId);
+}
+
+// ───────────────────────── Notifications push ─────────────────────────
+// Le joueur qui doit agir est prévenu sur ses appareils abonnés, sauf s'il a la partie à l'écran.
+
+function seatOnScreen(roomId: string, seat: number): boolean {
+  return socketsOf(roomId).some((s) => s.data.seat === seat && s.data.visible);
+}
+
+function notifyTurn(roomId: string, prev: GameState | null, next: GameState) {
+  const room = store.getRoom(roomId);
+  if (!room) return;
+  const seats = store.seats(roomId);
+  const human = (p: number) => {
+    const row = seats.find((x) => x.idx === next.players[p].seat);
+    return row && !row.bot ? row.idx : null;
+  };
+  const send = (p: number, body: string) => {
+    const seat = human(p);
+    if (seat === null || seatOnScreen(roomId, seat)) return;
+    void push.send(roomId, seat, { title: room.name, body, url: `/r/${roomId}`, tag: `tanca-${roomId}` }).catch(() => {});
+  };
+
+  if (next.phase === 'ended') {
+    if (prev?.phase === 'ended') return;
+    const w = next.winner !== null ? next.players[next.winner].name : null;
+    next.players.forEach((_, p) => send(p, w ? `Partie terminée : ${w} l'emporte.` : 'Partie terminée.'));
+    return;
+  }
+  const before = new Set(prev ? waitingOn(prev) : []);
+  // En mise en place, le dernier joueur de la première manche rejoue aussitôt : c'est un nouveau tour pour lui.
+  const newTurn =
+    !prev || prev.current !== next.current || prev.turnNumber !== next.turnNumber || prev.phase !== next.phase || prev.setup?.round !== next.setup?.round;
+  for (const p of waitingOn(next)) {
+    if (before.has(p) && !(p === next.current && newTurn)) continue;
+    const pend = next.pending;
+    let body: string;
+    if (pend?.kind === 'discard' && pend.amounts[p] !== undefined) body = `Un 7 ! Défausse ${pend.amounts[p]} cartes.`;
+    else if (pend?.kind === 'gold' && pend.amounts[p] !== undefined) body = 'Choisis ton or.';
+    else if (pend?.kind === 'respond' && pend.requests[p]) body = pend.requests[p].reason;
+    else if (next.phase === 'setup') body = 'À toi de placer tes pièces de départ.';
+    else if (prev && prev.current !== p && prev.phase === 'main') body = `${prev.players[prev.current].name} a fini son tour : à toi de jouer !`;
+    else body = "C'est à toi de jouer.";
+    send(p, body);
+  }
 }
 
 // ───────────────────────── Bots et délais ─────────────────────────
@@ -295,6 +345,30 @@ function who(req: Request): Who | null {
   return identify(String(req.params.id), req.header('x-room-access') ?? undefined, req.header('x-seat-token') ?? undefined);
 }
 
+app.get('/api/push/key', (_req, res) => {
+  res.json({ key: push.publicKey });
+});
+
+/** Abonne cet appareil aux notifications de son siège dans ce salon. */
+app.post('/api/rooms/:id/push', (req, res) => {
+  const w = who(req);
+  if (!w || w.seat === null) return void res.status(403).json({ error: 'Seuls les joueurs assis reçoivent des notifications.' });
+  const body = pushSubSchema.safeParse(req.body);
+  if (!body.success || !endpointAllowed(body.data.endpoint)) return void res.status(400).json({ error: 'Abonnement invalide.' });
+  push.learnOrigin(req.header('origin'));
+  store.addPush(w.room.id, w.seat, body.data);
+  res.json({ ok: true });
+});
+
+app.delete('/api/rooms/:id/push', (req, res) => {
+  const w = who(req);
+  if (!w) return void res.status(403).json({ error: 'Accès refusé.' });
+  const body = pushEndpointSchema.safeParse(req.body);
+  if (!body.success) return void res.status(400).json({ error: 'Champs invalides.' });
+  store.removePush(body.data.endpoint, w.room.id);
+  res.json({ ok: true });
+});
+
 app.get('/api/rooms/:id', (req, res) => {
   const w = who(req);
   if (!w) return void res.status(store.getRoom(String(req.params.id)) ? 403 : 404).json({ error: 'Accès refusé.' });
@@ -332,6 +406,8 @@ app.post('/api/rooms/:id/seats/:idx/recover', (req, res) => {
   if (seat.bot) return void res.status(409).json({ error: 'Ce siège est tenu par un bot.' });
   const token = newToken();
   store.resetSeatToken(room.id, idx, sha256(token));
+  // L'ancien appareil perd l'accès, et donc ses notifications.
+  store.removeSeatPush(room.id, idx);
   for (const s of socketsOf(room.id)) if (s.data.seat === idx) s.disconnect(true);
   res.json({ token, seat: idx, name: seat.name });
 });
@@ -340,6 +416,7 @@ app.post('/api/rooms/:id/leave', (req, res) => {
   const w = who(req);
   if (!w || w.seat === null) return void res.status(403).json({ error: 'Accès refusé.' });
   if (w.room.status !== 'waiting') return void res.status(409).json({ error: 'Impossible de quitter une partie commencée.' });
+  store.removeSeatPush(w.room.id, w.seat);
   store.releaseSeat(w.room.id, w.seat);
   res.json({ ok: true });
   pushRoom(w.room.id);
@@ -364,6 +441,12 @@ app.delete('/api/rooms/:id', (req, res) => {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = [path.resolve(here, '../client'), path.resolve('dist/client')].find((d) => existsSync(path.join(d, 'index.html')));
 if (clientDir) {
+  // Le service worker et le manifeste doivent toujours être frais.
+  app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    if (req.path === '/manifest.webmanifest') res.type('application/manifest+json');
+    next();
+  });
   app.use(express.static(clientDir, { index: false, maxAge: '1h' }));
   app.get(/^\/(?!api|socket\.io).*/, (_req, res) => res.sendFile(path.join(clientDir, 'index.html')));
 }
@@ -374,6 +457,7 @@ const http = createServer(app);
 interface SocketData {
   roomId: string | null;
   seat: number | null;
+  visible: boolean;
 }
 type IoSocket = Socket<ClientToServer, ServerToClient & { lobby: () => void }, Record<string, never>, SocketData>;
 const io = new Server<ClientToServer, ServerToClient & { lobby: () => void }, Record<string, never>, SocketData>(http, {
@@ -412,9 +496,10 @@ function broadcastState(roomId: string, state: GameState, events: GameEvent[]) {
 
 io.use((socket, next) => {
   if (!siteOk(socket.handshake.headers.cookie)) return next(new Error('site'));
-  const { roomId, access, seatToken } = (socket.handshake.auth ?? {}) as Record<string, string | undefined>;
+  const { roomId, access, seatToken, hidden } = (socket.handshake.auth ?? {}) as Record<string, string | undefined>;
   socket.data.roomId = null;
   socket.data.seat = null;
+  socket.data.visible = !hidden;
   if (!roomId) return next(); // socket du hall : n'écoute que « lobby »
   const w = identify(roomId, access, seatToken);
   if (!w) return next(new Error('room'));
@@ -467,6 +552,10 @@ io.on('connection', (socket: IoSocket) => {
     const msg = store.addMessage(roomId, seat, author, clean);
     for (const s of socketsOf(roomId)) s.emit('chat', toChat(msg));
     reply({ ok: true });
+  });
+
+  socket.on('presence', (visible) => {
+    socket.data.visible = !!visible;
   });
 
   socket.on('disconnect', () => pushRoom(roomId));

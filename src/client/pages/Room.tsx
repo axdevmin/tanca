@@ -1,3 +1,4 @@
+import { syncPush } from '../pwa';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient, StatePayload } from '../../shared/api';
@@ -39,9 +40,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
         .catch(() => setDenied('missing'));
       return;
     }
-    const s: RoomSocket = io({ auth: { roomId, seatToken: seat?.token, access }, withCredentials: true });
+    const s: RoomSocket = io({ auth: { roomId, seatToken: seat?.token, access, hidden: document.hidden ? '1' : '' }, withCredentials: true });
     sock.current = s;
-    s.on('connect', () => setConnected(true));
+    // Le serveur n'envoie de notification push que si la partie n'est pas à l'écran.
+    const onVis = () => s.emit('presence', !document.hidden);
+    document.addEventListener('visibilitychange', onVis);
+    s.on('connect', () => {
+      setConnected(true);
+      onVis();
+      if (seat) void syncPush(roomId);
+    });
     s.on('disconnect', () => setConnected(false));
     s.on('connect_error', (err) => {
       if (err.message === 'site') location.reload();
@@ -56,6 +64,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     s.on('chatHistory', setChat);
     s.on('chat', (m) => setChat((c) => [...c, m].slice(-300)));
     return () => {
+      document.removeEventListener('visibilitychange', onVis);
       s.disconnect();
       sock.current = null;
     };

@@ -1,0 +1,136 @@
+// Application installable et notifications push.
+
+import { useEffect, useState } from 'react';
+import { api, navigate, roomHeaders } from './api';
+
+// ───── Service worker ─────
+
+let registration: Promise<ServiceWorkerRegistration | null> = Promise.resolve(null);
+
+export function setupPwa() {
+  if (!('serviceWorker' in navigator)) return;
+  registration = navigator.serviceWorker.register('/sw.js').catch((e) => {
+    console.warn('service worker', e);
+    return null;
+  });
+  // Clic sur une notification alors que l'app est déjà ouverte : on va à la partie.
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    const d = e.data as { type?: string; url?: string };
+    if (d?.type === 'open' && d.url) navigate(new URL(d.url).pathname);
+  });
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferred = e as InstallPromptEvent;
+    emit();
+  });
+  window.addEventListener('appinstalled', () => {
+    deferred = null;
+    emit();
+  });
+}
+
+// ───── Installation ─────
+
+interface InstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+let deferred: InstallPromptEvent | null = null;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((f) => f());
+
+export const isStandalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+/** iPhone / iPad dans Safari : pas d'invite, il faut passer par le menu Partager. */
+export const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+const DISMISS = 'tanca.installDismissed';
+
+export function useInstall() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const f = () => force((n) => n + 1);
+    listeners.add(f);
+    return () => void listeners.delete(f);
+  }, []);
+  const dismissed = Number(localStorage.getItem(DISMISS) ?? 0) > Date.now() - 14 * 24 * 3600_000;
+  const mode: 'prompt' | 'ios' | null = isStandalone() || dismissed ? null : deferred ? 'prompt' : isIos() ? 'ios' : null;
+  return {
+    mode,
+    async install() {
+      if (!deferred) return;
+      await deferred.prompt();
+      await deferred.userChoice.catch(() => null);
+      deferred = null;
+      emit();
+    },
+    dismiss() {
+      localStorage.setItem(DISMISS, String(Date.now()));
+      emit();
+    },
+  };
+}
+
+// ───── Notifications push ─────
+
+/** Sur iPhone, le push n'existe que dans l'app installée sur l'écran d'accueil. */
+export function pushSupport(): 'ok' | 'install' | 'no' {
+  const ok = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (ok) return 'ok';
+  if (isIos() && !isStandalone()) return 'install';
+  return 'no';
+}
+
+function keyBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  const out = new Uint8Array(new ArrayBuffer(s.length));
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+async function subscription(create: boolean): Promise<PushSubscription | null> {
+  const reg = await registration;
+  if (!reg) return null;
+  await navigator.serviceWorker.ready;
+  const existing = await reg.pushManager.getSubscription();
+  if (existing || !create) return existing;
+  const { key } = await api<{ key: string }>('GET', '/api/push/key');
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+}
+
+/** Demande l'autorisation (à appeler sur un clic) et abonne cet appareil à ce salon. */
+export async function enablePush(roomId: string): Promise<boolean> {
+  if (pushSupport() !== 'ok') return false;
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return false;
+  return syncPush(roomId);
+}
+
+/** Si l'autorisation est déjà donnée, (ré)enregistre l'abonnement pour ce salon, sans rien demander. */
+export async function syncPush(roomId: string): Promise<boolean> {
+  if (pushSupport() !== 'ok' || Notification.permission !== 'granted') return false;
+  try {
+    const sub = await subscription(true);
+    if (!sub) return false;
+    await api('POST', `/api/rooms/${roomId}/push`, sub.toJSON(), roomHeaders(roomId));
+    return true;
+  } catch (e) {
+    console.warn('push', e);
+    return false;
+  }
+}
+
+export async function disablePush(roomId: string) {
+  const sub = await subscription(false).catch(() => null);
+  if (sub) await api('DELETE', `/api/rooms/${roomId}/push`, { endpoint: sub.endpoint }, roomHeaders(roomId)).catch(() => {});
+}
+
+/** Notification locale (onglet ouvert mais caché), via le service worker si possible. */
+export async function localNotify(title: string, body: string, roomId: string) {
+  const reg = await registration;
+  const opts = { body, tag: `tanca-${roomId}`, icon: '/icon-192.png', badge: '/badge-96.png', data: { url: `/r/${roomId}` } };
+  if (reg) return reg.showNotification(title, opts);
+  new Notification(title, opts);
+}
