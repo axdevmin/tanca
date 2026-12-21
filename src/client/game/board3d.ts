@@ -18,9 +18,10 @@ export type Mode =
   | { kind: 'vertex'; vertices: number[]; high?: boolean };
 
 export interface BoardHandlers {
-  onVertex(id: number): void;
-  onEdge(id: number): void;
-  onTile(id: number): void;
+  /** `touch` : au doigt, l'interface demande de confirmer avant de poser. */
+  onVertex(id: number, touch?: boolean): void;
+  onEdge(id: number, touch?: boolean): void;
+  onTile(id: number, touch?: boolean): void;
 }
 
 const TOP = 0.32; // hauteur du dessus des cases
@@ -106,8 +107,15 @@ const GEO = {
   })(),
   shipMast: new THREE.CylinderGeometry(0.012, 0.012, 0.36, 5),
   sail: (() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute([0, -0.1, 0, 0, 0.17, 0, 0.16, -0.1, 0], 3));
+    // Une voile gonflée : un quart de cylindre, plus large en bas.
+    const g = new THREE.PlaneGeometry(0.26, 0.26, 6, 4);
+    const p = g.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i) / 0.13;
+      p.setX(i, p.getX(i) * (1 - (p.getY(i) + 0.13) * 1.1));
+      p.setZ(i, (1 - u * u) * 0.055);
+    }
+    g.rotateY(Math.PI / 2);
     g.computeVertexNormals();
     return g;
   })(),
@@ -136,21 +144,22 @@ const GEO = {
   window: new RoundedBoxGeometry(0.045, 0.045, 0.02, 2, 0.008),
   chimney: new RoundedBoxGeometry(0.045, 0.12, 0.045, 2, 0.01),
   houseBody: new RoundedBoxGeometry(0.24, 0.17, 0.22, 3, 0.03),
-  houseRoof: new THREE.ConeGeometry(0.21, 0.15, 4),
+  houseRoof: gable(0.3, 0.29, 0.23),
   cityBody: new RoundedBoxGeometry(0.36, 0.19, 0.26, 3, 0.03),
   cityTower: new RoundedBoxGeometry(0.17, 0.34, 0.17, 3, 0.03),
   cityRoof: new THREE.ConeGeometry(0.155, 0.15, 4),
-  vertexMarker: new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16),
-  edgeMarker: new THREE.BoxGeometry(0.5, 0.05, 0.1),
+  vertexMarker: new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24),
+  edgeMarker: new RoundedBoxGeometry(0.5, 0.05, 0.1, 3, 0.024),
   hull: new THREE.CylinderGeometry(0.2, 0.13, 0.1, 4, 1),
   mast: new THREE.CylinderGeometry(0.012, 0.012, 0.38, 4),
   mist: new THREE.SphereGeometry(0.2, 7, 5),
   cloak: new THREE.ConeGeometry(0.13, 0.36, 6),
   hood: new THREE.IcosahedronGeometry(0.08, 0),
-  plank: new THREE.BoxGeometry(0.42, 0.03, 0.07),
-  knightBase: new THREE.CylinderGeometry(0.13, 0.15, 0.05, 10),
-  knightBody: new THREE.CylinderGeometry(0.06, 0.11, 0.2, 7),
-  knightHead: new THREE.IcosahedronGeometry(0.07, 0),
+  plank: new RoundedBoxGeometry(0.42, 0.045, 0.12, 2, 0.015),
+  pile: new THREE.CylinderGeometry(0.03, 0.03, 0.26, 8),
+  knightBase: new THREE.CylinderGeometry(0.14, 0.155, 0.045, 20),
+  knightBody: new THREE.CapsuleGeometry(0.085, 0.1, 6, 14),
+  knightHead: new THREE.SphereGeometry(0.078, 14, 10),
   knightShield: new THREE.CylinderGeometry(0.085, 0.085, 0.03, 6),
   wallSide: new THREE.BoxGeometry(0.5, 0.12, 0.06),
   wallTower: new THREE.CylinderGeometry(0.06, 0.07, 0.18, 6),
@@ -210,6 +219,34 @@ function gable(length: number, depth: number, height: number) {
   g.translate(0, 0, -length / 2);
   g.rotateY(Math.PI / 2);
   return g;
+}
+
+/** Coque un peu plus grande que la forme : vue de dos, elle dessine le contour. */
+const HULLS = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+function hullOf(geo: THREE.BufferGeometry) {
+  let g = HULLS.get(geo);
+  if (!g) {
+    g = mergeVertices(geo.clone().deleteAttribute('normal').deleteAttribute('uv'), 1e-3);
+    g.computeVertexNormals();
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * 0.022, p.getY(i) + n.getY(i) * 0.022, p.getZ(i) + n.getZ(i) * 0.022);
+    HULLS.set(geo, g);
+  }
+  return g;
+}
+
+/** Contour des pièces : crème autour des couleurs vives, brun autour du blanc. Aucun terrain ne les avale. */
+const RIMS = {
+  light: new THREE.MeshBasicMaterial({ color: '#fff3d6', side: THREE.BackSide }),
+  dark: new THREE.MeshBasicMaterial({ color: '#3a2417', side: THREE.BackSide }),
+};
+function outline(obj: THREE.Object3D, color: string) {
+  const { r, g, b } = new THREE.Color(color);
+  const rim = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? RIMS.dark : RIMS.light;
+  const meshes: THREE.Mesh[] = [];
+  obj.traverse((o) => o instanceof THREE.Mesh && o.geometry !== GEO.door && o.geometry !== GEO.window && meshes.push(o));
+  for (const m of meshes) m.add(new THREE.Mesh(hullOf(m.geometry), rim));
 }
 
 const puff = (r: number, seed: number) => rough(new THREE.IcosahedronGeometry(r, 2), r * 0.16, seed, false);
@@ -369,13 +406,14 @@ function easeOutBack(k: number) {
 }
 const easeInOut = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 
-function textSprite(text: string, color: string, opts: { size?: number; bg?: string; font?: string } = {}) {
+function textSprite(text: string, color: string, opts: { size?: number; bg?: string; font?: string; dot?: string } = {}) {
   const c = document.createElement('canvas');
   const scale = 2;
-  const font = opts.font ?? `700 ${44 * scale}px "Zilla Slab", serif`;
+  const font = opts.font ?? `600 ${44 * scale}px "Fredoka", sans-serif`;
   const ctx = c.getContext('2d')!;
   ctx.font = font;
-  const w = Math.ceil(ctx.measureText(text).width) + 36 * scale;
+  const lead = opts.dot ? 40 * scale : 0;
+  const w = Math.ceil(ctx.measureText(text).width) + 36 * scale + lead;
   c.width = w;
   c.height = 64 * scale;
   const g = c.getContext('2d')!;
@@ -390,7 +428,17 @@ function textSprite(text: string, color: string, opts: { size?: number; bg?: str
   g.fillStyle = color;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(text, c.width / 2, c.height / 2 + 2);
+  g.fillText(text, (c.width + lead) / 2, c.height / 2 + 2);
+  if (opts.dot) {
+    // La pastille de la ressource, cernée comme dans l'interface.
+    g.beginPath();
+    g.arc(33 * scale, c.height / 2, 14 * scale, 0, Math.PI * 2);
+    g.fillStyle = opts.dot;
+    g.fill();
+    g.lineWidth = 2.5 * scale;
+    g.strokeStyle = 'rgba(51,40,31,.6)';
+    g.stroke();
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -411,7 +459,7 @@ function tokenTexture(n: number) {
   g.fillStyle = hot ? '#a5342a' : '#33281f';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = '700 142px "Zilla Slab", serif';
+  g.font = '600 150px "Fredoka", sans-serif';
   g.fillText(String(n), 128, 112);
   const pips = 6 - Math.abs(7 - n);
   for (let i = 0; i < pips; i++) {
@@ -736,8 +784,8 @@ export class BoardView {
     h.position.y = 0.05;
     const mast = new THREE.Mesh(GEO.shipMast, mat('#4a3324'));
     mast.position.y = 0.22;
-    const s = new THREE.Mesh(GEO.sail, mat(sail, { side: THREE.DoubleSide }));
-    s.position.set(0.02, 0.24, 0);
+    const s = new THREE.Mesh(GEO.sail, mat(sail, { side: THREE.DoubleSide, flatShading: false }));
+    s.position.set(0.0, 0.25, 0);
     g.add(h, mast, s);
     g.scale.setScalar(scale);
     g.traverse((o) => (o.castShadow = true));
@@ -982,12 +1030,12 @@ export class BoardView {
               house.add(m);
             };
             part(DECO.wall, '#f3e3c3', 0, 0.06, 0);
-            part(DECO.gable, '#b8452f', 0, 0.112, 0);
+            part(DECO.gable, '#94714f', 0, 0.112, 0);
             part(GEO.chimney, '#8f8a84', 0.055, 0.17, -0.03);
             part(GEO.door, '#6b4630', -0.035, 0.042, 0.063);
             part(GEO.window, '#ffd977', 0.045, 0.068, 0.063);
             house.position.set(hx, y0, hz);
-            house.scale.setScalar(hs);
+            house.scale.setScalar(hs * 0.84);
             house.rotation.y = hr;
             parent.add(house);
           }
@@ -1175,27 +1223,25 @@ export class BoardView {
       plank.castShadow = true;
       this.world.add(plank);
       this.boats.push(plank as unknown as THREE.Group);
+      for (const k of [0.35, 0.75]) {
+        const pile = new THREE.Mesh(GEO.pile, mat('#6b4630', { flatShading: false }));
+        pile.position.set(v.x + (p.x - v.x) * k, 0.02, v.y + (p.y - v.y) * k);
+        pile.castShadow = true;
+        this.world.add(pile);
+        this.boats.push(pile as unknown as THREE.Group);
+      }
     }
 
     const sail = p.kind === 'any' ? '#f7f3ea' : RESOURCE_COLOR[p.kind as Resource];
-    const hull = new THREE.Mesh(GEO.hull, mat('#8a5a36'));
-    hull.scale.set(1.3, 1, 0.7);
-    hull.rotation.y = Math.PI / 4;
-    hull.castShadow = true;
-    const mast = new THREE.Mesh(GEO.mast, mat('#5d3d2a'));
-    mast.position.y = 0.22;
-    const sailGeo = new THREE.BufferGeometry();
-    sailGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.08, 0, 0, 0.4, 0, 0.22, 0.1, 0], 3));
-    sailGeo.computeVertexNormals();
-    const sailMesh = new THREE.Mesh(sailGeo, mat(sail, { side: THREE.DoubleSide }));
-    sailMesh.castShadow = true;
-    group.add(hull, mast, sailMesh);
+    const ship = this.boat(sail, '#8a5a36', 1.75);
+    ship.rotation.y = 0.5;
+    group.add(ship);
     group.position.set(p.x, 0.02, p.y);
     group.rotation.y = -p.angle + Math.PI / 2;
     group.userData.phase = id;
 
-    const label = textSprite(p.kind === 'any' ? '3:1' : `2:1 ${RESOURCE_LABEL[p.kind as Resource]}`, '#33281f', { bg: '#f3e8d4', size: 0.27 });
-    label.position.set(0, 0.62, 0);
+    const label = textSprite(p.kind === 'any' ? '3:1' : `2:1 ${RESOURCE_LABEL[p.kind as Resource]}`, '#33281f', { bg: '#fbf0d8', size: 0.3, dot: p.kind === 'any' ? undefined : sail });
+    label.position.set(0, 0.78, 0);
     group.add(label);
     this.world.add(group);
     this.boats.push(group);
@@ -1225,10 +1271,12 @@ export class BoardView {
       const e = board.edges[Number(eid)];
       const a = board.vertices[e.a];
       const b = board.vertices[e.b];
-      const m = new THREE.Mesh(GEO.road, mat(this.colors[owner]));
+      const m = new THREE.Mesh(GEO.road, mat(this.colors[owner], { flatShading: false }));
       m.castShadow = true;
       m.position.set((a.x + b.x) / 2, TOP + 0.05, (a.y + b.y) / 2);
       m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+      m.scale.set(1, 1.25, 1.3);
+      outline(m, this.colors[owner]);
       this.addPiece(key, m);
     }
     for (const [eid, owner] of Object.entries(view.ships ?? {})) {
@@ -1251,13 +1299,14 @@ export class BoardView {
       const g = new THREE.Group();
       const color = mat(this.colors[b.owner]);
       if (b.kind === 'settlement') {
-        const body = new THREE.Mesh(GEO.houseBody, color);
+        const body = new THREE.Mesh(GEO.houseBody, mat(this.colors[b.owner], { flatShading: false }));
         body.position.y = 0.085;
+        // Murs plus clairs que le toit : la maison se lit même vue de haut.
+        body.material = mat('#' + new THREE.Color(this.colors[b.owner]).lerp(new THREE.Color('#fff3d6'), 0.55).getHexString(), { flatShading: false });
         const roof = new THREE.Mesh(GEO.houseRoof, color);
-        roof.position.y = 0.235;
-        roof.rotation.y = Math.PI / 4;
+        roof.position.y = 0.155;
         const chimney = new THREE.Mesh(GEO.chimney, mat('#8a5f4a'));
-        chimney.position.set(0.07, 0.24, -0.03);
+        chimney.position.set(0.08, 0.31, -0.06);
         g.add(body, roof, chimney, ...this.facade(0, 0.112));
       } else {
         const body = new THREE.Mesh(GEO.cityBody, color);
@@ -1270,6 +1319,10 @@ export class BoardView {
         g.add(body, tower, roof, ...this.facade(0.09, 0.132));
       }
       g.traverse((o) => (o.castShadow = true));
+      outline(g, this.colors[b.owner]);
+      // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
+      if (b.kind === 'settlement') g.rotation.y = -0.7;
+      g.scale.setScalar(b.kind === 'settlement' ? 1.4 : 1.35);
       g.position.set(v.x, TOP, v.y);
       this.addPiece(key, g);
     }
@@ -1340,9 +1393,9 @@ export class BoardView {
         `k${vid}:${k.owner}:${k.level}:${k.active}`,
         () => {
           const g = new THREE.Group();
-          const color = mat(this.colors[k.owner]);
+          const color = mat(this.colors[k.owner], { flatShading: false });
           // Actif : casque et écu dorés ; inactif : acier terne.
-          const metal = mat(k.active ? '#f2c14e' : '#6d7178');
+          const metal = mat(k.active ? '#f2c14e' : '#8d8f94', { flatShading: false });
           const h = 0.85 + k.level * 0.18;
           const body = mesh(GEO.knightBody, color, 0, 0.05 + 0.1 * h, 0);
           body.scale.y = h;
@@ -1350,7 +1403,9 @@ export class BoardView {
           const shield = mesh(GEO.knightShield, metal, 0, 0.05 + 0.1 * h, 0.11);
           shield.rotation.x = Math.PI / 2;
           g.add(shield);
-          const badge = textSprite(String(k.level), k.active ? '#1d1608' : '#e8e8ea', { bg: k.active ? '#f2c14e' : '#3a3c42', size: 0.22 });
+          outline(g, this.colors[k.owner]);
+          g.scale.setScalar(1.2);
+          const badge = textSprite(String(k.level), '#33281f', { bg: k.active ? '#f6c650' : '#e0d6c4', size: 0.26 });
           badge.position.set(0, 0.34 + 0.2 * h, 0);
           g.add(badge);
           return g;
@@ -1372,6 +1427,7 @@ export class BoardView {
             g.add(w);
           }
           for (const x of [-0.24, 0.24]) for (const z of [-0.24, 0.24]) g.add(mesh(GEO.wallTower, stone, x, 0.09, z));
+          g.scale.setScalar(1.25);
           return g;
         },
         v.x,
@@ -1387,6 +1443,7 @@ export class BoardView {
         () => {
           const g = new THREE.Group();
           g.add(mesh(GEO.metroTower, mat('#f3ead6'), 0.13, 0.31, -0.06), mesh(GEO.metroRoof, mat(TRACK_COLOR[t]), 0.13, 0.73, -0.06));
+          g.scale.setScalar(1.3);
           return g;
         },
         v.x,
@@ -1431,13 +1488,29 @@ export class BoardView {
 
   // ───────────────────── Modes et marqueurs ─────────────────────
 
+  /** Repère visé, en attente de confirmation. */
+  private aim: number | null = null;
+  setAim(id: number | null) {
+    this.aim = id;
+  }
+
   setMode(mode: Mode, color = '#ffb938') {
     this.mode = mode;
+    this.aim = null;
     this.markers.clear();
     if (!this.board) return;
     // Sur une pièce du joueur, un repère à sa couleur se perdrait : on le met en blanc.
     if (mode.kind === 'vertex' && mode.high) color = '#ffffff';
-    const markMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 });
+    const markMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45 });
+    // Un liseré crème sous chaque repère : il se détache du blé comme de l'argile.
+    const haloMat = new THREE.MeshBasicMaterial({ color: '#fffaf0' });
+    const halo = (geo: THREE.BufferGeometry, sx: number, sz: number) => {
+      const h = new THREE.Mesh(geo, haloMat);
+      h.scale.set(sx, 0.9, sz);
+      h.position.y = -0.012;
+      h.raycast = () => {};
+      return h;
+    };
     const seaMat = new THREE.MeshStandardMaterial({ color: '#e8fbff', emissive: '#9be7ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.9 });
     if (mode.kind === 'settlement' || mode.kind === 'city' || mode.kind === 'vertex') {
       const y = mode.kind === 'city' ? 0.36 : mode.kind === 'vertex' && mode.high ? 0.62 : 0.04;
@@ -1445,6 +1518,7 @@ export class BoardView {
         const v = this.board.vertices[id];
         const m = new THREE.Mesh(GEO.vertexMarker, markMat);
         m.position.set(v.x, TOP + y, v.y);
+        m.add(halo(GEO.vertexMarker, 1.35, 1.35));
         m.userData = { kind: 'vertex', id, pulse: true };
         this.markers.add(m);
       }
@@ -1456,6 +1530,7 @@ export class BoardView {
         const m = new THREE.Mesh(GEO.edgeMarker, onSea ? seaMat : markMat);
         m.position.set(spot.x, spot.y + 0.04, spot.z);
         m.rotation.y = spot.rot;
+        m.add(halo(GEO.edgeMarker, 1.12, 1.6));
         m.userData = { kind: 'edge', id, pulse: true };
         this.markers.add(m);
       }
@@ -1564,7 +1639,7 @@ export class BoardView {
     if (!this.down) return;
     const moved = Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y);
     this.down = null;
-    if (moved > 6) return;
+    if (moved > (e.pointerType === 'touch' ? 12 : 6)) return;
     this.onMove(e);
     const hit = this.pick();
     if (!hit) {
@@ -1573,11 +1648,12 @@ export class BoardView {
       return;
     }
     const { kind, id } = hit.userData as { kind: string; id: number };
-    if (kind === 'vertex') this.handlers.onVertex(id);
-    else if (kind === 'edge') this.handlers.onEdge(id);
+    const touch = e.pointerType === 'touch';
+    if (kind === 'vertex') this.handlers.onVertex(id, touch);
+    else if (kind === 'edge') this.handlers.onEdge(id, touch);
     else if (kind === 'tile') {
       if (this.mode.kind === 'robber') {
-        if (this.mode.tiles.includes(id)) this.handlers.onTile(id);
+        if (this.mode.tiles.includes(id)) this.handlers.onTile(id, touch);
       } else {
         this.selectedTile = this.selectedTile === id ? null : id;
         this.onSelectTile(this.selectedTile);
@@ -1592,7 +1668,7 @@ export class BoardView {
       if (hits.length) return hits[0].object;
       // Tolérance au doigt : le marqueur le plus proche du rayon.
       let best: THREE.Object3D | null = null;
-      let bestD = 0.22;
+      let bestD = matchMedia('(pointer: coarse)').matches ? 0.42 : 0.22;
       const ray = this.raycaster.ray;
       for (const m of this.markers.children) {
         const d = ray.distanceToPoint(m.position);
@@ -1638,14 +1714,15 @@ export class BoardView {
       // Les numéros restent droits quand on tourne autour du plateau.
       if (obj.token) (obj.token.userData.face as THREE.Mesh).rotation.z = facing;
       const robberable = this.mode.kind === 'robber' && this.mode.tiles.includes(i);
-      const target = i === this.selectedTile ? 0.2 : i === hoverTile && (this.mode.kind === 'none' || robberable) ? 0.14 : robberable ? 0.05 : 0;
+      const target = i === this.selectedTile || (robberable && i === this.aim) ? 0.2 : i === hoverTile && (this.mode.kind === 'none' || robberable) ? 0.14 : robberable ? 0.05 : 0;
       obj.hover += (target - obj.hover) * 0.18;
       obj.lift.position.y = obj.hover + obj.liftTarget;
     });
 
     // Marqueurs qui respirent.
     for (const m of this.markers.children) {
-      const s = 1 + Math.sin(t * 4) * 0.12 + (m === hit ? 0.35 : 0);
+      const aimed = this.aim !== null && m.userData.id === this.aim;
+      const s = this.aim !== null ? (aimed ? 1.75 : 0.62) : 1 + Math.sin(t * 4) * 0.12 + (m === hit ? 0.35 : 0);
       m.scale.set(s, 1, s);
     }
 

@@ -8,7 +8,7 @@ import { api, creds, listRooms, navigate, owners, roomHeaders, turnLabel } from 
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { SCENARIOS } from '../../shared/scenarios';
 import { Game } from '../game/Game';
-import { Icon, Modal } from '../ui';
+import { Icon, Logo, Modal } from '../ui';
 import { AdminRoom } from './AdminRoom';
 import { JoinRoom } from './Lobby';
 
@@ -29,6 +29,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [denied, setDenied] = useState<null | 'password' | 'missing'>(null);
   const [connected, setConnected] = useState(false);
+  const [unreachable, setUnreachable] = useState(false);
   const [gen, setGen] = useState(0);
   const sock = useRef<RoomSocket | null>(null);
 
@@ -42,6 +43,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     document.addEventListener('visibilitychange', onVis);
     s.on('connect', () => {
       setConnected(true);
+      setUnreachable(false);
       onVis();
       if (seat) void syncPush(roomId);
     });
@@ -51,7 +53,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
       if (why === 'io server disconnect') s.connect();
     });
     s.on('connect_error', (err) => {
+      setConnected(false);
       if (err.message === 'site') location.reload();
+      else if (err.message !== 'room') setUnreachable(true);
       if (err.message === 'room') {
         creds.dropSeat(roomId);
         creds.dropAccess(roomId);
@@ -101,6 +105,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <div className="center-screen">
         <div className="gate">
           <h1>Salon introuvable</h1>
+          <p>Il a été supprimé, ou le lien est incomplet.</p>
           <button className="btn" onClick={() => navigate('/')}>
             Retour au hall
           </button>
@@ -109,20 +114,32 @@ export function RoomPage({ roomId }: { roomId: string }) {
     );
   }
   if (denied === 'password') return <JoinRoom room={{ id: roomId, name: 'ce salon' }} onClose={() => navigate('/')} />;
-  if (!room) return <div className="center-screen muted">Connexion au salon…</div>;
+  if (!room)
+    return (
+      <div className="center-screen">
+        <div className="gate" style={{ textAlign: 'center' }}>
+          <Logo size={130} />
+          <p role="status">{unreachable ? 'Tanca ne répond pas. On réessaie tout seul, garde cette page ouverte.' : 'Connexion au salon…'}</p>
+          <button className="btn" onClick={() => navigate('/')}>
+            Retour au hall
+          </button>
+        </div>
+      </div>
+    );
 
   if (room.status === 'waiting' || !state) {
-    return <WaitingRoom room={room} onSeat={() => setGen((g) => g + 1)} chat={chat} say={say} />;
+    return <WaitingRoom room={room} onSeat={() => setGen((g) => g + 1)} chat={chat} say={say} connected={connected} />;
   }
   return <Game room={room} payload={state} chat={chat} act={act} pause={pause} say={say} connected={connected} />;
 }
 
-function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: () => void; chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {
+function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolean; room: RoomSummary; onSeat: () => void; chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {
   const mine = creds.seat(room.id);
   const [name, setName] = useState(mine?.name ?? localStorage.getItem('tanca.name') ?? '');
   const [err, setErr] = useState('');
   const [recover, setRecover] = useState<number | null>(null);
   const [admin, setAdmin] = useState(false);
+  const [busy, setBusy] = useState(false);
   const missing = room.seats.filter((s) => !s.claimed).length;
   const seated = room.mySeat !== null && room.mySeat !== undefined;
   const facts: [string, string][] = [
@@ -139,6 +156,7 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
       return document.getElementById('pn')?.focus();
     }
     setErr('');
+    setBusy(true);
     try {
       const r = await api<{ token: string; seat: number }>('POST', `/api/rooms/${room.id}/seats/${idx}/claim`, { name }, roomHeaders(room.id));
       creds.setSeat(room.id, { seat: r.seat, token: r.token, name: name.trim() });
@@ -146,6 +164,8 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
       onSeat();
     } catch (e) {
       setErr((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -167,6 +187,11 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
           </button>
         )}
       </header>
+      {!connected && (
+        <div className="notice" role="alert">
+          Connexion perdue, on réessaie…
+        </div>
+      )}
       <div className="col" style={{ gap: 12 }}>
         <h1 style={{ fontSize: 34, overflowWrap: 'anywhere' }}>{room.name}</h1>
         <p style={{ fontSize: 18 }}>
@@ -207,7 +232,7 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
                     </div>
                   </div>
                   {!s.claimed && !seated && (
-                    <button className="btn primary" onClick={() => claim(s.idx)}>
+                    <button className="btn primary" disabled={busy} onClick={() => claim(s.idx)}>
                       Prendre ce siège
                     </button>
                   )}
@@ -254,9 +279,13 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
 
 function MiniChat({ chat, say }: { chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {
   const [text, setText] = useState('');
+  const feed = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [chat.length]);
   return (
     <div className="card col" style={{ padding: 0, gap: 0 }}>
-      <div className="feed" role="log" aria-label="Discussion" style={{ maxHeight: 260 }}>
+      <div ref={feed} className="feed" role="log" aria-label="Discussion" style={{ maxHeight: 260 }}>
         {chat.length === 0 && <span className="muted">Personne n’a encore écrit. Dis bonjour aux autres.</span>}
         {chat.map((m) => (
           <div key={m.id} className="msg">
@@ -283,17 +312,24 @@ function MiniChat({ chat, say }: { chat: ChatMessage[]; say: (t: string) => Prom
 }
 
 export function ShareButton({ roomId }: { roomId: string }) {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState('');
+  const url = `${location.origin}/r/${roomId}`;
+  // Sur téléphone, la feuille de partage mène droit à la messagerie.
+  const canShare = !!navigator.share && matchMedia('(pointer: coarse)').matches;
+  const go = async () => {
+    try {
+      if (canShare) return await navigator.share({ title: 'Tanca', url });
+      await navigator.clipboard.writeText(url);
+      setDone('Lien copié');
+      setTimeout(() => setDone(''), 1800);
+    } catch (e) {
+      // Partage refermé : rien à dire. Copie refusée : on donne le lien à copier à la main.
+      if ((e as Error).name !== 'AbortError') window.prompt('Copie ce lien :', url);
+    }
+  };
   return (
-    <button
-      className="btn"
-      onClick={() => {
-        navigator.clipboard?.writeText(`${location.origin}/r/${roomId}`);
-        setDone(true);
-        setTimeout(() => setDone(false), 1800);
-      }}
-    >
-      <Icon name="link" size={18} /> {done ? 'Lien copié' : 'Copier le lien du salon'}
+    <button className="btn" onClick={() => void go()}>
+      <Icon name="link" size={18} /> {done || (canShare ? 'Envoyer le lien' : 'Copier le lien du salon')}
     </button>
   );
 }

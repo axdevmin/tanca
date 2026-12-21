@@ -3,6 +3,7 @@ import { api } from './api';
 import { Gate } from './pages/Gate';
 import { Lobby } from './pages/Lobby';
 import { RoomPage } from './pages/Room';
+import { Logo } from './ui';
 
 function usePath() {
   const [path, setPath] = useState(location.pathname);
@@ -18,13 +19,32 @@ export function App() {
   const path = usePath();
   const [auth, setAuth] = useState<boolean | null>(null);
 
+  const [down, setDown] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
+    setDown(false);
     api<{ authenticated: boolean }>('GET', '/api/session')
       .then((r) => setAuth(r.authenticated))
-      .catch(() => setAuth(false));
-  }, []);
+      .catch(() => setDown(true));
+  }, [attempt]);
 
-  if (auth === null) return null;
+  if (auth === null)
+    return (
+      <div className="center-screen">
+        <div className="gate" style={{ textAlign: 'center' }}>
+          <Logo size={150} />
+          {down && (
+            <>
+              <p role="alert">Tanca ne répond pas. Vérifie ta connexion.</p>
+              <button className="btn primary lg" onClick={() => setAttempt(attempt + 1)}>
+                Réessayer
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
   if (!auth) return <Gate onDone={() => setAuth(true)} />;
 
   const m = path.match(/^\/r\/([A-Za-z0-9]+)/);

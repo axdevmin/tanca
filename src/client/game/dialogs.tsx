@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { COSTS, tradeRate } from '../../shared/engine';
 import { handLimit } from '../../shared/ck';
 import type { Ack } from '../../shared/api';
@@ -24,14 +24,15 @@ type Act = (a: Action) => Promise<Ack>;
 /** Cartes en jeu dans cette partie : les marchandises n'existent qu'avec Cités et Remparts. */
 const kindsOf = (view: GameView): readonly Card[] => (view.ck ? CARDS : RESOURCES);
 
-export function ResPicker<T extends Card = Resource>({ value, onPick, disabled, kinds }: { value: T | null; onPick: (r: T) => void; disabled?: (r: T) => boolean; kinds?: readonly T[] }) {
+export function ResPicker<T extends Card = Resource>({ value, onPick, disabled, kinds, note }: { note?: (r: T) => string; value: T | null; onPick: (r: T) => void; disabled?: (r: T) => boolean; kinds?: readonly T[] }) {
   const list = kinds ?? (RESOURCES as readonly Card[] as readonly T[]);
   return (
     <div className="res-pick" style={list.length === 5 ? undefined : { gridTemplateColumns: `repeat(${Math.min(4, list.length)}, 1fr)` }}>
       {list.map((r) => (
-        <button key={r} type="button" className={value === r ? 'on' : ''} onClick={() => onPick(r)} disabled={disabled?.(r)}>
+        <button key={r} type="button" aria-pressed={value === r} className={value === r ? 'on' : ''} onClick={() => onPick(r)} disabled={disabled?.(r)}>
           <Swatch r={r} />
           {RESOURCE_LABEL[r]}
+          {note && <small>{note(r)}</small>}
         </button>
       ))}
     </div>
@@ -55,7 +56,7 @@ export function DiscardDialog({ view, need, act }: { view: GameView; need: numbe
             <span className="grow">
               {RESOURCE_LABEL[r]} <span className="faint">({hand[r] ?? 0})</span>
             </span>
-            <Stepper value={pick[r] ?? 0} max={hand[r] ?? 0} onChange={(n) => setPick({ ...pick, [r]: n })} />
+            <Stepper what={RESOURCE_LABEL[r]} value={pick[r] ?? 0} max={Math.min(hand[r] ?? 0, need - total + (pick[r] ?? 0))} onChange={(n) => setPick({ ...pick, [r]: n })} />
           </div>
         ))}
       </div>
@@ -93,7 +94,7 @@ export function GoldDialog({ view, need, act }: { view: GameView; need: number; 
             <span className="grow">
               {RESOURCE_LABEL[r]} <span className="faint">(banque : {view.bank[r]})</span>
             </span>
-            <Stepper value={pick[r]} max={Math.min(view.bank[r], want - total + pick[r])} onChange={(n) => setPick({ ...pick, [r]: n })} />
+            <Stepper what={RESOURCE_LABEL[r]} value={pick[r]} max={Math.min(view.bank[r], want - total + pick[r])} onChange={(n) => setPick({ ...pick, [r]: n })} />
           </div>
         ))}
       </div>
@@ -148,10 +149,10 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
   return (
     <Modal title="Échanger" onClose={onClose} wide>
       <div className="tabs" style={{ padding: 0 }}>
-        <button className={`tab ${tab === 'bank' ? 'on' : ''}`} onClick={() => setTab('bank')}>
+        <button aria-pressed={tab === 'bank'} className={`tab ${tab === 'bank' ? 'on' : ''}`} onClick={() => setTab('bank')}>
           Banque et ports
         </button>
-        <button className={`tab ${tab === 'players' ? 'on' : ''}`} onClick={() => setTab('players')} disabled={others === 0}>
+        <button aria-pressed={tab === 'players'} className={`tab ${tab === 'players' ? 'on' : ''}`} onClick={() => setTab('players')} disabled={others === 0}>
           Avec les joueurs
         </button>
       </div>
@@ -159,22 +160,21 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
       {tab === 'bank' ? (
         <div className="col" style={{ gap: 14 }}>
           <div className="field">
-            <label>Je donne</label>
-            <ResPicker kinds={kinds} value={give} onPick={(r) => (setGive(r), setCount(1))} disabled={(r) => (hand[r] ?? 0) < tradeRate(view, me, r)} />
+            <span className="legend">Je donne</span>
+            <ResPicker note={(r) => `${tradeRate(view, me, r)} pour 1`} kinds={kinds} value={give} onPick={(r) => (setGive(r), setCount(1))} disabled={(r) => (hand[r] ?? 0) < tradeRate(view, me, r)} />
             <span className="faint" style={{ fontSize: 15 }}>
-              Taux :{' '}
-              {kinds.map((r) => `${RESOURCE_LABEL[r]} ${tradeRate(view, me, r)}:1`).join(' · ')}
+              {kinds.some((r) => (hand[r] ?? 0) >= tradeRate(view, me, r)) ? 'Un port rend l’échange moins cher.' : 'Tu n’as pas assez de cartes identiques pour échanger avec la banque. Essaie avec les joueurs.'}
             </span>
           </div>
           <div className="field">
-            <label>Je reçois</label>
+            <span className="legend">Je reçois</span>
             <ResPicker kinds={kinds} value={get} onPick={setGet} disabled={(r) => r === give || !view.bank[r]} />
           </div>
           <div className="row">
             <span className="grow muted">
               {give && get ? `${rate * count} ${RESOURCE_LABEL[give].toLowerCase()} → ${count} ${RESOURCE_LABEL[get].toLowerCase()}` : 'Choisis les deux ressources.'}
             </span>
-            <Stepper value={count} min={1} max={maxCount} onChange={setCount} />
+            <Stepper what="nombre d’échanges" value={count} min={1} max={maxCount} onChange={setCount} />
           </div>
           <button
             className="btn primary lg"
@@ -193,31 +193,19 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
         </div>
       ) : (
         <div className="col" style={{ gap: 14 }}>
-          <div className="row" style={{ alignItems: 'flex-start', gap: 20, flexWrap: 'wrap' }}>
-            <div className="grow" style={{ minWidth: 220 }}>
-              <div className="field">
-                <label>Je donne</label>
-              </div>
-              {kinds.map((r) => (
-                <div key={r} className="res-row">
-                  <Swatch r={r} />
-                  <span className="grow">{RESOURCE_LABEL[r]}</span>
-                  <Stepper value={offerGive[r] ?? 0} max={hand[r] ?? 0} onChange={(n) => setOfferGive({ ...offerGive, [r]: n })} />
-                </div>
-              ))}
-            </div>
-            <div className="grow" style={{ minWidth: 220 }}>
-              <div className="field">
-                <label>Je veux</label>
-              </div>
-              {kinds.map((r) => (
-                <div key={r} className="res-row">
-                  <Swatch r={r} />
-                  <span className="grow">{RESOURCE_LABEL[r]}</span>
-                  <Stepper value={offerGet[r] ?? 0} max={9} onChange={(n) => setOfferGet({ ...offerGet, [r]: n })} />
-                </div>
-              ))}
-            </div>
+          <div className="trade-grid">
+            <span />
+            <strong>Je donne</strong>
+            <strong>Je veux</strong>
+            {kinds.map((r) => (
+              <Fragment key={r}>
+                <span className="name">
+                  <Swatch r={r} /> {RESOURCE_LABEL[r]}
+                </span>
+                <Stepper what={`${RESOURCE_LABEL[r]} à donner`} value={offerGive[r] ?? 0} max={offerGet[r] ? 0 : (hand[r] ?? 0)} onChange={(n) => setOfferGive({ ...offerGive, [r]: n })} />
+                <Stepper what={`${RESOURCE_LABEL[r]} à recevoir`} value={offerGet[r] ?? 0} max={offerGive[r] ? 0 : 9} onChange={(n) => setOfferGet({ ...offerGet, [r]: n })} />
+              </Fragment>
+            ))}
           </div>
           <label className="row" style={{ gap: 10, cursor: 'pointer', alignItems: 'flex-start' }}>
             <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} style={{ marginTop: 3, accentColor: 'var(--accent)' }} />
@@ -242,7 +230,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
               } else notify(r.error ?? 'Erreur', true);
             }}
           >
-            Proposer l'échange
+            {!resTotal(offerGive) || !resTotal(offerGet) ? 'Choisis ce que tu donnes et veux' : "Proposer l'échange"}
           </button>
         </div>
       )}
@@ -302,6 +290,7 @@ export function OfferPanel({ view, act, notify }: { view: GameView; act: Act; no
         </div>
       ) : (
         <div className="row">
+          {t.responses[me] === undefined && !canAccept && <span className="faint grow">Il te manque des cartes.</span>}
           {t.responses[me] !== undefined && <span className="faint grow">{t.responses[me] ? 'Tu as accepté.' : 'Tu as refusé.'}</span>}
           <button className="btn sm" onClick={() => run({ type: 'respondTrade', accept: false })}>
             Refuser

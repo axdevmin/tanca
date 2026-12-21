@@ -6,7 +6,7 @@ import { isLand, isSea } from '../../shared/scenarios';
 import { CARDS, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, navigate, remaining, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
-import { Cost, Icon, Logo, Modal, Toast } from '../ui';
+import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
@@ -30,7 +30,14 @@ function afford(hand: ResMap | null, cost: Partial<ResMap>) {
   return !!hand && CARDS.every((r) => (hand[r] ?? 0) >= (cost[r] ?? 0));
 }
 
-export function Game({ room, payload, chat, act, pause, say, connected }: Props) {
+export function Game({ room, payload, chat, act: send, pause, say, connected }: Props) {
+  // Un double appui ne doit pas envoyer deux coups.
+  const flying = useRef(false);
+  const act: Act = (a) => {
+    if (flying.current) return new Promise(() => {});
+    flying.current = true;
+    return send(a).finally(() => (flying.current = false));
+  };
   const view = payload.view;
   const me = view.me;
   const meP = me !== null ? view.players[me] : null;
@@ -55,7 +62,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
   const notify = (text: string, err = false) => {
     setToast({ text, err });
     window.clearTimeout((notify as unknown as { t?: number }).t);
-    (notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(null), 3200);
+    (notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(null), Math.max(3200, text.length * 65));
   };
   const run = async (a: Action) => {
     const r = await act(a);
@@ -66,13 +73,13 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
   // ───── Plateau 3D ─────
   const boardEl = useRef<HTMLDivElement>(null);
   const boardView = useRef<BoardView | null>(null);
-  const handlers = useRef({ onVertex: (_: number) => {}, onEdge: (_: number) => {}, onTile: (_: number) => {} });
+  const handlers = useRef({ onVertex: (_: number, _t?: boolean) => {}, onEdge: (_: number, _t?: boolean) => {}, onTile: (_: number, _t?: boolean) => {} });
 
   useEffect(() => {
     const bv = new BoardView(boardEl.current!, {
-      onVertex: (id) => handlers.current.onVertex(id),
-      onEdge: (id) => handlers.current.onEdge(id),
-      onTile: (id) => handlers.current.onTile(id),
+      onVertex: (id, t) => handlers.current.onVertex(id, t),
+      onEdge: (id, t) => handlers.current.onEdge(id, t),
+      onTile: (id, t) => handlers.current.onTile(id, t),
     });
     bv.onSelectTile = setSelectedTile;
     boardView.current = bv;
@@ -150,8 +157,25 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
     if (build) setPick(null);
   }, [build]);
 
+  /** Au doigt, on vise d'abord : le coup ne part qu'une fois confirmé, ou au second appui. */
+  const [aim, setAim] = useState<{ on: 'onVertex' | 'onEdge' | 'onTile'; id: number } | null>(null);
+  useEffect(() => setAim(null), [mode]);
+  useEffect(() => boardView.current?.setAim(aim?.id ?? null), [aim]);
+  const confirmAim = () => {
+    if (!aim) return;
+    setAim(null);
+    handlers.current[aim.on](aim.id);
+  };
+  const aimFirst = (on: 'onVertex' | 'onEdge' | 'onTile', id: number, touch?: boolean) => {
+    if (!touch || boardPick?.step || (build === 'moveShip' && moveFrom === null)) return false;
+    if (aim?.id === id) confirmAim();
+    else setAim({ on, id });
+    return true;
+  };
+
   handlers.current = {
-    onVertex: async (id) => {
+    onVertex: async (id, touch) => {
+      if (aimFirst('onVertex', id, touch)) return;
       if (boardPick) return void (boardPick.options.includes(id) && boardPick.onPick(id));
       if (mode.kind === 'settlement') {
         if (await run({ type: 'placeSettlement', vertex: id })) setBuild(null);
@@ -159,7 +183,8 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
         if (await run({ type: 'buildCity', vertex: id })) setBuild(null);
       }
     },
-    onEdge: async (id) => {
+    onEdge: async (id, touch) => {
+      if (aimFirst('onEdge', id, touch)) return;
       if (boardPick) return void (boardPick.options.includes(id) && boardPick.onPick(id));
       if (mode.kind !== 'road') return;
       if (build === 'moveShip') {
@@ -172,7 +197,8 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
       const ok = await run(asShip ? { type: 'placeShip', edge: id } : { type: 'placeRoad', edge: id });
       if (ok && view.phase === 'main' && !view.pending) setBuild(null);
     },
-    onTile: (tile) => {
+    onTile: (tile, touch) => {
+      if (aimFirst('onTile', tile, touch)) return;
       if (boardPick) return void (boardPick.options.includes(tile) && boardPick.onPick(tile));
       if (mode.kind !== 'robber' || me === null) return;
       const list = robberVictims(view, tile, me);
@@ -285,6 +311,18 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
   const [menu, setMenu] = useState(false);
   /** Téléphone : volet des joueurs, du journal et de la discussion. */
   const [details, setDetails] = useState(false);
+  const closer = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (details) closer.current?.focus();
+    else if (wasOpen.current) opener.current?.focus();
+    wasOpen.current = details;
+  }, [details]);
+  useCloseWatcher(details, () => setDetails(false));
+  useCloseWatcher(menu, () => setMenu(false));
+  useCloseWatcher(!!panel, () => setPanel(null));
+  const [result, setResult] = useState(true);
   const [seenChat, setSeenChat] = useState(chat.length);
   useEffect(() => {
     if (details) setSeenChat(chat.length);
@@ -362,7 +400,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
             </button>
           ))}
         </div>
-        <button className="btn ghost icon narrow-only" style={{ position: 'relative' }} onClick={() => setDetails(true)} aria-label="Joueurs, journal et discussion" aria-expanded={details}>
+        <button ref={opener} className="btn ghost icon narrow-only" style={{ position: 'relative' }} onClick={() => setDetails(true)} aria-label="Joueurs, journal et discussion" aria-expanded={details}>
           <Icon name="menu" size={22} />
           {chat.length > seenChat && <span className="badge">{chat.length - seenChat}</span>}
         </button>
@@ -424,6 +462,11 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
             {tile.id === view.robber && <span className="muted"> · sous la brume</span>}
           </div>
         )}
+        {view.log.length > 0 && !paused && !view.trade && (
+          <button className="floating board-note" onClick={() => setDetails(true)}>
+            <span>{view.log[view.log.length - 1].text}</span>
+          </button>
+        )}
         {(view.dice || rolling) && (
           <div className="floating board-dice">
             <Dice dice={view.dice} rolling={rolling} red={!!view.ck} />
@@ -450,6 +493,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
           <div className={`hand-res ${view.ck ? 'ck' : ''}`} aria-label="Ta main">
             {(view.ck ? CARDS : RESOURCES).map((r) => (
               <div key={r} className={`res-card ${r} ${hand[r] ? '' : 'zero'} ${bumped.has(r) ? 'bump' : ''}`} style={{ '--c': `var(--r-${r})` } as CSSProperties}>
+                <Art name={r} />
                 <span className="n">{hand[r] ?? 0}</span>
                 <span className="lbl">{RESOURCE_LABEL[r]}</span>
               </div>
@@ -466,7 +510,22 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
           </div>
         )}
 
-        <div className="hand-actions">
+        {aim && (
+          <div className="hand-actions">
+            <button className="btn lg" onClick={() => setAim(null)}>
+              Viser ailleurs
+            </button>
+            <button className="btn primary lg" onClick={confirmAim}>
+              {aim.on === 'onTile' ? 'Déplacer ici' : boardPick || build === 'moveShip' ? 'Choisir ici' : 'Poser ici'}
+            </button>
+          </div>
+        )}
+        <div className="hand-actions" hidden={!!aim}>
+          {view.phase === 'ended' && !result && (
+            <button className="btn primary lg" onClick={() => setResult(true)}>
+              Voir le résultat
+            </button>
+          )}
           {myTurn && view.phase === 'main' && !view.rolled && !view.pending && (
             <button className="btn primary lg" onClick={() => run({ type: 'roll' })}>
               {view.fateCount !== null && view.fateCount !== undefined ? 'Tirer une carte' : 'Lancer les dés'}
@@ -480,7 +539,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
                 </button>
                 {menu && <button className="menu-back" onClick={() => setMenu(false)} aria-label="Fermer le menu" tabIndex={-1} />}
                 {menu && (
-                  <div className="menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}>
+                  <div className="menu" role="menu">
                     {buildItems.map((b) => (
                       <button
                         key={b.kind}
@@ -493,6 +552,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
                           else setBuild(b.kind);
                         }}
                       >
+                        <Art name={b.kind === 'dev' ? 'card' : b.kind === 'moveShip' ? 'ship' : b.kind} />
                         <span>
                           <strong>{b.label}</strong>
                           <small>{b.ok ? (b.left !== undefined ? `${b.left} en réserve` : '') : lacking(hand, b.cost) || (b.left === 0 ? 'Plus de pièces en réserve' : 'Aucun emplacement possible')}</small>
@@ -502,6 +562,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
                     ))}
                     {ckItems.map((b) => (
                       <button key={b.label} className="menu-item" role="menuitem" disabled={!b.ok} title={b.hint} onClick={() => (setMenu(false), setBuild(null), b.go())}>
+                        <Art name={b.label === 'Rempart' ? 'wall' : 'knight'} />
                         <span>
                           <strong>{b.label}</strong>
                           <small>{b.ok ? b.note : lacking(hand, b.cost) || b.hint || 'Impossible pour l’instant'}</small>
@@ -525,10 +586,10 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
         </div>
       </section>
 
-      <aside className={`g-side ${details ? 'open' : ''}`} aria-label="Joueurs, journal et discussion" onKeyDown={(e) => e.key === 'Escape' && setDetails(false)}>
+      <aside className={`g-side ${details ? 'open' : ''}`} aria-label="Joueurs, journal et discussion">
         <div className="side-head">
           <h2 className="grow clip">{room.name}</h2>
-          <button className="btn ghost icon" onClick={() => setDetails(false)} aria-label="Retour au plateau">
+          <button ref={closer} className="btn ghost icon" onClick={() => setDetails(false)} aria-label="Retour au plateau">
             <Icon name="x" />
           </button>
         </div>
@@ -542,7 +603,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
         <div className="side-section" style={{ gap: 2 }}>
           <strong className="wide-only clip">{room.name}</strong>
           <span className="muted">
-            {turnText} · {turnLabel(room)} · {room.vp} points pour gagner
+            {turnText} · {turnLabel(room)} · {room.vp} points pour gagner. {view.phase !== 'ended' && 'Le délai passé, Tanca joue à la place du retardataire.'}
           </span>
         </div>
 
@@ -562,9 +623,11 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
                       {seat?.bot && <span className="bot-chip">bot {BOT_LEVEL_LABEL[seat.bot]}</span>}
                       {seat?.online && !seat.bot && <span className="online" title="En ligne" />}
                     </div>
-                    <div className="meta">
-                      <span style={active ? { color: 'var(--accent)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
-                    </div>
+                    {(active || !seat?.bot) && (
+                      <div className="meta">
+                        <span style={active ? { color: 'var(--accent)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
+                      </div>
+                    )}
                     <div className="meta">
                       <span title="Cartes ressource">{p.resourceCount} cartes</span>
                       {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title="Cartes développement">{p.devCount} dév.</span>}
@@ -611,7 +674,7 @@ export function Game({ room, payload, chat, act, pause, say, connected }: Props)
       {modal === 'trade' && <TradeDialog view={view} act={act} notify={notify} onClose={() => setModal(null)} defaultAuto={!live} />}
       {modal === 'rules' && <RulesDialog onClose={() => setModal(null)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
-      {view.phase === 'ended' && <Victory view={view} />}
+      {view.phase === 'ended' && result && <Victory view={view} onClose={() => setResult(false)} />}
       {toast && <Toast key={toast.text} text={toast.text} err={toast.err} />}
     </div>
   );
@@ -654,6 +717,7 @@ function knightItems(view: GameView, me: number, hand: ResMap | null, run: (a: A
       go: () =>
         pick({
           title: 'Choisis le chevalier à déplacer',
+          step: true,
           kind: 'vertex',
           high: true,
           options: movers,
@@ -751,7 +815,7 @@ function Feed({ view, chat, say }: { view: GameView; chat: ChatMessage[]; say: (
                 <span className="txt">{m.text}</span>
               </div>
             ))}
-        {tab === 'chat' && chat.length === 0 && <span className="faint">Personne n'a encore rien dit.</span>}
+        {tab === 'chat' && chat.length === 0 && <span className="faint">Personne n’a encore écrit. Lance la conversation.</span>}
       </div>
       {tab === 'chat' && (
         <form
@@ -793,12 +857,10 @@ function ResumeLink({ roomId }: { roomId: string }) {
   );
 }
 
-function Victory({ view }: { view: GameView }) {
-  const [open, setOpen] = useState(true);
-  if (!open) return null;
+function Victory({ view, onClose }: { view: GameView; onClose: () => void }) {
   const ranking = view.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.points - a.points);
   return (
-    <Modal onClose={() => setOpen(false)}>
+    <Modal onClose={onClose}>
       <div className="col winner" style={{ gap: 14 }}>
         <Logo size={110} />
         <div className="crown">{view.players[view.winner!].name}</div>

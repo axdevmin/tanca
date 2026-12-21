@@ -39,6 +39,8 @@ export interface BoardPick {
   kind: 'vertex' | 'edge' | 'tile';
   options: number[];
   high?: boolean;
+  /** Étape intermédiaire : rien n'est encore joué, inutile de confirmer. */
+  step?: boolean;
   onPick: (id: number) => void;
 }
 
@@ -237,6 +239,7 @@ export function ProgressPanel({
         return board(
           {
             title: 'Inventeur : choisis le premier jeton',
+            step: true,
             kind: 'tile',
             options: ok,
             onPick: (a) =>
@@ -293,6 +296,7 @@ export function ProgressPanel({
         return board(
           {
             title: 'Forgeron : choisis un chevalier à promouvoir',
+            step: spots.length > 1,
             kind: 'vertex',
             high: true,
             options: spots,
@@ -396,11 +400,11 @@ function AlchemistDialog({ onPick, onClose }: { onPick: (d: [number, number]) =>
     <Modal title="Alchimiste : choisis les dés" onClose={onClose}>
       <div className="res-row">
         <span className="grow">Dé rouge (compte aussi pour les portes)</span>
-        <Stepper value={d[0]} min={1} max={6} onChange={(n) => setD([n, d[1]])} />
+        <Stepper what="dé rouge" value={d[0]} min={1} max={6} onChange={(n) => setD([n, d[1]])} />
       </div>
       <div className="res-row">
         <span className="grow">Dé jaune</span>
-        <Stepper value={d[1]} min={1} max={6} onChange={(n) => setD([d[0], n])} />
+        <Stepper what="dé jaune" value={d[1]} min={1} max={6} onChange={(n) => setD([d[0], n])} />
       </div>
       <button className="btn primary lg" onClick={() => onPick(d)}>
         Lancer {d[0] + d[1]}
@@ -474,7 +478,7 @@ function CardChooser({ title, text, kinds, from, want, action, onDone }: { title
               <span className="grow">
                 {RESOURCE_LABEL[k]} <span className="faint">({from[k]})</span>
               </span>
-              <Stepper value={sel[k] ?? 0} max={Math.min(from[k] ?? 0, want - total + (sel[k] ?? 0))} onChange={(n) => setSel({ ...sel, [k]: n })} />
+              <Stepper what={RESOURCE_LABEL[k]} value={sel[k] ?? 0} max={Math.min(from[k] ?? 0, want - total + (sel[k] ?? 0))} onChange={(n) => setSel({ ...sel, [k]: n })} />
             </div>
           ))}
       </div>

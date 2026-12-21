@@ -9,18 +9,27 @@ import { Icon, Logo, Modal, Wordmark } from '../ui';
 
 export function Lobby() {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState<RoomSummary | null>(null);
   const [admin, setAdmin] = useState<RoomSummary | null>(null);
   const mine = creds.allSeats();
 
   useEffect(() => {
-    const load = () => listRooms().then((r) => setRooms(r.filter(Boolean)));
+    const load = () =>
+      listRooms()
+        .then((r) => (setRooms(r.filter(Boolean)), setFailed(false)))
+        .catch(() => setFailed(true));
     load();
     // Le hall se met à jour tout seul quand un salon bouge.
     const s = io({ withCredentials: true });
     s.on('lobby', load);
+    // Après une coupure, ou au retour dans l'app, la liste a pu vieillir.
+    s.io.on('reconnect', load);
+    const back = () => !document.hidden && load();
+    document.addEventListener('visibilitychange', back);
     return () => {
+      document.removeEventListener('visibilitychange', back);
       s.disconnect();
     };
   }, []);
@@ -57,7 +66,11 @@ export function Lobby() {
         </button>
       </header>
 
-      <InstallBanner />
+      {failed && (
+        <div className="notice" role="alert">
+          Tanca ne répond pas : la liste peut être en retard. Elle se remettra à jour toute seule.
+        </div>
+      )}
 
       {rooms === null ? (
         <div className="col" aria-busy="true" aria-label="Chargement des parties">
@@ -76,21 +89,22 @@ export function Lobby() {
               </div>
             </section>
           )}
+          {(running.length > 0 || !toPlay.length) && (
           <section>
             <h2>{toPlay.length ? 'Tes autres parties' : 'Tes parties'}</h2>
             {running.length ? (
               rows(running)
             ) : (
               <div className="empty">
-                <span>{toPlay.length ? 'Rien d’autre en cours.' : 'Aucune partie en cours. Crée un salon, choisis les sièges et complète la table avec des bots si tu veux jouer tout de suite.'}</span>
-                {!toPlay.length && (
-                  <button className="btn" onClick={() => setCreating(true)}>
+                <img src="/art/ile.webp" alt="" width={220} height={183} style={{ alignSelf: 'center' }} />
+                <span>Aucune partie en cours. Crée un salon, choisis les sièges et complète la table avec des bots si tu veux jouer tout de suite.</span>
+                                  <button className="btn" onClick={() => setCreating(true)}>
                     Créer un salon
                   </button>
-                )}
               </div>
             )}
           </section>
+          )}
           <section>
             <h2>Salons à rejoindre</h2>
             {joinable.length ? rows(joinable) : <div className="empty">Aucun salon n’attend de joueur.</div>}
@@ -109,6 +123,8 @@ export function Lobby() {
           )}
         </main>
       )}
+
+      <InstallBanner />
 
       <footer>
         <button className="btn ghost sm" style={{ marginLeft: -14 }} onClick={() => api('POST', '/api/logout').then(() => location.reload())}>
@@ -135,7 +151,8 @@ const SeatDots = ({ r }: { r: RoomSummary }) => (
 
 function TurnCard({ r, onOpen, small }: { r: RoomSummary; onOpen: () => void; small: boolean }) {
   return (
-    <article className={`turn-card ${small ? 'small' : ''}`}>
+    <article className={`turn-card ${small ? 'small' : 'big'}`}>
+      {!small && <img className="isle" src="/art/ile.webp" alt="" />}
       <div className="when">
         <strong>À toi de jouer</strong>
         {r.deadline && <span>{remaining(r.deadline - Date.now(), r.mode === 'live')} restantes</span>}
@@ -226,7 +243,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <RoomFields v={v} set={(p) => setV({ ...v, ...p })} />
-        {err && <div className="error">{err}</div>}
+        {err && <div className="error" role="alert">{err}</div>}
         <button className="btn primary lg stick" disabled={!name.trim() || (pw.length > 0 && pw.length < 3) || busy}>
           Créer et choisir mon siège
         </button>
@@ -238,14 +255,17 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
 export function JoinRoom({ room, onClose }: { room: { id: string; name: string }; onClose?: () => void }) {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
+    setBusy(true);
     try {
       const r = await api<{ access: string }>('POST', `/api/rooms/${room.id}/access`, { password: pw });
       creds.setAccess(room.id, r.access);
       if (location.pathname === `/r/${room.id}`) location.reload();
       else navigate(`/r/${room.id}`);
     } catch (e) {
+      setBusy(false);
       setErr((e as Error).message);
     }
   }
@@ -256,8 +276,8 @@ export function JoinRoom({ room, onClose }: { room: { id: string; name: string }
           <label htmlFor="jp">Mot de passe du salon</label>
           <input id="jp" className="input" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
         </div>
-        {err && <div className="error">{err}</div>}
-        <button className="btn primary lg" disabled={!pw}>
+        {err && <div className="error" role="alert">{err}</div>}
+        <button className="btn primary lg" disabled={!pw || busy}>
           Entrer dans le salon
         </button>
       </form>

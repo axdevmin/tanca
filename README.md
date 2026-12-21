@@ -22,12 +22,14 @@ Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différ�
 
 | Couche | Choix | Pourquoi |
 | --- | --- | --- |
-| Plateau | **Three.js** | Île low-poly en vraie 3D : relief, ombres, animations (pose des pièces, production, brume), caméra orbitale. |
+| Plateau | **Three.js** | Île façon maquette en vraie 3D : relief, ombres, animations (pose des pièces, production, brume), caméra orbitale. |
 | Interface | React 19 + Vite | Beaucoup d'état d'interface (échanges, défausse, cartes…) ; React reste le plus simple à maintenir. |
 | Temps réel | Socket.IO | Mises à jour instantanées quand deux joueurs sont en ligne ; rien ne dépend de la connexion pour le jeu différé. |
 | Serveur | Node 24 + Express 5 | Un seul processus, qui sert aussi le client. |
 | Données | SQLite intégré à Node (`node:sqlite`) | Aucune dépendance native : l'image se construit en amd64 comme en arm64. |
 | Règles | `src/shared/engine.ts`, pur et testé | La même logique sert au serveur (autorité) et au client (où proposer de construire). |
+
+L'identité visuelle et ses règles sont décrites dans [DESIGN.md](DESIGN.md).
 
 ## Développement
 

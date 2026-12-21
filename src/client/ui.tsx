@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { CARDS, COMMODITIES, RESOURCE_LABEL, type Card, type ResMap } from '../shared/types';
+import { CARDS, RESOURCE_LABEL, type Card, type ResMap } from '../shared/types';
 
 const PATHS: Record<string, ReactNode> = {
   board: (
@@ -121,21 +121,40 @@ export function Cost({ cost }: { cost: Partial<ResMap> }) {
   );
 }
 
-/** Pastille d'une carte ; les marchandises sont rondes. */
-export function Swatch({ r }: { r: Card }) {
-  return <span className={`res-swatch ${(COMMODITIES as readonly string[]).includes(r) ? 'com' : ''}`} style={{ background: `var(--r-${r})` }} />;
-}
+/** Illustration rendue avec le moteur du plateau (scripts/illustrations.ts). */
+export const Art = ({ name }: { name: string }) => <img src={`/art/${name}.webp`} alt="" draggable={false} />;
 
-export function Stepper({ value, onChange, max = 19, min = 0 }: { value: number; onChange: (n: number) => void; max?: number; min?: number }) {
+/** Une ressource ou une marchandise ; son nom est toujours écrit à côté. */
+export const Swatch = ({ r }: { r: Card }) => <img className="res-swatch" src={`/art/${r}.webp`} alt="" draggable={false} />;
+
+export function Stepper({ value, onChange, max = 19, min = 0, what = '' }: { what?: string; value: number; onChange: (n: number) => void; max?: number; min?: number }) {
   return (
     <div className="stepper">
-      <button type="button" className="btn" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label="Moins">
+      <button type="button" className="btn" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label={`Moins ${what}`.trim()}>
         <Icon name="minus" size={16} />
       </button>
-      <span className="val">{value}</span>
-      <button type="button" className="btn" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label="Plus">
+      <span className="val" aria-live="polite">{value}</span>
+      <button type="button" className="btn" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label={`Plus ${what}`.trim()}>
         <Icon name="plus" size={16} />
       </button>
     </div>
   );
+}
+
+/** Ferme un volet avec Échap ou le geste retour d'Android, là où le navigateur le permet. */
+export function useCloseWatcher(open: boolean, onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const W = (window as unknown as { CloseWatcher?: new () => { onclose: (() => void) | null; destroy(): void } }).CloseWatcher;
+    if (W) {
+      const w = new W();
+      w.onclose = () => close.current();
+      return () => w.destroy();
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close.current();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [open]);
 }

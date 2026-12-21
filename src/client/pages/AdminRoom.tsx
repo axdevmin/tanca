@@ -77,6 +77,7 @@ export function AdminRoom({ room, onClose }: { room: RoomSummary; onClose: () =>
           <div className="field">
             <label htmlFor="ap">Mot de passe actuel</label>
             <input id="ap" className="input" autoFocus autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <span className="faint">Demandé pour enregistrer ou supprimer : tu n’as pas créé ce salon depuis cet appareil.</span>
           </div>
         )}
         {room.status !== 'ended' && (
@@ -89,6 +90,7 @@ export function AdminRoom({ room, onClose }: { room: RoomSummary; onClose: () =>
               <div className="field grow" style={{ minWidth: 200 }}>
                 <label htmlFor="aw">{room.locked ? 'Nouveau mot de passe' : 'Mot de passe'}</label>
                 <input id="aw" className="input" autoComplete="off" placeholder={room.locked ? 'Inchangé' : 'Aucun, salon ouvert'} disabled={open} value={open ? '' : newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+                {!open && newPassword.length > 0 && newPassword.length < 3 && <span className="faint">3 caractères au moins.</span>}
                 {room.locked && owner && (
                   <label className="row" style={{ gap: 8, fontWeight: 400 }}>
                     <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} /> Retirer le mot de passe
