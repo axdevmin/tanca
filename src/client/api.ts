@@ -103,7 +103,19 @@ export function ago(ts: number | null | undefined, now = Date.now()): string {
   return d === 1 ? 'hier' : `il y a ${d} jours`;
 }
 
-export function remaining(ms: number): string {
+/** « 1 min 30 par tour » ou « un tour toutes les 24 h ». */
+export function turnLabel(r: { mode: 'live' | 'async'; turnSeconds: number }): string {
+  if (r.mode === 'async') return `un tour toutes les ${Math.round(r.turnSeconds / 3600)} h`;
+  const m = Math.floor(r.turnSeconds / 60);
+  const sec = r.turnSeconds % 60;
+  return `${m ? `${m} min` : ''}${sec ? ` ${sec} s` : ''} par tour`.trim();
+}
+
+export function remaining(ms: number, live = false): string {
+  if (live) {
+    const t = Math.max(0, Math.ceil(ms / 1000));
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  }
   if (ms <= 0) return '0 min';
   const h = Math.floor(ms / 3600000);
   const m = Math.floor((ms % 3600000) / 60000);

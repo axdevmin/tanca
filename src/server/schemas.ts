@@ -24,19 +24,27 @@ export const actionSchema: z.ZodType<Action> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('moveRobber'), tile: id, victim: id.nullable().optional() }),
   z.object({ type: z.literal('discard'), resources: resMap }),
   z.object({ type: z.literal('bankTrade'), give: res, get: res, count: z.number().int().min(1).max(10).optional() }),
-  z.object({ type: z.literal('offerTrade'), give: resMap, get: resMap }),
+  z.object({ type: z.literal('offerTrade'), give: resMap, get: resMap, auto: z.boolean().optional() }),
   z.object({ type: z.literal('respondTrade'), accept: z.boolean() }),
   z.object({ type: z.literal('confirmTrade'), with: id }),
   z.object({ type: z.literal('cancelTrade') }),
   z.object({ type: z.literal('endTurn') }),
 ]);
 
-export const createRoomSchema = z.object({
-  name: z.string().trim().min(1).max(40),
-  password: z.string().min(3).max(100),
-  seats: z.number().int().min(2).max(4),
-  turnHours: z.number().int().min(1).max(72),
-});
+export const createRoomSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    password: z.string().min(3).max(100),
+    /** Un élément par siège : humain ou niveau de bot. */
+    seats: z.array(z.enum(['human', 'easy', 'medium', 'hard'])).min(2).max(4),
+    mode: z.enum(['live', 'async']),
+    /** Durée d'un tour : 30 s à 10 min en direct, 1 h à 72 h en différé. */
+    turnSeconds: z.number().int().min(30).max(72 * 3600),
+    board: z.enum(['random', 'classic']),
+    vp: z.number().int().min(5).max(20),
+  })
+  .refine((r) => r.seats.includes('human'), { message: 'Il faut au moins un joueur humain.' })
+  .refine((r) => (r.mode === 'live' ? r.turnSeconds <= 600 : r.turnSeconds >= 3600), { message: 'Durée de tour incohérente avec le mode.' });
 
 export const claimSchema = z.object({ name: z.string().trim().min(1).max(20) });
 export const passwordSchema = z.object({ password: z.string().min(1).max(200) });

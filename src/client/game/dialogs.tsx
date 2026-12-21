@@ -85,7 +85,8 @@ export function VictimDialog({ view, victims, onPick, onClose }: { view: GameVie
   );
 }
 
-export function TradeDialog({ view, act, onClose, notify }: { view: GameView; act: Act; onClose: () => void; notify: (m: string, err?: boolean) => void }) {
+export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view: GameView; act: Act; onClose: () => void; notify: (m: string, err?: boolean) => void; defaultAuto: boolean }) {
+  const [auto, setAuto] = useState(defaultAuto);
   const me = view.me!;
   const hand = view.players[me].resources!;
   const [tab, setTab] = useState<'bank' | 'players'>('bank');
@@ -172,14 +173,23 @@ export function TradeDialog({ view, act, onClose, notify }: { view: GameView; ac
               ))}
             </div>
           </div>
-          <span className="faint" style={{ fontSize: 13 }}>
-            L'offre reste ouverte jusqu'à la fin de ton tour : les autres peuvent y répondre quand ils passent. Tu choisis ensuite avec qui conclure.
-          </span>
+          <label className="row" style={{ gap: 10, cursor: 'pointer', alignItems: 'flex-start' }}>
+            <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} style={{ marginTop: 3, accentColor: 'var(--accent)' }} />
+            <span>
+              <strong style={{ fontWeight: 600 }}>Conclure avec le premier qui accepte</strong>
+              <span className="faint" style={{ display: 'block', fontSize: 13 }}>
+                {auto
+                  ? "L'échange se fait dès qu'un joueur accepte, même si tu n'es plus là. Pratique en différé."
+                  : 'Tu choisiras toi-même avec qui conclure parmi ceux qui acceptent.'}{' '}
+                L'offre reste ouverte jusqu'à la fin de ton tour.
+              </span>
+            </span>
+          </label>
           <button
             className="btn primary lg"
             disabled={!resTotal(offerGive) || !resTotal(offerGet) || RESOURCES.some((r) => offerGive[r] && offerGet[r])}
             onClick={async () => {
-              const r = await act({ type: 'offerTrade', give: offerGive, get: offerGet });
+              const r = await act({ type: 'offerTrade', give: offerGive, get: offerGet, auto });
               if (r.ok) {
                 notify('Offre envoyée.');
                 onClose();
@@ -211,6 +221,7 @@ export function OfferPanel({ view, act, notify }: { view: GameView; act: Act; no
       <div className="row" style={{ fontSize: 14 }}>
         <span className="dot" style={{ background: from.color }} />
         <strong className="grow">{mine ? 'Ton offre' : `Offre de ${from.name}`}</strong>
+        {t.auto && <span className="chip">au premier qui accepte</span>}
       </div>
       <div className="row" style={{ fontSize: 14 }}>
         <span className="muted">{mine ? 'Tu donnes' : 'Tu reçois'}</span>

@@ -85,6 +85,8 @@ export interface TradeOffer {
   give: Partial<ResMap>;
   get: Partial<ResMap>;
   responses: Record<number, boolean>;
+  /** Conclure d'office avec le premier qui accepte : utile en différé. */
+  auto: boolean;
 }
 
 export interface LogEntry {
@@ -98,6 +100,7 @@ export interface LogEntry {
 export interface GameConfig {
   vpToWin: number;
   turnMs: number;
+  board: 'random' | 'classic';
 }
 
 export interface SetupStep {
@@ -144,7 +147,7 @@ export type Action =
   | { type: 'moveRobber'; tile: number; victim?: number | null }
   | { type: 'discard'; resources: Partial<ResMap> }
   | { type: 'bankTrade'; give: Resource; get: Resource; count?: number }
-  | { type: 'offerTrade'; give: Partial<ResMap>; get: Partial<ResMap> }
+  | { type: 'offerTrade'; give: Partial<ResMap>; get: Partial<ResMap>; auto?: boolean }
   | { type: 'respondTrade'; accept: boolean }
   | { type: 'confirmTrade'; with: number }
   | { type: 'cancelTrade' }

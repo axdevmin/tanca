@@ -194,3 +194,29 @@ describe('vue', () => {
     expect((v as unknown as Record<string, unknown>).rng).toBeUndefined();
   });
 });
+
+describe('plateau classique', () => {
+  it('est identique d’une partie à l’autre et sans 6/8 voisins', () => {
+    const a = createGame(players, 1, T0, { board: 'classic' });
+    const b = createGame(players, 999, T0, { board: 'classic' });
+    expect(a.board.tiles.map((t) => [t.terrain, t.number])).toEqual(b.board.tiles.map((t) => [t.terrain, t.number]));
+    expect(a.board.ports.map((p) => [p.kind, p.edge])).toEqual(b.board.ports.map((p) => [p.kind, p.edge]));
+    const hot = a.board.tiles.filter((t) => t.number === 6 || t.number === 8);
+    for (const x of hot) for (const y of hot) if (x !== y) expect(x.vertices.filter((v) => y.vertices.includes(v)).length).toBeLessThan(2);
+    expect(a.board.tiles.find((t) => t.q === 0 && t.r === 0)!.terrain).toBe('desert');
+  });
+});
+
+describe('échange automatique', () => {
+  it('se conclut dès la première acceptation', () => {
+    let s = setupDone();
+    s.rolled = true;
+    s.players[0].resources = { wood: 1, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+    s.players[1].resources = { wood: 0, brick: 0, sheep: 0, wheat: 1, ore: 0 };
+    s = applyAction(s, 0, { type: 'offerTrade', give: { wood: 1 }, get: { wheat: 1 }, auto: true }, T0).state;
+    s = applyAction(s, 1, { type: 'respondTrade', accept: true }, T0).state;
+    expect(s.trade).toBeNull();
+    expect(s.players[0].resources.wheat).toBe(1);
+    expect(s.players[1].resources.wood).toBe(1);
+  });
+});

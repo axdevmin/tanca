@@ -3,7 +3,8 @@ import { io, type Socket } from 'socket.io-client';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient, StatePayload } from '../../shared/api';
 import type { Action } from '../../shared/types';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS } from '../../shared/types';
-import { api, creds, navigate, roomHeaders } from '../api';
+import { api, creds, navigate, roomHeaders, turnLabel } from '../api';
+import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Game } from '../game/Game';
 import { Icon, Logo, Modal } from '../ui';
 import { JoinRoom } from './Lobby';
@@ -135,7 +136,8 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
         <div>
           <h1>{room.name}</h1>
           <small>
-            {room.seats.length} joueurs · un tour toutes les {room.turnHours} h ·{' '}
+            {room.seats.length} joueurs · {room.mode === 'live' ? 'en direct' : 'en différé'}, {turnLabel(room)} · {room.vp} points · plateau{' '}
+            {room.board === 'classic' ? 'classique' : 'aléatoire'} ·{' '}
             {missing ? `en attente de ${missing} joueur${missing > 1 ? 's' : ''}` : 'la partie démarre…'}
           </small>
         </div>
@@ -174,7 +176,8 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
                   <div style={{ fontWeight: 600 }}>{s.claimed ? s.name : 'Siège libre'}</div>
                   <div className="muted" style={{ fontSize: 13 }}>
                     {PLAYER_COLOR_NAMES[s.idx]}
-                    {s.online && (
+                    {s.bot && ` · bot ${BOT_LEVEL_LABEL[s.bot]}`}
+                    {s.online && !s.bot && (
                       <>
                         {' · '}
                         <span className="online" /> en ligne
@@ -188,7 +191,7 @@ function WaitingRoom({ room, onSeat, chat, say }: { room: RoomSummary; onSeat: (
                   Incarner ce joueur
                 </button>
               )}
-              {s.claimed && !isMine && (room.mySeat === null || room.mySeat === undefined) && (
+              {s.claimed && !s.bot && !isMine && (room.mySeat === null || room.mySeat === undefined) && (
                 <button className="btn sm ghost" onClick={() => setRecover(s.idx)}>
                   C'est moi, sur un autre appareil
                 </button>

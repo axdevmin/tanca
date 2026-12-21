@@ -46,7 +46,7 @@ export const DEV_DECK: DevCard[] = [
   ...Array<DevCard>(2).fill('monopoly'),
 ];
 
-export const DEFAULT_CONFIG: GameConfig = { vpToWin: 10, turnMs: 24 * 3600 * 1000 };
+export const DEFAULT_CONFIG: GameConfig = { vpToWin: 10, turnMs: 24 * 3600 * 1000, board: 'random' };
 
 const LOG_MAX = 200;
 
@@ -58,9 +58,9 @@ export interface NewPlayer {
 
 export function createGame(players: NewPlayer[], seed: number, now: number, config: Partial<GameConfig> = {}): GameState {
   const rng = new Rng(seed);
-  const board = generateBoard(rng);
-  const order = rng.shuffle([...players]);
   const cfg = { ...DEFAULT_CONFIG, ...config };
+  const board = generateBoard(rng, cfg.board);
+  const order = rng.shuffle([...players]);
   const desert = board.tiles.find((t) => t.terrain === 'desert')!;
   const state: GameState = {
     config: cfg,
@@ -458,8 +458,8 @@ function doMain(ctx: Ctx, action: Action) {
       assert(resTotal(giveR) > 0 && resTotal(getR) > 0, 'Il faut donner et recevoir quelque chose.');
       assert(RESOURCES.every((k) => !(giveR[k] && getR[k])), 'Une même ressource ne peut pas être des deux côtés.');
       assert(hasRes(s.players[player].resources, giveR), "Tu n'as pas ces ressources.");
-      s.trade = { from: player, give: giveR, get: getR, responses: {} };
-      log(s, now, `${name(s, player)} propose ${fmtRes(giveR)} contre ${fmtRes(getR)}.`, { player });
+      s.trade = { from: player, give: giveR, get: getR, responses: {}, auto: !!action.auto };
+      log(s, now, `${name(s, player)} propose ${fmtRes(giveR)} contre ${fmtRes(getR)}${action.auto ? ' (conclu avec le premier qui accepte)' : ''}.`, { player });
       return;
     }
     case 'confirmTrade': {
@@ -468,15 +468,7 @@ function doMain(ctx: Ctx, action: Action) {
       assert(t.responses[action.with] === true, "Ce joueur n'a pas accepté.");
       assert(hasRes(s.players[player].resources, t.give), "Tu n'as plus ces ressources.");
       assert(hasRes(s.players[action.with].resources, t.get), "L'autre joueur n'a plus ces ressources.");
-      for (const k of RESOURCES) {
-        const a = t.give[k] ?? 0;
-        const b = t.get[k] ?? 0;
-        s.players[player].resources[k] += b - a;
-        s.players[action.with].resources[k] += a - b;
-      }
-      s.trade = null;
-      ctx.ev.push({ type: 'trade', a: player, b: action.with });
-      log(s, now, `${name(s, player)} et ${name(s, action.with)} concluent un échange.`, { player });
+      executeTrade(ctx, action.with);
       return;
     }
     case 'cancelTrade':
@@ -645,6 +637,20 @@ function doPlayDev(ctx: Ctx, action: Extract<Action, { type: 'playDev' }>) {
   log(s, now, `${me.name} joue « ${DEV_LABEL[action.card]} ».`, { player });
 }
 
+function executeTrade(ctx: Ctx, other: number) {
+  const { s, now } = ctx;
+  const t = s.trade!;
+  for (const k of RESOURCES) {
+    const a = t.give[k] ?? 0;
+    const b = t.get[k] ?? 0;
+    s.players[t.from].resources[k] += b - a;
+    s.players[other].resources[k] += a - b;
+  }
+  s.trade = null;
+  ctx.ev.push({ type: 'trade', a: t.from, b: other });
+  log(s, now, `${name(s, t.from)} et ${name(s, other)} concluent l'échange : ${fmtRes(t.give)} contre ${fmtRes(t.get)}.`, { player: t.from });
+}
+
 function doRespondTrade(ctx: Ctx, accept: boolean) {
   const { s, player, now } = ctx;
   const t = s.trade;
@@ -653,6 +659,8 @@ function doRespondTrade(ctx: Ctx, accept: boolean) {
   if (accept) assert(hasRes(s.players[player].resources, t.get), "Tu n'as pas les ressources demandées.");
   t.responses[player] = accept;
   log(s, now, `${name(s, player)} ${accept ? 'accepte' : 'refuse'} l'offre.`, { player });
+  // Offre « automatique » : l'échange se fait sans attendre le retour de celui qui l'a proposée.
+  if (accept && t.auto && hasRes(s.players[t.from].resources, t.give)) executeTrade(ctx, player);
 }
 
 function endTurn(ctx: Ctx) {

@@ -61,15 +61,52 @@ export const BASE_PORTS: (Resource | 'any')[] = ['any', 'any', 'any', 'any', 'wo
 /** Écarts entre ports le long des 30 arêtes côtières du plateau de base. */
 const PORT_GAPS = [3, 3, 4, 3, 3, 4, 3, 3, 4];
 
-export function generateBoard(rng: Rng, radius = 2): Board {
+export type BoardKind = 'random' | 'classic';
+
+/** Cases dans l'ordre d'une spirale : couronne extérieure, puis intérieure, puis centre. */
+export function spiralCoords(radius: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let k = radius; k >= 1; k--) {
+    let q = AXIAL_DIRS[4][0] * k;
+    let r = AXIAL_DIRS[4][1] * k;
+    for (let i = 0; i < 6; i++)
+      for (let j = 0; j < k; j++) {
+        out.push([q, r]);
+        q += AXIAL_DIRS[i][0];
+        r += AXIAL_DIRS[i][1];
+      }
+  }
+  out.push([0, 0]);
+  return out;
+}
+
+/** Disposition fixe et équilibrée, désert au centre (ordre de la spirale). */
+const CLASSIC_TERRAINS: Terrain[] = [
+  'mountains', 'pasture', 'forest', 'fields', 'hills', 'pasture', 'fields', 'forest', 'mountains', 'pasture', 'hills', 'fields',
+  'forest', 'hills', 'pasture', 'mountains', 'fields', 'forest',
+  'desert',
+];
+/** Jetons posés le long de la spirale, en sautant le désert. */
+export const SPIRAL_NUMBERS = [5, 2, 6, 3, 8, 10, 9, 12, 11, 4, 8, 10, 9, 4, 5, 6, 3, 11];
+const CLASSIC_PORTS: (Resource | 'any')[] = ['any', 'sheep', 'any', 'any', 'brick', 'wood', 'any', 'wheat', 'ore'];
+
+export function generateBoard(rng: Rng, kind: BoardKind = 'random', radius = 2): Board {
   const coords: [number, number][] = [];
   for (let q = -radius; q <= radius; q++)
     for (let r = -radius; r <= radius; r++) if (Math.abs(q + r) <= radius) coords.push([q, r]);
 
-  const terrains = rng.shuffle([...BASE_TERRAINS]);
+  let terrainAt: (q: number, r: number, i: number) => Terrain;
+  const spiral = spiralCoords(radius);
+  const spiralIndex = (q: number, r: number) => spiral.findIndex(([a, b]) => a === q && b === r);
+  if (kind === 'classic') {
+    terrainAt = (q, r) => CLASSIC_TERRAINS[spiralIndex(q, r)];
+  } else {
+    const terrains = rng.shuffle([...BASE_TERRAINS]);
+    terrainAt = (_q, _r, i) => terrains[i];
+  }
   const tiles: Tile[] = coords.map(([q, r], id) => {
     const c = hexCenter(q, r);
-    return { id, q, r, x: c.x, y: c.y, terrain: terrains[id], number: null, vertices: [], edges: [] };
+    return { id, q, r, x: c.x, y: c.y, terrain: terrainAt(q, r, id), number: null, vertices: [], edges: [] };
   });
 
   // Sommets et arêtes, dédoublonnés par position.
@@ -111,7 +148,13 @@ export function generateBoard(rng: Rng, radius = 2): Board {
     }
   }
 
-  placeNumbers(tiles, rng);
+  if (kind === 'classic') {
+    let n = 0;
+    for (const [q, r] of spiral) {
+      const t = tiles.find((x) => x.q === q && x.r === r)!;
+      if (t.terrain !== 'desert') t.number = SPIRAL_NUMBERS[n++];
+    }
+  } else placeNumbers(tiles, rng);
 
   // Ports : arêtes côtières triées par angle autour du centre.
   const coastal = edges
@@ -125,9 +168,9 @@ export function generateBoard(rng: Rng, radius = 2): Board {
     })
     .sort((a, b) => a.ang - b.ang);
 
-  const kinds = rng.shuffle([...BASE_PORTS]);
+  const kinds = kind === 'classic' ? [...CLASSIC_PORTS] : rng.shuffle([...BASE_PORTS]);
   const ports: Port[] = [];
-  let idx = rng.int(coastal.length);
+  let idx = kind === 'classic' ? 1 : rng.int(coastal.length);
   PORT_GAPS.forEach((gap, i) => {
     const c = coastal[idx % coastal.length];
     const tile = tiles[c.e.tiles[0]];

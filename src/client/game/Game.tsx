@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { COSTS, robberVictims, validCities, validRoads, validSettlements, waitingOn } from '../../shared/engine';
 import { RESOURCE_COLOR, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
-import { ago, creds, navigate, remaining } from '../api';
+import { ago, creds, navigate, remaining, turnLabel } from '../api';
+import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Cost, Icon, Logo, Modal } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
@@ -150,9 +151,10 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
   // ───── Horloge ─────
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 15000);
+    const t = setInterval(() => setNow(Date.now()), room.mode === 'live' ? 1000 : 15000);
     return () => clearInterval(t);
-  }, []);
+  }, [room.mode]);
+  const live = room.mode === 'live';
   const left = view.deadline - now;
 
   // ───── Textes d'état ─────
@@ -204,7 +206,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
             {room.name}
           </div>
           <div className="faint" style={{ fontSize: 12.5, marginTop: -2 }}>
-            {view.phase === 'setup' ? 'Mise en place' : `Tour ${view.turnNumber}`} · un tour toutes les {room.turnHours} h{!connected && ' · reconnexion…'}
+            {view.phase === 'setup' ? 'Mise en place' : `Tour ${view.turnNumber}`} · {turnLabel(room)} · {room.vp} points{!connected && ' · reconnexion…'}
           </div>
         </div>
         {me === null && <span className="chip">Spectateur</span>}
@@ -275,7 +277,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
         ) : (
           <div className="row">
             <span className="muted">Tu regardes la partie.</span>
-            {view.players.map((p) => (
+            {view.players.filter((p) => !room.seats.find((x) => x.idx === p.seat)?.bot).map((p) => (
               <button key={p.seat} className="btn sm" onClick={() => setRecover(p.seat)}>
                 Je suis {p.name}
               </button>
@@ -345,9 +347,11 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
               <span style={{ color: myCall ? 'var(--accent)' : 'var(--text-2)', fontWeight: 600, fontSize: 14 }}>
                 {myCall ? "C'est à toi" : `On attend ${waiting.map((i) => view.players[i].name).join(', ')}`}
               </span>
-              <div className="timer-big">{remaining(left)}</div>
+              <div className="timer-big" style={live && left < 15000 ? { color: 'var(--danger)' } : undefined}>
+                {remaining(left, live)}
+              </div>
               <span className="muted" style={{ fontSize: 13.5 }}>
-                restantes avant le jeu automatique
+                {live ? 'avant le passage au joueur suivant' : 'restantes avant le jeu automatique'}
               </span>
               <div className="progress">
                 <div style={{ width: `${Math.max(0, Math.min(100, (left / view.config.turnMs) * 100))}%` }} />
@@ -369,7 +373,8 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
                     <div className="row" style={{ gap: 6, fontWeight: 600 }}>
                       {p.name}
                       {i === me && <span className="faint" style={{ fontWeight: 400 }}>(toi)</span>}
-                      {seat?.online && <span className="online" title="En ligne" />}
+                      {seat?.bot && <span className="bot-chip">bot {BOT_LEVEL_LABEL[seat.bot]}</span>}
+                      {seat?.online && !seat.bot && <span className="online" title="En ligne" />}
                     </div>
                     <div className="meta">
                       <span style={active ? { color: 'var(--accent)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
@@ -385,8 +390,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
                   <div className="pv num" title="Points de victoire">
                     {p.points}
                     <span className="faint" style={{ fontSize: 12, fontWeight: 500 }}>
-                      {' '}
-                      PV
+                      /{room.vp}
                     </span>
                   </div>
                 </div>
@@ -416,7 +420,7 @@ export function Game({ room, payload, chat, act, say, connected }: Props) {
           }}
         />
       )}
-      {modal === 'trade' && <TradeDialog view={view} act={act} notify={notify} onClose={() => setModal(null)} />}
+      {modal === 'trade' && <TradeDialog view={view} act={act} notify={notify} onClose={() => setModal(null)} defaultAuto={!live} />}
       {modal === 'rules' && <RulesDialog onClose={() => setModal(null)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
       {view.phase === 'ended' && <Victory view={view} />}

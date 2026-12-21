@@ -9,6 +9,8 @@ import { Store, type RoomRow } from './db';
 import { hashPassword, hmac, loadSecret, newToken, parseCookies, RateLimiter, safeEqual, sha256, verifyPassword } from './security';
 import { actionSchema, claimSchema, createRoomSchema, passwordSchema } from './schemas';
 import { applyAction, autoPlay, createGame, GameError, viewFor, waitingOn } from '../shared/engine';
+import { BOT_MAX_ACTIONS_PER_TURN, botDelay, botMove, type BotLevel } from '../shared/bots';
+import { Rng } from '../shared/board';
 import { PLAYER_COLORS, type GameEvent, type GameState } from '../shared/types';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient } from '../shared/api';
 
@@ -75,14 +77,18 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     id: room.id,
     name: room.name,
     status: room.status,
-    turnHours: room.turn_hours,
+    mode: room.mode,
+    turnSeconds: room.turn_seconds,
+    board: room.board,
+    vp: room.vp,
     seats: store.seats(roomId).map((s) => ({
       idx: s.idx,
       name: s.name,
       color: s.color,
       claimed: !!s.token_hash,
-      online: online.includes(s.idx),
+      online: online.includes(s.idx) || !!s.bot,
       lastSeen: s.last_seen,
+      bot: s.bot,
     })),
     createdAt: room.created_at,
     updatedAt: room.updated_at,
@@ -103,17 +109,98 @@ function maybeStart(roomId: string) {
     seats.map((s) => ({ seat: s.idx, name: s.name!, color: s.color })),
     randomInt(2 ** 31),
     now,
-    { turnMs: room.turn_hours * 3600_000 },
+    { turnMs: room.turn_seconds * 1000, board: room.board, vpToWin: room.vp },
   );
   cache.set(roomId, state);
   store.saveState(roomId, state, 'playing');
   broadcastState(roomId, state, [{ type: 'turn', player: state.current }]);
+  schedule(roomId);
 }
 
 function commit(roomId: string, state: GameState, events: GameEvent[]) {
   cache.set(roomId, state);
   store.saveState(roomId, state, state.phase === 'ended' ? 'ended' : 'playing');
   broadcastState(roomId, state, events);
+  schedule(roomId);
+}
+
+// ───────────────────────── Bots et délais ─────────────────────────
+// Un minuteur par salon : soit le prochain coup d'un bot, soit l'échéance du tour.
+
+const timers = new Map<string, NodeJS.Timeout>();
+const botTurnCount = new Map<string, { turn: number; n: number }>();
+const BOT_NAMES = ['Ada', 'Basile', 'Capucine', 'Dorian'];
+
+function botLevels(roomId: string, s: GameState): (BotLevel | null)[] {
+  const seats = store.seats(roomId);
+  return s.players.map((p) => seats.find((x) => x.idx === p.seat)?.bot ?? null);
+}
+
+function nextBotAction(roomId: string, s: GameState) {
+  const levels = botLevels(roomId, s);
+  const rng = new Rng(randomInt(2 ** 31));
+  // Le joueur courant d'abord, puis ceux qui doivent défausser ou répondre.
+  const order = [s.current, ...s.players.map((_, i) => i).filter((i) => i !== s.current)];
+  for (const p of order) {
+    const level = levels[p];
+    if (!level) continue;
+    let action = botMove(s, p, level, rng);
+    if (!action) continue;
+    if (p === s.current && s.phase === 'main' && s.rolled && !s.pending) {
+      const c = botTurnCount.get(roomId);
+      if (c && c.turn === s.turnNumber && c.n >= BOT_MAX_ACTIONS_PER_TURN) action = { type: 'endTurn' };
+    }
+    return { player: p, action };
+  }
+  return null;
+}
+
+function schedule(roomId: string) {
+  clearTimeout(timers.get(roomId));
+  timers.delete(roomId);
+  const room = store.getRoom(roomId);
+  const s = room && loadState(room);
+  if (!room || !s || s.phase === 'ended') return;
+  const next = nextBotAction(roomId, s);
+  const wait = next ? botDelay(next.action) : Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1);
+  timers.set(roomId, setTimeout(() => (next ? runBot(roomId) : expire(roomId)), wait));
+}
+
+function runBot(roomId: string) {
+  const room = store.getRoom(roomId);
+  const s = room && loadState(room);
+  if (!room || !s) return;
+  const next = nextBotAction(roomId, s);
+  if (!next) return schedule(roomId);
+  try {
+    const res = applyAction(s, next.player, next.action, Date.now());
+    if (next.player === s.current) {
+      const c = botTurnCount.get(roomId);
+      botTurnCount.set(roomId, c && c.turn === s.turnNumber ? { turn: c.turn, n: c.n + 1 } : { turn: s.turnNumber, n: 1 });
+    }
+    commit(roomId, res.state, res.events);
+  } catch (e) {
+    // Un coup de bot refusé ne doit jamais bloquer la partie : on laisse jouer l'automate.
+    console.error(`[tanca] ${roomId} : coup de bot refusé`, next.action, e);
+    const r = autoPlay(s, Date.now());
+    commit(roomId, r.state, r.events);
+  }
+}
+
+function expire(roomId: string) {
+  const room = store.getRoom(roomId);
+  const s = room && loadState(room);
+  if (!room || !s || s.phase === 'ended') return;
+  const now = Date.now();
+  if (s.deadline > now) return schedule(roomId);
+  try {
+    const r = autoPlay(s, now);
+    commit(roomId, r.state, r.events);
+  } catch (e) {
+    console.error(`[tanca] ${roomId} : échec du jeu automatique`, e);
+    s.deadline = now + 3600_000;
+    schedule(roomId);
+  }
 }
 
 // ───────────────────────── HTTP ─────────────────────────
@@ -169,9 +256,22 @@ app.post('/api/rooms', (req, res) => {
   if (!body.success) return void res.status(400).json({ error: 'Champs invalides.' });
   const id = newToken().slice(0, 10).replace(/[-_]/g, 'x');
   const now = Date.now();
+  const d = body.data;
   store.createRoom(
-    { id, name: body.data.name, password_hash: hashPassword(body.data.password), seats_count: body.data.seats, turn_hours: body.data.turnHours, created_at: now },
+    {
+      id,
+      name: d.name,
+      password_hash: hashPassword(d.password),
+      seats_count: d.seats.length,
+      turn_hours: Math.max(1, Math.round(d.turnSeconds / 3600)),
+      mode: d.mode,
+      turn_seconds: d.turnSeconds,
+      board: d.board,
+      vp: d.vp,
+      created_at: now,
+    },
     PLAYER_COLORS,
+    d.seats.map((kind, i) => (kind === 'human' ? null : { level: kind, name: BOT_NAMES[i] })),
   );
   const room = store.getRoom(id)!;
   res.json({ id, access: roomAccess(room) });
@@ -225,6 +325,7 @@ app.post('/api/rooms/:id/seats/:idx/recover', (req, res) => {
   const idx = Number(req.params.idx);
   const seat = store.seats(room.id).find((s) => s.idx === idx);
   if (!seat?.token_hash) return void res.status(409).json({ error: 'Ce siège est libre.' });
+  if (seat.bot) return void res.status(409).json({ error: 'Ce siège est tenu par un bot.' });
   const token = newToken();
   store.resetSeatToken(room.id, idx, sha256(token));
   for (const s of socketsOf(room.id)) if (s.data.seat === idx) s.disconnect(true);
@@ -249,6 +350,8 @@ app.delete('/api/rooms/:id', (req, res) => {
   for (const s of socketsOf(room.id)) s.disconnect(true);
   store.deleteRoom(room.id);
   cache.delete(room.id);
+  clearTimeout(timers.get(room.id));
+  timers.delete(room.id);
   res.json({ ok: true });
   io.emit('lobby');
 });
@@ -369,24 +472,13 @@ function toChat(m: { id: number; seat: number | null; author: string; text: stri
   return { id: m.id, seat: m.seat, author: m.author, text: m.text, at: m.at };
 }
 
-// ───────────────────────── Délais de 24 h ─────────────────────────
+// ───────────────────────── Démarrage ─────────────────────────
 
-function sweepDeadlines() {
-  const now = Date.now();
-  for (const room of store.playingRooms()) {
-    const s = loadState(room);
-    if (!s || s.phase === 'ended' || s.deadline > now) continue;
-    try {
-      const r = autoPlay(s, now);
-      commit(room.id, r.state, r.events);
-      console.log(`[tanca] ${room.id} : délai dépassé, jeu automatique.`);
-    } catch (e) {
-      console.error(`[tanca] ${room.id} : échec du jeu automatique`, e);
-      s.deadline = now + 3600_000; // on réessaiera dans une heure plutôt que toutes les 30 s
-    }
-  }
-}
-setInterval(sweepDeadlines, 30_000).unref();
-sweepDeadlines();
+// Au démarrage, on rarme le minuteur de chaque partie en cours ; un balayage
+// lent rattrape au besoin une échéance manquée.
+for (const room of store.playingRooms()) schedule(room.id);
+setInterval(() => {
+  for (const room of store.playingRooms()) if (!timers.has(room.id)) schedule(room.id);
+}, 60_000).unref();
 
 http.listen(PORT, () => console.log(`[tanca] prêt sur http://localhost:${PORT}`));

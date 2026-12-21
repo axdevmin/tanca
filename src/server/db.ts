@@ -9,6 +9,11 @@ export interface RoomRow {
   password_hash: string;
   seats_count: number;
   turn_hours: number;
+  /** « live » : partie en direct, tours courts ; « async » : un tour par jour. */
+  mode: 'live' | 'async';
+  turn_seconds: number;
+  board: 'random' | 'classic';
+  vp: number;
   status: 'waiting' | 'playing' | 'ended';
   state: string | null;
   created_at: number;
@@ -23,6 +28,7 @@ export interface SeatRow {
   token_hash: string | null;
   claimed_at: number | null;
   last_seen: number | null;
+  bot: 'easy' | 'medium' | 'hard' | null;
 }
 
 export interface MessageRow {
@@ -73,16 +79,41 @@ export class Store {
         at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS messages_room ON messages(room_id, id);
-      PRAGMA user_version = 1;
     `);
+    this.migrate();
   }
 
-  createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at'>, colors: string[]) {
+  /** Migrations successives, repérées par user_version. */
+  private migrate() {
+    const version = (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    if (version < 2) {
+      const cols = (t: string) => (this.db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+      const rooms = cols('rooms');
+      if (!rooms.includes('mode')) this.db.exec(`ALTER TABLE rooms ADD COLUMN mode TEXT NOT NULL DEFAULT 'async'`);
+      if (!rooms.includes('turn_seconds')) {
+        this.db.exec(`ALTER TABLE rooms ADD COLUMN turn_seconds INTEGER NOT NULL DEFAULT 0`);
+        this.db.exec(`UPDATE rooms SET turn_seconds = turn_hours * 3600`);
+      }
+      if (!rooms.includes('board')) this.db.exec(`ALTER TABLE rooms ADD COLUMN board TEXT NOT NULL DEFAULT 'random'`);
+      if (!rooms.includes('vp')) this.db.exec(`ALTER TABLE rooms ADD COLUMN vp INTEGER NOT NULL DEFAULT 10`);
+      if (!cols('seats').includes('bot')) this.db.exec(`ALTER TABLE seats ADD COLUMN bot TEXT`);
+      this.db.exec('PRAGMA user_version = 2');
+    }
+  }
+
+  createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
     this.db
-      .prepare(`INSERT INTO rooms (id, name, password_hash, seats_count, turn_hours, status, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`)
-      .run(r.id, r.name, r.password_hash, r.seats_count, r.turn_hours, r.created_at, r.created_at);
-    const ins = this.db.prepare(`INSERT INTO seats (room_id, idx, color) VALUES (?, ?, ?)`);
-    for (let i = 0; i < r.seats_count; i++) ins.run(r.id, i, colors[i]);
+      .prepare(
+        `INSERT INTO rooms (id, name, password_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, status, state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
+      )
+      .run(r.id, r.name, r.password_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.created_at, r.created_at);
+    const ins = this.db.prepare(`INSERT INTO seats (room_id, idx, color, name, token_hash, claimed_at, bot) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    for (let i = 0; i < r.seats_count; i++) {
+      const b = bots[i];
+      // Un siège bot est « pris » d'office ; son jeton ne correspond à aucun jeton réel.
+      ins.run(r.id, i, colors[i], b ? b.name : null, b ? 'bot' : null, b ? r.created_at : null, b ? b.level : null);
+    }
   }
 
   listRooms(): RoomRow[] {

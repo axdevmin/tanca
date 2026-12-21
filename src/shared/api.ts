@@ -7,13 +7,17 @@ export interface SeatInfo {
   claimed: boolean;
   online?: boolean;
   lastSeen: number | null;
+  bot: 'easy' | 'medium' | 'hard' | null;
 }
 
 export interface RoomSummary {
   id: string;
   name: string;
   status: 'waiting' | 'playing' | 'ended';
-  turnHours: number;
+  mode: 'live' | 'async';
+  turnSeconds: number;
+  board: 'random' | 'classic';
+  vp: number;
   seats: SeatInfo[];
   createdAt: number;
   updatedAt: number;
