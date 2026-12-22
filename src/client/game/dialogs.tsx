@@ -332,7 +332,7 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
   const affordable = RESOURCES.every((r) => hand[r] >= (COSTS.dev[r as keyof typeof COSTS.dev] ?? 0));
 
   return (
-    <div className="floating popover near">
+    <div className="floating popover">
       <div className="row">
         <h2 className="grow" >
           Cartes développement

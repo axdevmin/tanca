@@ -298,9 +298,14 @@ p { margin: 0; text-wrap: pretty; }
 .paused-veil > div { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 22px; max-width: 340px; display: flex; flex-direction: column; gap: 12px; }
 
 .floating { position: absolute; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--afloat); }
-.board-call { top: 12px; left: 12px; z-index: 2; display: grid; gap: 1px; width: max-content; max-width: 250px; padding: 9px 14px 12px; text-wrap: balance; pointer-events: none; border: 3px solid var(--c); }
+.tools { top: 12px; left: 12px; display: flex; flex-direction: column; padding: 3px 3px 7px; z-index: 2; }
+.tool img { width: 36px; height: 36px; object-fit: contain; }
+.board-call { top: 12px; left: 86px; z-index: 2; display: grid; gap: 1px; width: max-content; max-width: 250px; padding: 9px 14px 12px; text-wrap: balance; pointer-events: none; border: 3px solid var(--c); }
 .recenter { left: 50%; translate: -50% 0; bottom: 12px; z-index: 2; border: 0; min-height: 44px; padding: 0 16px 4px; font-weight: 700; cursor: pointer; }
 .barb-badge { display: none; }
+.tool { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 15px; background: transparent; cursor: pointer; position: relative; }
+.tool:hover { background: var(--hover); }
+.tool.on { background: var(--pick-muted); box-shadow: inset 0 0 0 2px var(--pick); }
 .badge {
   position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent);
   font-size: 13px; line-height: 1; font-weight: 700; display: grid; place-items: center;
@@ -308,12 +313,10 @@ p { margin: 0; text-wrap: pretty; }
 .tile-info { top: 12px; right: 12px; padding: 9px 13px; z-index: 2; }
 .board-dice { position: absolute; right: 12px; bottom: 12px; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 5px 8px 9px; }
 .popover {
-  left: 12px; top: 12px; width: min(350px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; overscroll-behavior: contain;
+  left: 72px; top: 12px; width: min(350px, calc(100% - 84px)); max-height: calc(100% - 24px); overflow: auto; overscroll-behavior: contain;
   padding: 16px; z-index: 6; display: flex; flex-direction: column; gap: 12px;
 }
 
-/* Ouvert juste au-dessus de son bouton. */
-.popover.near { inset: auto 12px 12px auto; }
 .popover > .row:first-child { flex: none; position: sticky; top: -16px; margin: -16px -16px 0; padding: 12px 10px 8px 16px; background: var(--surface); z-index: 1; }
 
 .g-hand { grid-area: hand; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 12px 14px; position: relative; z-index: 3; pointer-events: none; }
@@ -354,12 +357,6 @@ p { margin: 0; text-wrap: pretty; }
 .hand-actions .btn:disabled { background: rgba(236, 248, 248, .72); box-shadow: none; color: var(--text-2); }
 .hand-actions .btn img { width: 30px; height: 30px; margin: -4px 0 -2px -6px; object-fit: contain; }
 .hand-actions .btn:disabled img { filter: grayscale(1); opacity: .5; }
-/* Ses cartes, toujours à portée, à côté de Construire. */
-.hand-actions .kit { position: relative; width: 54px; padding: 0 0 3px; flex: none; }
-.hand-actions .kit .lbl { display: none; }
-.hand-actions .kit img { width: 34px; height: 34px; margin: 0; }
-.hand-actions .kit .badge { top: -5px; right: -3px; }
-.hand-actions .kit.on, .hand-actions .kit.on:hover { background: var(--pick-muted) !important; box-shadow: inset 0 0 0 2px var(--pick) !important; }
 /* Une ressource gagnée vole de sa case jusqu'à la main. */
 .flying { position: fixed; left: 0; top: 0; z-index: 40; width: 46px; height: 46px; margin: -23px 0 0 -23px; pointer-events: none; filter: drop-shadow(0 5px 6px rgba(4, 44, 56, .4)); }
 
@@ -560,15 +557,6 @@ dialog.modal h2 { font-size: 24px; }
   .hand-actions { margin: 0; }
   .hand-actions > * { flex: 1; }
   .hand-actions .btn { width: 100%; padding: 0 8px; }
-  /* Quatre boutons sur une ligne : l'image de Construire et le raccourci des villes (déjà dans ce menu) cèdent la place. */
-  .building { gap: 6px; }
-  .building > * { flex: 1 1 auto; }
-  .building .btn { font-size: 16px; padding: 0 5px; white-space: nowrap; }
-  .building > .kit { flex: none; width: 52px; }
-  /* Hors construction, la place permet d'écrire leur nom. */
-  .hand-actions:not(.building) .kit { flex: 1; width: auto; padding: 0 8px 3px; }
-  .hand-actions:not(.building) .kit .lbl { display: inline; }
-  .building .menu-wrap > .btn img, .building > .kit.city { display: none; }
   .menu-wrap { position: static; }
   /* La partie suivante dépasse toujours : on voit qu'il faut glisser. */
   .games { gap: 18px; scroll-snap-type: x mandatory; }
@@ -591,6 +579,8 @@ dialog.modal h2 { font-size: 24px; }
   .menu { position: fixed; inset: auto 0 0; width: auto; max-height: 74dvh; border-radius: 26px 26px 0 0; padding: 10px 8px calc(12px + var(--safe-bottom)); }
   .menu-back { background: rgba(5, 48, 61, .5); }
   .offer-dock { display: block; }
+  /* En ligne, au bord : la colonne couvrait des cases. */
+  .tools { flex-direction: row; top: 8px; left: 8px; }
   .tile-info { top: 66px; right: 8px; padding: 6px 12px 9px; }
   .barb-badge { display: flex; align-items: center; gap: 6px; top: 8px; right: 8px; z-index: 2; padding: 4px 12px 8px 8px; line-height: 1.15; }
   .barb-badge img { width: 34px; height: 34px; object-fit: contain; }
@@ -603,7 +593,7 @@ dialog.modal h2 { font-size: 24px; }
   .board-call.low { top: 70px; max-width: calc(100% - 24px); }
   .g-side .offer { display: none; }
 
-  .popover, .popover.near { inset: auto 0 0; width: auto; max-height: 100%; border-radius: 26px 26px 0 0; animation: rise .2s var(--ease); }
+  .popover { inset: auto 0 0; width: auto; max-height: 100%; border-radius: 26px 26px 0 0; animation: rise .2s var(--ease); }
   .g-side { position: fixed; inset: 0; z-index: 30; border: 0; margin: 0; border-radius: 0; padding-top: var(--safe-top); padding-bottom: var(--safe-bottom); visibility: hidden; translate: 0 24px; opacity: 0; transition: translate .22s var(--ease), opacity .18s, visibility 0s .22s; }
   .g-side.open { visibility: visible; translate: 0 0; opacity: 1; transition-delay: 0s; }
   .side-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 16px; position: sticky; top: 0; background: var(--surface); border-bottom: 1px solid var(--border); z-index: 1; }
@@ -630,17 +620,6 @@ dialog.modal h2 { font-size: 24px; }
   .feed .entry.big { background: rgba(255, 255, 255, .62); }
   .feed .got { background: #fff; }
 }
-/* Très étroit, ou couché : les boutons de la main se serrent encore. */
-@media (max-width: 350px), (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
-  .hand-actions .btn.lg, .building .btn.lg { font-size: 14px; padding-inline: 2px; }
-  .hand-actions, .building { gap: 5px; }
-  .hand-actions > .kit.kit.kit { flex: none; width: 46px; }
-  .hand-actions:not(.building) .kit.kit .lbl { display: none; }
-}
-@media (max-width: 380px) {
-  .hand-actions:not(.building):has(.primary) .kit { flex: none; width: 52px; padding: 0 0 3px; }
-  .hand-actions:not(.building):has(.primary) .kit .lbl { display: none; }
-}
 @media (max-width: 385px) { .board-list .tab { padding-inline: 4px; font-size: 14px; } }
 /* Petit téléphone : les points restent, les noms attendent dans la partie. */
 @media (max-width: 720px) and (max-height: 740px) {
@@ -655,12 +634,13 @@ dialog.modal h2 { font-size: 24px; }
   .board-list .scroll { overflow: visible; }
 }
 @media (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
+  .tools { flex-direction: column; }
   .game { grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "top top" "board scores" "board hand"; }
   .g-hand { border-top: 0; flex-flow: column nowrap; align-items: stretch; justify-content: flex-start; overflow: hidden auto; }
   .g-hand > * { flex: none !important; width: 100%; }
   .g-hand > .offer-dock { order: 1; }
   .hand-actions .btn { padding-inline: 6px; }
-  .hand-actions .btn:not(.kit) img { display: none; }
+  .hand-actions .btn img { display: none; }
   .res-card { padding-left: 7px; }
   .res-card img { width: 30px; height: 30px; }
 }

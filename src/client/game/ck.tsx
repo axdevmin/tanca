@@ -140,7 +140,7 @@ export function CityPanel({ view, run, canAct, onClose }: { view: GameView; run:
   const me = view.me!;
   const ck = view.ck!;
   return (
-    <div className="floating popover near">
+    <div className="floating popover">
       <div className="row">
         <h2 className="grow" >
           Améliorations de ville
@@ -339,7 +339,7 @@ export function ProgressPanel({
   };
 
   return (
-    <div className="floating popover near">
+    <div className="floating popover">
       <div className="row">
         <h2 className="grow" >
           Cartes progrès
