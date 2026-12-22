@@ -3,14 +3,14 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { COSTS, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
 import { isLand, isSea } from '../../shared/scenarios';
-import { CARDS, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
+import { de, CARDS, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, navigate, remaining, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
-import { BarbarianTrack, CityPanel, CkDialogs, CkPlayerMeta, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
+import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkPlayerMeta, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
 import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
 
 type Act = (a: Action) => Promise<Ack>;
@@ -82,6 +82,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
       onTile: (id, t) => handlers.current.onTile(id, t),
     });
     bv.onSelectTile = setSelectedTile;
+    bv.onMoved = setMoved;
     boardView.current = bv;
     return () => bv.dispose();
   }, []);
@@ -274,7 +275,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
       if (build === 'city') return 'Choisis la colonie à agrandir';
       return 'Construction spéciale : construis ou passe';
     }
-    if (!myTurn) return `Au tour de ${cur}`;
+    if (!myTurn) return `Au tour ${de(cur)}`;
     if (view.phase === 'setup') {
       const n = view.setup?.round === 1 ? 'première' : 'seconde';
       if (view.ck && view.setup?.round === 2 && view.setup.need === 'settlement') return 'Pose ta ville de départ';
@@ -311,6 +312,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   const [menu, setMenu] = useState(false);
   /** Téléphone : volet des joueurs, du journal et de la discussion. */
   const [details, setDetails] = useState(false);
+  const [moved, setMoved] = useState(false);
   const closer = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -341,13 +343,16 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   const myCred = creds.seat(room.id);
 
   const names = (l: number[]) => l.map((i) => view.players[i].name).join(', ');
-  const who = view.phase === 'ended' ? `${view.players[view.winner!].name} a gagné` : paused ? 'Partie en pause' : myCall ? `À toi, ${meP!.name}` : waiting.length === 1 ? `Au tour de ${names(waiting)}` : `On attend ${names(waiting)}`;
+  const who = view.phase === 'ended' ? `${view.players[view.winner!].name} a gagné` : paused ? 'Partie en pause' : myCall ? `À toi, ${meP!.name}` : waiting.length === 1 ? `Au tour ${de(names(waiting))}` : `On attend ${names(waiting)}`;
   const turnText = view.phase === 'setup' ? 'Mise en place' : `Tour ${view.turnNumber}`;
   const what = !connected ? 'Connexion perdue, on réessaie…' : paused ? 'Le chrono est arrêté.' : myCall ? status : `${room.name} · ${turnText.toLowerCase()}`;
+  // L'en-tête dit déjà à qui c'est : on montre le dernier vrai coup.
+  const lastMove = [...view.log].reverse().find((e) => !e.text.startsWith('Au tour d'));
   const mine = myCall && !paused && view.phase !== 'ended';
   const bell = me !== null && (pushSupport() === 'install' || ('Notification' in window && Notification.permission === 'default'));
   const quick = [
     ...(live && me !== null && view.phase !== 'ended' ? [{ icon: paused ? 'play' : 'pause', label: paused ? 'Reprendre' : 'Mettre en pause', go: togglePause }] : []),
+    { icon: 'stats', label: 'Statistiques', go: () => (setDetails(false), setPanel(panel === 'stats' ? null : 'stats')) },
     { icon: 'rules', label: 'Règles', go: () => setModal('rules') },
     ...(bell
       ? [
@@ -406,12 +411,12 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         </button>
       </header>
 
-      <button className={`scores ${view.players.length > 4 ? 'many' : ''}`} onClick={() => setDetails(true)} aria-label={`Points : ${view.players.map((p) => `${p.name} ${p.points}`).join(', ')}. Voir le détail.`}>
+      <button className={`scores ${view.players.length > 4 ? 'many' : ''}`} onClick={() => setDetails(true)} aria-label={`Points : ${view.players.map((p) => `${p.name} ${p.points}`).join(', ')}. ${room.vp} pour gagner. Voir le détail.`}>
         {view.players.map((p, i) => (
           <span key={i} className={waiting.includes(i) ? 'on' : ''}>
             <i className="dot" style={{ background: p.color }} />
             <em>{p.name}</em>
-            <b>{p.points}</b>
+            <b className={p.points >= room.vp - 2 ? 'near' : ''}>{p.points}</b>
           </span>
         ))}
       </button>
@@ -431,25 +436,27 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             </div>
           </div>
         )}
+        {me !== null && (
         <div className="floating tools">
-          <button className="tool" onClick={() => boardView.current?.resetCamera()} aria-label="Recentrer le plateau" title="Recentrer">
-            <Icon name="board" />
-          </button>
           {me !== null && (
             <button className={`tool ${panel === 'cards' ? 'on' : ''}`} onClick={() => setPanel(panel === 'cards' ? null : 'cards')} aria-label={view.ck ? 'Cartes progrès' : 'Cartes développement'} title="Cartes">
-              <Icon name="cards" />
+              <Art name="card" />
               {(view.ck ? meP!.progressCount : meP!.devCount) > 0 && <span className="badge">{view.ck ? meP!.progressCount : meP!.devCount}</span>}
             </button>
           )}
           {me !== null && view.ck && (
             <button className={`tool ${panel === 'city' ? 'on' : ''}`} onClick={() => setPanel(panel === 'city' ? null : 'city')} aria-label="Améliorations de ville" title="Améliorations">
-              <Icon name="city" />
+              <Art name="city" />
             </button>
           )}
-          <button className={`tool ${panel === 'stats' ? 'on' : ''}`} onClick={() => setPanel(panel === 'stats' ? null : 'stats')} aria-label="Statistiques" title="Statistiques">
-            <Icon name="stats" />
-          </button>
         </div>
+        )}
+        {moved && !aim && (
+          <button className="floating recenter" onClick={() => boardView.current?.resetCamera()}>
+            Recentrer
+          </button>
+        )}
+        {view.ck && <BarbarianBadge view={view} />}
         {tile && (
           <div className="floating tile-info">
             <strong>{TERRAIN_LABEL[tile.terrain]}</strong>
@@ -462,12 +469,12 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             {tile.id === view.robber && <span className="muted"> · sous la brume</span>}
           </div>
         )}
-        {view.log.length > 0 && !paused && !view.trade && (
+        {lastMove && !paused && !view.trade && !moved && (
           <button className="floating board-note" onClick={() => setDetails(true)}>
-            <span>{view.log[view.log.length - 1].text}</span>
+            <span>{lastMove.text}</span>
           </button>
         )}
-        {(view.dice || rolling) && (
+        {((view.dice && (view.rolled || view.phase === 'ended')) || rolling) && (
           <div className="floating board-dice">
             <Dice dice={view.dice} rolling={rolling} red={!!view.ck} />
             {view.fateCount !== null && view.fateCount !== undefined && (
@@ -492,7 +499,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         {hand ? (
           <div className={`hand-res ${view.ck ? 'ck' : ''}`} aria-label="Ta main">
             {(view.ck ? CARDS : RESOURCES).map((r) => (
-              <div key={r} className={`res-card ${r} ${hand[r] ? '' : 'zero'} ${bumped.has(r) ? 'bump' : ''}`} style={{ '--c': `var(--r-${r})` } as CSSProperties}>
+              <div key={r} role="img" aria-label={`${hand[r] ?? 0} ${RESOURCE_LABEL[r]}`} title={RESOURCE_LABEL[r]} className={`res-card ${r} ${hand[r] ? '' : 'zero'} ${bumped.has(r) ? 'bump' : ''}`} style={{ '--c': `var(--r-${r})` } as CSSProperties}>
                 <Art name={r} />
                 <span className="n">{hand[r] ?? 0}</span>
                 <span className="lbl">{RESOURCE_LABEL[r]}</span>
@@ -560,6 +567,15 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                         <Cost cost={b.cost} />
                       </button>
                     ))}
+                    {view.ck && (
+                      <button className="menu-item" role="menuitem" onClick={() => (setMenu(false), setBuild(null), setPanel('city'))}>
+                        <Art name="city" />
+                        <span>
+                          <strong>Améliorer une ville</strong>
+                          <small>Avec papier, étoffe ou pièces</small>
+                        </span>
+                      </button>
+                    )}
                     {ckItems.map((b) => (
                       <button key={b.label} className="menu-item" role="menuitem" disabled={!b.ok} title={b.hint} onClick={() => (setMenu(false), setBuild(null), b.go())}>
                         <Art name={b.label === 'Rempart' ? 'wall' : 'knight'} />

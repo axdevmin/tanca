@@ -92,6 +92,27 @@ export function BarbarianTrack({ view }: { view: GameView }) {
   );
 }
 
+/** Rappel des barbares sur le plateau, pour le téléphone où le panneau est replié. */
+export function BarbarianBadge({ view }: { view: GameView }) {
+  const ck = view.ck!;
+  const cities = Object.values(view.buildings).filter((b) => b.kind === 'city').length;
+  const force = view.players.reduce((n, _, i) => n + knightStrength(ck, i), 0);
+  const left = 7 - ck.barbarian;
+  return (
+    <div className={`floating barb-badge ${force < cities && left <= 3 ? 'alert' : ''}`}>
+      <img src="/art/ship.webp" alt="" />
+      <span>
+        <strong>
+          Barbares : {left} pas
+        </strong>
+        <small>
+          défense {force} contre {cities}
+        </small>
+      </span>
+    </div>
+  );
+}
+
 /** Ligne de détail d'un joueur dans le panneau latéral. */
 export function CkPlayerMeta({ view, p }: { view: GameView; p: number }) {
   const ck = view.ck!;

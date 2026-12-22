@@ -448,8 +448,12 @@ export const DEV_HELP: Record<DevCard, string> = {
   monopoly: 'Choisis une ressource : tous les autres te donnent la leur.',
 };
 
-export const PLAYER_COLORS = ['#f58b35', '#3d8fe6', '#f7f3ea', '#dc4a4a', '#2fb58a', '#9a6ee0'];
-export const PLAYER_COLOR_NAMES = ['Orange', 'Bleu', 'Blanc', 'Rouge', 'Vert', 'Violet'];
+/** Teintes absentes des terrains, avec des clartés bien étagées. Une couleur par siège. */
+export const PLAYER_COLORS = ['#8a3fd6', '#2b8cf0', '#fbf8f0', '#d92435', '#2f2d38', '#f06aa8'];
+export const PLAYER_COLOR_NAMES = ['Violet', 'Bleu', 'Blanc', 'Rouge', 'Noir', 'Rose'];
+
+/** « de Léa », « d'Axel ». */
+export const de = (name: string) => (/^[aeiouyhàâäéèêëîïôöùûü]/i.test(name) ? `d'${name}` : `de ${name}`);
 
 export function emptyRes(): ResMap {
   return { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };

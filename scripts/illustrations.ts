@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { createGame } from '../src/shared/engine';
 import { viewFor } from '../src/shared/engine';
 import { BoardView } from '../src/client/game/board3d';
+import { buildingMesh } from '../src/client/game/pieces3d';
 
 const mat = (color: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
 const box = (x: number, y: number, z: number, r = 0.04) => new RoundedBoxGeometry(x, y, z, 4, r);
@@ -16,20 +17,6 @@ function put(g: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material, x = 0
   o.rotation.set(rx, ry, rz);
   g.add(o);
   return o;
-}
-
-const roof = (w: number, d: number, h: number) => {
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, h)]), { depth: w, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 3 });
-  g.translate(0, 0, -w / 2);
-  g.rotateY(Math.PI / 2);
-  return g;
-};
-
-function house(g: THREE.Group, x: number, z: number, w: number, h: number, d: number) {
-  put(g, box(w, h, d), mat('#f7e8c9'), x, h / 2, z);
-  put(g, roof(w + 0.14, d + 0.16, h * 0.75), mat('#bf4a34'), x, h - 0.02, z);
-  put(g, box(0.14, 0.24, 0.04, 0.01), mat('#6b4630'), x - w * 0.18, 0.12, z + d / 2);
-  put(g, box(0.13, 0.13, 0.04, 0.01), mat('#ffd977', { emissive: '#c08020' }), x + w * 0.22, h * 0.55, z + d / 2);
 }
 
 const MODELS: Record<string, (g: THREE.Group) => void> = {
@@ -97,13 +84,8 @@ const MODELS: Record<string, (g: THREE.Group) => void> = {
     for (let i = 0; i < 5; i++) put(g, box(0.19, 0.11, 0.62, 0.04), mat(i % 2 ? '#c08a56' : '#a87443'), -0.44 + i * 0.22, 0.13, 0);
     for (const z of [-0.2, 0.2]) put(g, box(1.16, 0.09, 0.09, 0.03), mat('#7a5238'), 0, 0.05, z);
   },
-  settlement: (g) => house(g, 0, 0, 0.78, 0.5, 0.58),
-  city(g) {
-    house(g, 0.24, 0.1, 0.6, 0.42, 0.52);
-    put(g, box(0.38, 0.9, 0.4), mat('#e9d6b0'), -0.28, 0.45, -0.02);
-    put(g, new THREE.ConeGeometry(0.34, 0.4, 4), mat('#bf4a34', { flatShading: true }), -0.28, 1.08, -0.02, 0, Math.PI / 4);
-    put(g, box(0.12, 0.17, 0.04, 0.01), mat('#ffd977', { emissive: '#c08020' }), -0.28, 0.66, 0.19);
-  },
+  settlement: (g) => void g.add(buildingMesh('settlement', '#c9462f')),
+  city: (g) => void g.add(buildingMesh('city', '#c9462f')),
   ship(g) {
     const hull = box(0.95, 0.26, 0.4, 0.09);
     const p = hull.getAttribute('position');

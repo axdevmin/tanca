@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildingMesh } from './pieces3d';
 import { Rng } from '../../shared/board';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
 import { RESOURCE_COLOR, RESOURCE_LABEL, TRACK_COLOR, TRACKS } from '../../shared/types';
@@ -143,11 +144,6 @@ const GEO = {
   door: new RoundedBoxGeometry(0.055, 0.085, 0.02, 2, 0.008),
   window: new RoundedBoxGeometry(0.045, 0.045, 0.02, 2, 0.008),
   chimney: new RoundedBoxGeometry(0.045, 0.12, 0.045, 2, 0.01),
-  houseBody: new RoundedBoxGeometry(0.24, 0.17, 0.22, 3, 0.03),
-  houseRoof: gable(0.3, 0.29, 0.23),
-  cityBody: new RoundedBoxGeometry(0.36, 0.19, 0.26, 3, 0.03),
-  cityTower: new RoundedBoxGeometry(0.17, 0.34, 0.17, 3, 0.03),
-  cityRoof: new THREE.ConeGeometry(0.155, 0.15, 4),
   vertexMarker: new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24),
   edgeMarker: new RoundedBoxGeometry(0.5, 0.05, 0.1, 3, 0.024),
   hull: new THREE.CylinderGeometry(0.2, 0.13, 0.1, 4, 1),
@@ -226,7 +222,9 @@ const HULLS = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
 function hullOf(geo: THREE.BufferGeometry) {
   let g = HULLS.get(geo);
   if (!g) {
-    g = mergeVertices(geo.clone().deleteAttribute('normal').deleteAttribute('uv'), 1e-3);
+    const bare = geo.clone();
+    for (const k of Object.keys(bare.attributes)) if (k !== 'position') bare.deleteAttribute(k);
+    g = mergeVertices(bare, 1e-3);
     g.computeVertexNormals();
     const p = g.getAttribute('position');
     const n = g.getAttribute('normal');
@@ -238,15 +236,21 @@ function hullOf(geo: THREE.BufferGeometry) {
 
 /** Contour des pièces : crème autour des couleurs vives, brun autour du blanc. Aucun terrain ne les avale. */
 const RIMS = {
-  light: new THREE.MeshBasicMaterial({ color: '#fff3d6', side: THREE.BackSide }),
-  dark: new THREE.MeshBasicMaterial({ color: '#3a2417', side: THREE.BackSide }),
+  light: new THREE.MeshBasicMaterial({ color: '#fff3d6', side: THREE.BackSide, depthWrite: false }),
+  dark: new THREE.MeshBasicMaterial({ color: '#3a2417', side: THREE.BackSide, depthWrite: false }),
 };
 function outline(obj: THREE.Object3D, color: string) {
   const { r, g, b } = new THREE.Color(color);
   const rim = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? RIMS.dark : RIMS.light;
   const meshes: THREE.Mesh[] = [];
   obj.traverse((o) => o instanceof THREE.Mesh && o.geometry !== GEO.door && o.geometry !== GEO.window && meshes.push(o));
-  for (const m of meshes) m.add(new THREE.Mesh(hullOf(m.geometry), rim));
+  // Le contour passe avant la pièce, sans profondeur : seule la silhouette reste cernée.
+  for (const m of meshes) {
+    const hull = new THREE.Mesh(hullOf(m.geometry), rim);
+    hull.renderOrder = 1;
+    m.renderOrder = 2;
+    m.add(hull);
+  }
 }
 
 const puff = (r: number, seed: number) => rough(new THREE.IcosahedronGeometry(r, 2), r * 0.16, seed, false);
@@ -521,6 +525,9 @@ export class BoardView {
   private ro: ResizeObserver;
   /** Le joueur a bougé la vue : on ne la recadre plus tout seul. */
   private moved = false;
+  private dragFrom: THREE.Vector3 | null = null;
+  /** Le joueur a déplacé la vue : on peut lui proposer de la recentrer. */
+  onMoved?: (moved: boolean) => void;
   private down: { x: number; y: number } | null = null;
   private colors: string[] = [];
   onSelectTile: (id: number | null) => void = () => {};
@@ -547,7 +554,13 @@ export class BoardView {
     this.controls.minPolarAngle = 0.15;
     this.controls.maxPolarAngle = 1.12;
     this.controls.screenSpacePanning = false;
-    this.controls.addEventListener('start', () => (this.moved = true));
+    this.controls.addEventListener('change', () => {
+      // Un simple appui ne compte pas : il faut que la vue ait vraiment bougé.
+      if (this.moved || !this.dragFrom || this.camera.position.distanceTo(this.dragFrom) < 0.15) return;
+      this.moved = true;
+      this.onMoved?.(true);
+    });
+    this.controls.addEventListener('start', () => (this.dragFrom = this.camera.position.clone()));
     this.resetCamera(false);
 
     this.buildEnvironment();
@@ -579,6 +592,8 @@ export class BoardView {
   /** Cadre toutes les terres au plus près ; sur un écran en hauteur, une carte en largeur est vue de côté. */
   resetCamera(animate = true) {
     this.moved = false;
+    this.dragFrom = null;
+    this.onMoved?.(false);
     const land = this.board?.tiles.filter((t) => t.terrain !== 'sea') ?? [];
     const xs = land.length ? land.map((t) => t.x) : [-3.5, 3.5];
     const zs = land.length ? land.map((t) => t.y) : [-3.5, 3.5];
@@ -1249,14 +1264,6 @@ export class BoardView {
 
   // ───────────────────── Pièces ─────────────────────
 
-  /** Une porte et une fenêtre allumée, sur la façade tournée vers le joueur. */
-  private facade(x: number, z: number) {
-    const door = new THREE.Mesh(GEO.door, mat('#5b3a29'));
-    door.position.set(x - 0.045, 0.045, z);
-    const light = new THREE.Mesh(GEO.window, mat('#ffe9a8', { emissive: '#e0a030' }));
-    light.position.set(x + 0.05, 0.095, z);
-    return [door, light];
-  }
 
   sync(view: GameView) {
     this.setBoard(view.board);
@@ -1297,32 +1304,11 @@ export class BoardView {
       if (this.pieceKeys.has(key)) continue;
       const v = board.vertices[Number(vid)];
       const g = new THREE.Group();
-      const color = mat(this.colors[b.owner]);
-      if (b.kind === 'settlement') {
-        const body = new THREE.Mesh(GEO.houseBody, mat(this.colors[b.owner], { flatShading: false }));
-        body.position.y = 0.085;
-        // Murs plus clairs que le toit : la maison se lit même vue de haut.
-        body.material = mat('#' + new THREE.Color(this.colors[b.owner]).lerp(new THREE.Color('#fff3d6'), 0.55).getHexString(), { flatShading: false });
-        const roof = new THREE.Mesh(GEO.houseRoof, color);
-        roof.position.y = 0.155;
-        const chimney = new THREE.Mesh(GEO.chimney, mat('#8a5f4a'));
-        chimney.position.set(0.08, 0.31, -0.06);
-        g.add(body, roof, chimney, ...this.facade(0, 0.112));
-      } else {
-        const body = new THREE.Mesh(GEO.cityBody, color);
-        body.position.set(0.04, 0.085, 0);
-        const tower = new THREE.Mesh(GEO.cityTower, color);
-        tower.position.set(-0.1, 0.16, 0);
-        const roof = new THREE.Mesh(GEO.cityRoof, color);
-        roof.position.set(-0.1, 0.405, 0);
-        roof.rotation.y = Math.PI / 4;
-        g.add(body, tower, roof, ...this.facade(0.09, 0.132));
-      }
-      g.traverse((o) => (o.castShadow = true));
+      g.add(buildingMesh(b.kind, this.colors[b.owner]));
       outline(g, this.colors[b.owner]);
       // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
-      if (b.kind === 'settlement') g.rotation.y = -0.7;
-      g.scale.setScalar(b.kind === 'settlement' ? 1.4 : 1.35);
+      g.rotation.y = b.kind === 'settlement' ? -0.55 : 0;
+      g.scale.setScalar(b.kind === 'settlement' ? 1.3 : 1.12);
       g.position.set(v.x, TOP, v.y);
       this.addPiece(key, g);
     }
@@ -1427,7 +1413,7 @@ export class BoardView {
             g.add(w);
           }
           for (const x of [-0.24, 0.24]) for (const z of [-0.24, 0.24]) g.add(mesh(GEO.wallTower, stone, x, 0.09, z));
-          g.scale.setScalar(1.25);
+          g.scale.setScalar(1.4);
           return g;
         },
         v.x,
@@ -1586,7 +1572,7 @@ export class BoardView {
   }
 
   private floatText(text: string, color: string, x: number, z: number, delay: number) {
-    const sp = textSprite(text, color, { bg: '#452f22', size: 0.34 });
+    const sp = textSprite(text, '#33281f', { bg: '#fbf0d8', size: 0.34, dot: color });
     sp.position.set(x, TOP + 0.6, z);
     sp.material.opacity = 0;
     this.fx.add(sp);

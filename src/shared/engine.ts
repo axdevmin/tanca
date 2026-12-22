@@ -6,6 +6,8 @@ import { generateBoard, Rng } from './board';
 import { generateScenarioBoard, isLand, isSea, SCENARIOS } from './scenarios';
 import { CK_COSTS, ckAutoRespond, ckEndTurn, ckMain, ckPickFrom, ckPlaceKnight, ckPoints, ckRate, ckRespond, ckRoll, initCk } from './ck';
 import {
+  de,
+  PLAYER_COLORS,
   type Action,
   type Card,
   type CkState,
@@ -1037,7 +1039,7 @@ function startNextTurn(ctx: Ctx, next: number) {
   }
   startTurnClock(s, now);
   ctx.ev.push({ type: 'turn', player: s.current });
-  log(s, now, `Au tour de ${name(s, s.current)}.`);
+  log(s, now, `Au tour ${de(name(s, s.current))}.`);
 }
 
 export function canPlaceFreeRoad(s: GameState, player: number): boolean {
@@ -1244,7 +1246,8 @@ export function viewFor(s: GameState, me: number | null): GameView {
     return {
       seat: p.seat,
       name: p.name,
-      color: p.color,
+      // La couleur suit le siège : les parties commencées avant un changement de teintes en profitent aussi.
+      color: PLAYER_COLORS[p.seat] ?? p.color,
       resources: mine ? p.resources : null,
       resourceCount: resTotal(p.resources),
       dev: mine ? p.dev : null,

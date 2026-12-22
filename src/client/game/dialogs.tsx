@@ -135,7 +135,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
   const [auto, setAuto] = useState(defaultAuto);
   const me = view.me!;
   const hand = view.players[me].resources!;
-  const [tab, setTab] = useState<'bank' | 'players'>('bank');
+  const [tab, setTab] = useState<'bank' | 'players'>(() => (view.players.length > 1 && !kindsOf(view).some((r) => (hand[r] ?? 0) >= tradeRate(view, me, r)) ? 'players' : 'bank'));
   const [give, setGive] = useState<Card | null>(null);
   const [get, setGet] = useState<Card | null>(null);
   const [count, setCount] = useState(1);
@@ -200,7 +200,10 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
             {kinds.map((r) => (
               <Fragment key={r}>
                 <span className="name">
-                  <Swatch r={r} /> {RESOURCE_LABEL[r]}
+                  <Swatch r={r} />
+                  <span>
+                    {RESOURCE_LABEL[r]} <span className="faint">({hand[r] ?? 0})</span>
+                  </span>
                 </span>
                 <Stepper what={`${RESOURCE_LABEL[r]} à donner`} value={offerGive[r] ?? 0} max={offerGet[r] ? 0 : (hand[r] ?? 0)} onChange={(n) => setOfferGive({ ...offerGive, [r]: n })} />
                 <Stepper what={`${RESOURCE_LABEL[r]} à recevoir`} value={offerGet[r] ?? 0} max={offerGive[r] ? 0 : 9} onChange={(n) => setOfferGet({ ...offerGet, [r]: n })} />

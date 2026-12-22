@@ -43,7 +43,15 @@ L'interface est faite des mêmes objets que le plateau : boutons, cartes et pann
 
 ## Pièces des joueurs
 
-Elles priment sur le décor : plus grosses que lui, avec un contour crème (brun autour du blanc) pour se détacher de tous les terrains. Le décor n'utilise pas les couleurs des joueurs sur ses toits.
+Elles priment sur le décor : plus grosses que lui, avec un contour crème (brun autour du blanc). Leurs teintes n'existent sur aucun terrain et ont des clartés étagées : violet, bleu, blanc, rouge, puis noir et rose. La couleur suit le siège (`PLAYER_COLORS`).
+
+Colonies et villes sont modelées dans `src/client/game/pieces3d.ts` : toit courbe à bardeaux, colombages, fenêtres éclairées, tour ronde pour la ville. Le contour ne cerne que la silhouette.
+
+Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons ont des toits bruns, jamais aux teintes des joueurs.
+
+## Densité
+
+Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes fines, main en une seule rangée. Les noms des ressources y sont lus par les lecteurs d'écran et écrits dans les fenêtres. Un bouton n'apparaît que s'il sert (« Recentrer » une fois la vue déplacée), et les dés disparaissent tant que le tour n'est pas lancé.
 
 ## Plateau
 

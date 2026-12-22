@@ -90,7 +90,7 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     seats: store.seats(roomId).map((s) => ({
       idx: s.idx,
       name: s.name,
-      color: s.color,
+      color: PLAYER_COLORS[s.idx] ?? s.color,
       claimed: !!s.token_hash,
       online: online.includes(s.idx) || !!s.bot,
       lastSeen: s.last_seen,

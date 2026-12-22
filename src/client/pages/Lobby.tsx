@@ -41,7 +41,7 @@ export function Lobby() {
 
   const list = rooms ?? [];
   const isMine = (r: RoomSummary) => !!mine[r.id];
-  const toPlay = list.filter((r) => isMine(r) && !r.paused && r.waitingFor.includes(mine[r.id].name));
+  const toPlay = list.filter((r) => isMine(r) && !r.paused && r.waitingFor.includes(mine[r.id].name)).sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity));
   const running = list.filter((r) => isMine(r) && !toPlay.includes(r) && r.status !== 'ended');
   const joinable = list.filter((r) => !isMine(r) && r.status === 'waiting');
   const watch = list.filter((r) => !isMine(r) && r.status === 'playing');
@@ -155,14 +155,14 @@ function TurnCard({ r, onOpen, small }: { r: RoomSummary; onOpen: () => void; sm
       {!small && <img className="isle" src="/art/ile.webp" alt="" />}
       <div className="when">
         <strong>À toi de jouer</strong>
-        {r.deadline && <span>{remaining(r.deadline - Date.now(), r.mode === 'live')} restantes</span>}
+        {r.deadline && <span>{remaining(r.deadline - Date.now())} restantes</span>}
       </div>
       <h2>{r.name}</h2>
       <p>{[r.turnNumber ? `Tour ${r.turnNumber}` : 'Mise en place', extensionOf(r), r.mode === 'live' ? 'en direct' : null].filter(Boolean).join(' · ')}</p>
       <div className="foot">
         <SeatDots r={r} />
-        <button className="btn primary" onClick={onOpen}>
-          Jouer mon tour
+        <button className={`btn ${small ? 'cream' : 'primary'}`} onClick={onOpen}>
+          {small ? 'Jouer' : 'Jouer mon tour'}
         </button>
       </div>
     </article>
