@@ -18,7 +18,8 @@ export type Mode =
   | { kind: 'none' }
   | { kind: 'settlement' | 'city'; vertices: number[] }
   | { kind: 'road'; edges: number[]; shipEdges?: number[] }
-  | { kind: 'robber'; tiles: number[] }
+  /** Choix d'une case ; `carry` : c'est la brume (ou le corsaire) qu'on déplace. */
+  | { kind: 'robber'; tiles: number[]; carry?: boolean }
   /** Choix libre d'un sommet (chevaliers, remparts…) ; `high` : au-dessus des pièces. */
   | { kind: 'vertex'; vertices: number[]; high?: boolean };
 
@@ -30,6 +31,8 @@ export interface BoardHandlers {
 }
 
 const TOP = 0.32; // hauteur du dessus des cases
+const ON_TOKEN = TOP + 0.12; // dessus d'un jeton
+const ROBBER_BACK = -0.33; // le rôdeur se tient derrière le chiffre
 // Les teintes du logo : verts francs, blé doré, roche froide, terre chaude.
 const PALETTE: Record<Terrain, { top: string; body: string; side: string }> = {
   fields: { top: '#efb53c', body: '#d9a546', side: '#94602f' },
@@ -87,6 +90,25 @@ function pebbleHex(radius: number, height: number, corner: number, bevel: number
   return g;
 }
 
+/** Contour d'une case, à plat, juste à l'intérieur des routes. */
+function hexRing(outer: number, inner: number) {
+  const trace = <T extends THREE.Path>(into: T, r: number) => {
+    const at = (k: number) => new THREE.Vector2(Math.cos((k * Math.PI) / 3) * r, Math.sin((k * Math.PI) / 3) * r);
+    for (let k = 0; k < 6; k++) {
+      const from = at(k).lerp(at(k - 1), 0.2);
+      const to = at(k).lerp(at(k + 1), 0.2);
+      if (k) into.lineTo(from.x, from.y);
+      else into.moveTo(from.x, from.y);
+      into.quadraticCurveTo(at(k).x, at(k).y, to.x, to.y);
+    }
+    into.closePath();
+    return into;
+  };
+  const shape = trace(new THREE.Shape(), outer);
+  shape.holes.push(trace(new THREE.Path(), inner));
+  return new THREE.ShapeGeometry(shape, 6).rotateX(-Math.PI / 2);
+}
+
 const GEO = {
   token: pebbleHex(0.35, 0.075, 0.25, 0.018),
   tokenTop: pebbleHex(0.31, 0.04, 0.25, 0.01),
@@ -96,6 +118,8 @@ const GEO = {
   beach: pebbleHex(1.09, 0.16, 0.24, 0.05),
   vertexMarker: new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24),
   edgeMarker: new RoundedBoxGeometry(0.5, 0.05, 0.1, 3, 0.024),
+  tileRing: hexRing(0.93, 0.83),
+  tileRingEdge: hexRing(0.955, 0.805),
 };
 
 /** Déforme légèrement une géométrie, sommets fusionnés, pour un rendu moins « primitive ». */
@@ -444,6 +468,10 @@ export class BoardView {
   private boats: THREE.Object3D[] = [];
   private robber = new THREE.Group();
   private robberTile = -1;
+  private robberFlying = false;
+  /** Contours des cases à choisir, et pion fantôme sur celle qu'on vise. */
+  private rings: { id: number; ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; edge: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> }[] = [];
+  private ghosts = { land: new THREE.Group(), sea: new THREE.Group() };
   private pieceKeys = new Map<string, THREE.Object3D>();
   private tweens: Tween[] = [];
   private mode: Mode = { kind: 'none' };
@@ -501,7 +529,7 @@ export class BoardView {
     this.buildEnvironment();
     this.scene.add(this.world);
     if (!this.calm) this.world.add(this.smoke.points);
-    this.world.add(this.pieces, this.markers, this.fx, this.robber, this.pirate);
+    this.world.add(this.pieces, this.markers, this.fx, this.robber, this.pirate, this.ghosts.land, this.ghosts.sea);
     this.buildPirate();
     this.buildRobber();
 
@@ -758,17 +786,37 @@ export class BoardView {
   private buildRobber() {
     const prowler = prowlerMesh();
     prowler.scale.setScalar(1.25);
+    // Debout au fond du jeton : le groupe suit la caméra, le numéro bloqué reste donc lisible à ses pieds.
+    prowler.position.z = ROBBER_BACK;
     this.robber.add(prowler);
     // Des nappes douces qui tournent autour de lui, sans bord ni facette.
     for (let i = 0; i < 6; i++) {
       const m = mistPuff(0.62);
       const a = (i / 6) * Math.PI * 2;
-      m.position.set(Math.cos(a) * 0.3, 0.1 + (i % 2) * 0.06, Math.sin(a) * 0.24);
+      m.position.set(Math.cos(a) * 0.3, 0.1 + (i % 2) * 0.06, ROBBER_BACK + Math.sin(a) * 0.1);
       m.scale.set(0.62, 0.34, 1);
       m.userData.phase = a;
       this.robber.add(m);
     }
     this.robber.visible = false;
+
+    const ghostly = (o: THREE.Object3D) => {
+      o.traverse((c) => {
+        if (!(c instanceof THREE.Mesh)) return;
+        const m = (c.material as THREE.Material).clone();
+        m.transparent = true;
+        m.opacity = 0.8;
+        c.material = lifted(m);
+        c.castShadow = false;
+      });
+      return o;
+    };
+    const shade = ghostly(prowlerMesh());
+    shade.scale.setScalar(1.25);
+    shade.position.z = ROBBER_BACK;
+    this.ghosts.land.add(shade);
+    this.ghosts.sea.add(ghostly(corsairMesh()));
+    this.ghosts.land.visible = this.ghosts.sea.visible = false;
   }
 
   // ───────────────────── Plateau ─────────────────────
@@ -1194,17 +1242,21 @@ export class BoardView {
 
     const rt = board.tiles[view.robber];
     if (this.robberTile !== view.robber) {
-      const to = new THREE.Vector3(rt.x + 0.42, TOP, rt.y + 0.34);
+      const to = new THREE.Vector3(rt.x, ON_TOKEN, rt.y);
       if (this.robberTile < 0 || !this.robber.visible) {
         this.robber.position.copy(to);
         this.robber.visible = true;
       } else {
         const from = this.robber.position.clone();
-        this.tween(900, (k) => {
-          const e = easeInOut(k);
-          this.robber.position.lerpVectors(from, to, e);
-          this.robber.position.y = TOP + Math.sin(k * Math.PI) * 1.4;
-        });
+        this.robberFlying = true;
+        this.tween(
+          900,
+          (k) => {
+            this.robber.position.lerpVectors(from, to, easeInOut(k));
+            this.robber.position.y += Math.sin(k * Math.PI) * 1.4;
+          },
+          () => (this.robberFlying = false),
+        );
       }
       this.robberTile = view.robber;
     }
@@ -1377,7 +1429,15 @@ export class BoardView {
     this.mode = mode;
     this.aim = null;
     this.markers.clear();
+    for (const { ring, edge } of this.rings) {
+      ring.removeFromParent();
+      edge.removeFromParent();
+      ring.material.dispose();
+      edge.material.dispose();
+    }
+    this.rings = [];
     if (!this.board) return;
+    if (mode.kind === 'robber') this.ringTiles(mode.tiles, color);
     // Sur une pièce du joueur, un repère à sa couleur se perdrait : on le met en blanc.
     if (mode.kind === 'vertex' && mode.high) color = '#ffffff';
     const markMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45 });
@@ -1413,6 +1473,20 @@ export class BoardView {
         m.userData = { kind: 'edge', id, pulse: true };
         this.markers.add(m);
       }
+    }
+  }
+
+  /** Entoure les cases qu'on peut choisir, à la couleur du joueur sur un liseré crème. */
+  private ringTiles(ids: number[], color: string) {
+    for (const id of ids) {
+      const flat = (geo: THREE.BufferGeometry, c: string, y: number, order: number) => {
+        const m = new THREE.Mesh(geo, lifted(new THREE.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false })));
+        m.position.y = (this.board!.tiles[id].terrain === 'sea' ? 0.06 : TOP + 0.012) + y;
+        m.renderOrder = order;
+        this.tiles[id].lift.add(m);
+        return m;
+      };
+      this.rings.push({ id, edge: flat(GEO.tileRingEdge, '#fffaf0', 0, 0.1), ring: flat(GEO.tileRing, color, 0.004, 0.2) });
     }
   }
 
@@ -1618,12 +1692,36 @@ export class BoardView {
       b.rotation.z = Math.sin(t * 1.1 + b.userData.phase) * 0.05;
     }
 
+    // Cases à choisir : leur contour respire, et le pion se montre là où il irait.
+    const picking = this.mode.kind === 'robber' ? this.mode : null;
+    const eyed = picking ? (this.aim ?? (picking.tiles.includes(hoverTile) ? hoverTile : null)) : null;
+    const breath = this.calm ? 0.9 : 0.82 + Math.sin(t * 3.4) * 0.18;
+    for (const { id, ring, edge } of this.rings) {
+      // La mer compte beaucoup de cases : leur contour reste discret.
+      const o = id === eyed ? 1 : (eyed === null ? breath : 0.3) * (this.board!.tiles[id].terrain === 'sea' ? 0.4 : 1);
+      ring.material.opacity = o;
+      edge.material.opacity = o * 0.9;
+    }
+    const eyedTile = picking?.carry && eyed !== null ? this.board!.tiles[eyed] : null;
+    for (const [where, ghost] of Object.entries(this.ghosts)) {
+      ghost.visible = !!eyedTile && (eyedTile.terrain === 'sea') === (where === 'sea');
+      if (!eyedTile || !ghost.visible) continue;
+      ghost.position.set(eyedTile.x, where === 'sea' ? 0 : ON_TOKEN + this.tiles[eyedTile.id].lift.position.y, eyedTile.y);
+      if (where === 'land') ghost.rotation.y = facing;
+    }
+    // Il suit sa case quand elle se soulève, et flotte tant qu'il attend d'être déplacé.
+    if (!this.robberFlying && this.robberTile >= 0) {
+      const lift = this.tiles[this.robberTile]?.lift.position.y ?? 0;
+      const goal = ON_TOKEN + lift + (picking?.carry ? 0.16 + (this.calm ? 0 : Math.sin(t * 3.4) * 0.06) : 0);
+      this.robber.position.y += (goal - this.robber.position.y) * 0.18;
+    }
+
     // La brume tourne lentement.
     this.robber.children.forEach((c) => {
       if (c.userData.phase === undefined) return;
       const a = c.userData.phase + t * 0.6;
       c.position.x = Math.cos(a) * 0.3;
-      c.position.z = Math.sin(a) * 0.24;
+      c.position.z = ROBBER_BACK + Math.sin(a) * 0.1;
     });
 
     // Étiquettes : grossies juste ce qu'il faut. Celles des pièces retirées sont oubliées.

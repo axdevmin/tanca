@@ -219,6 +219,7 @@ p { margin: 0; text-wrap: pretty; }
 .floating { position: absolute; background: var(--surface); border-radius: var(--r-lg); box-shadow: inset 0 -4px 0 rgba(120, 82, 44, .16), var(--shadow); }
 .tools { top: 12px; left: 12px; display: flex; flex-direction: column; padding: 3px 3px 7px; z-index: 2; }
 .tool img { width: 36px; height: 36px; object-fit: contain; }
+.board-call { top: 12px; left: 86px; z-index: 2; display: grid; gap: 1px; width: max-content; max-width: 250px; padding: 9px 14px 12px; text-wrap: balance; pointer-events: none; border: 2px solid var(--c); }
 .recenter { left: 50%; translate: -50% 0; bottom: 12px; z-index: 2; border: 0; min-height: 44px; padding: 0 16px 4px; font-weight: 700; cursor: pointer; }
 .barb-badge { display: none; }
 .tool { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 15px; background: transparent; cursor: pointer; position: relative; }
@@ -447,6 +448,7 @@ dialog.modal h2 { font-size: 24px; }
   .barb-badge.alert strong, .barb-badge.alert small { color: var(--danger); font-weight: 700; }
   /* Au-dessus du plateau, pour ne pas couvrir les actions. */
   .toast { inset: calc(130px + var(--safe-top)) auto auto 50%; }
+  .board-call { left: 50%; translate: -50% 0; max-width: calc(100% - 160px); text-align: center; }
   .g-side .offer { display: none; }
 
   .popover { inset: auto 0 0; width: auto; max-height: 100%; border-radius: 26px 26px 0 0; animation: rise .2s var(--ease); }

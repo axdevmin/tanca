@@ -119,6 +119,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
       const pirate = view.pirate !== null && view.pirate !== undefined;
       return {
         kind: 'robber',
+        carry: true,
         tiles: view.board.tiles.filter((t) => (isLand(t) && t.id !== view.robber) || (pirate && isSea(t) && t.id !== view.pirate)).map((t) => t.id),
       };
     }
@@ -282,7 +283,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
       if (view.ck && view.setup?.round === 2 && view.setup.need === 'settlement') return 'Pose ta ville de départ';
       return view.setup?.need === 'settlement' ? `Pose ta ${n} colonie` : 'Pose une route qui part de cette colonie';
     }
-    if (p?.kind === 'robber') return view.pirate !== null && view.pirate !== undefined ? 'Déplace la brume (sur terre) ou le corsaire (en mer)' : 'Choisis la case où déplacer la brume';
+    if (p?.kind === 'robber') return view.pirate !== null && view.pirate !== undefined ? 'Déplace la brume (sur terre) ou le corsaire (en mer)' : 'Choisis où déplacer la brume';
     if (p?.kind === 'roadBuilding') return `Pose ${view.ships ? 'ta route ou ton navire gratuit' : 'ta route gratuite'} (${p.remaining} restante${p.remaining > 1 ? 's' : ''})`;
     if (!view.rolled) return "C'est ton tour : lance les dés";
     if (build === 'road') return 'Choisis où poser ta route';
@@ -452,6 +453,12 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             </button>
           )}
         </div>
+        )}
+        {mode.kind === 'robber' && !boardPick && !aim && !victims && !paused && (
+          <div className="floating board-call" role="status" style={{ '--c': meP!.color } as CSSProperties}>
+            <strong>{view.pirate !== null && view.pirate !== undefined ? 'À toi : la brume ou le corsaire' : 'À toi de déplacer la brume'}</strong>
+            <span>{view.pirate !== null && view.pirate !== undefined ? 'Touche une case entourée.' : 'Touche une case entourée\u00a0: elle ne produira plus.'}</span>
+          </div>
         )}
         {moved && !aim && (
           <button className="floating recenter" onClick={() => boardView.current?.resetCamera()}>

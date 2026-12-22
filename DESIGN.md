@@ -61,6 +61,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 
 - Tuiles épaisses aux bords ronds, posées sur un socle de terre et une plage ; l'ensemble est serti dans un cadre de pierre hexagonal.
 - Décors ronds et lisses, sauf la roche, à facettes. Ils sont fusionnés en un maillage par case (`bake`) : ajouter un détail ne coûte pas un appel de dessin.
+- Le rôdeur se tient sur le jeton qu'il bloque, derrière le chiffre, quel que soit l'angle. Quand tu dois le déplacer, il flotte, les cases possibles sont entourées à ta couleur et un pion fantôme se montre là où il irait.
 - Rien ne monte devant le numéro : rayon libre d'environ 0,45 autour du centre.
 - Les maisons du décor ont des murs crème ; celles des joueurs sont entièrement à leur couleur.
 - La mer est peinte par le GPU à partir d'une carte de distance à la côte (`mapCoast`).
