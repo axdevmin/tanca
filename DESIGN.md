@@ -61,7 +61,7 @@ Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons o
 
 Sur ordinateur, il prend 27 % de la largeur (340 à 392 px). Un joueur tient en deux lignes : nom, niveaux et points, puis ses cartes ; ses titres s'ajoutent dessous seulement s'il en a.
 
-Le journal (`Journal.tsx`) ouvre un paragraphe par tour, avec l'heure. Les noms prennent la couleur du joueur, assombrie pour rester lisible (le blanc a un cadre) ; les ressources ont leur image ; un lancer montre son nombre, un gain par ligne et le tien surligné ; points, vols et attaques sont sur fond teinté.
+Le journal (`Journal.tsx`) ouvre un paragraphe par tour, avec l'heure. Les noms prennent la couleur du joueur, assombrie pour rester lisible (le blanc a un cadre) ; les ressources ont leur image ; un lancer montre son nombre, un gain par ligne et le tien surligné ; points, vols et attaques sont sur fond teinté. Sur ordinateur, son fond est à 80 % : la mer se devine derrière lui, et derrière lui seul.
 
 ## Densité
 

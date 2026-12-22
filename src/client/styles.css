@@ -604,6 +604,17 @@ dialog.modal h2 { font-size: 24px; }
   dialog.modal, dialog.modal.wide { width: 100vw; margin: auto 0 0; max-height: 92dvh; border-radius: 26px 26px 0 0; }
   .modal-body { padding: 18px 16px calc(18px + var(--safe-bottom)); }
 }
+/* Sur ordinateur, la mer se devine derrière le journal ; le reste du volet reste plein. */
+@media (min-width: 901px) {
+  .g-side { background: none; }
+  .g-side > :not(.side-feed), .side-feed > :not(.feed) { background: var(--surface); }
+  .side-feed > .feed { background: rgba(248, 253, 252, .8); }
+  .feed .entry { color: var(--text); }
+  .feed .entry.turn-line, .gains .none { color: #34545d; }
+  .feed .entry.turn-line time::before { background: rgba(12, 82, 102, .28); }
+  .feed .entry.big { background: rgba(255, 255, 255, .62); }
+  .feed .got { background: #fff; }
+}
 @media (max-width: 385px) { .board-list .tab { padding-inline: 4px; font-size: 14px; } }
 /* Petit téléphone : les points restent, les noms attendent dans la partie. */
 @media (max-width: 720px) and (max-height: 740px) {
