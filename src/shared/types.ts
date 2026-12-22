@@ -420,6 +420,9 @@ export const TERRAIN_LABEL: Record<Terrain, string> = {
   fog: 'Brouillard',
 };
 
+/** Chance qu'un nombre sorte avec deux dés, en pour cent. */
+export const rollChance = (n: number) => Math.round(((6 - Math.abs(7 - n)) / 36) * 100);
+
 export const TERRAIN_RESOURCE: Record<Terrain, Resource | null> = {
   forest: 'wood',
   hills: 'brick',

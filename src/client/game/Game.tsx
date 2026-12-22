@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { COSTS, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
 import { isLand, isSea } from '../../shared/scenarios';
-import { de, CARDS, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, TERRAIN_RESOURCE, type Action, type GameView, type ResMap } from '../../shared/types';
+import { de, CARDS, RESOURCE_LABEL, RESOURCES, rollChance, TERRAIN_LABEL, TERRAIN_RESOURCE, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, navigate, remaining, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
@@ -540,7 +540,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             {tile.number && (
               <span className="muted">
                 {' '}
-                · {tile.number} · {6 - Math.abs(7 - tile.number)}/36
+                · {tile.number} · {rollChance(tile.number)} % de chance
               </span>
             )}
             {tile.id === view.robber && <span className="muted"> · sous la brume</span>}
