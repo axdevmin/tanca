@@ -61,33 +61,26 @@ export function BarbarianTrack({ view }: { view: GameView }) {
   const cities = Object.values(view.buildings).filter((b) => b.kind === 'city').length;
   const force = view.players.reduce((n, _, i) => n + knightStrength(ck, i), 0);
   const safe = force >= cities;
-  const event = ck.event === null ? null : ck.event === 'barbarian' ? 'le navire avance' : `porte ${TRACK_LABEL[ck.event].toLowerCase()}, dé rouge ${ck.red}`;
+  const left = 7 - ck.barbarian;
+  // Le dé événement est déjà raconté par le journal : ici, l'essentiel tient en deux lignes.
   return (
-    <div className="side-section">
+    <div className="side-section barbs">
       <div className="row">
         <h2 className="grow">Barbares</h2>
-        <span className="muted" style={{ fontSize: 15 }}>
-          {7 - ck.barbarian} pas avant l’attaque
+        <span>
+          <strong style={{ color: safe ? 'var(--success)' : 'var(--danger)' }}>Défense {force}</strong> contre {cities} ville{cities > 1 ? 's' : ''}
         </span>
       </div>
-      <div className="barb-track" role="img" aria-label={`Navire barbare : ${ck.barbarian} sur 7`}>
-        {Array.from({ length: 7 }, (_, i) => (
-          <span key={i} className={i < ck.barbarian ? 'on' : ''} />
-        ))}
-      </div>
-      <div className="row" style={{ fontSize: 15 }}>
-        <span className="grow">
-          <strong style={{ color: safe ? 'var(--success)' : 'var(--danger)' }}>Défense {force}</strong>
-          <span className="muted"> contre {cities} ville{cities > 1 ? 's' : ''}</span>
+      <div className="row">
+        <div className="barb-track grow" role="img" aria-label={`Navire barbare : ${ck.barbarian} sur 7`}>
+          {Array.from({ length: 7 }, (_, i) => (
+            <span key={i} className={i < ck.barbarian ? 'on' : ''} />
+          ))}
+        </div>
+        <span title={ck.attacks === 0 ? 'La brume reste au cratère jusqu’à la première attaque' : undefined}>
+          {left} pas
         </span>
-        {ck.attacks === 0 && <span className="faint">brume endormie</span>}
       </div>
-      {event && (
-        <span className="muted" style={{ fontSize: 15 }}>
-          <span className="dot" style={{ background: ck.event === 'barbarian' ? '#55545c' : TRACK_COLOR[ck.event as Track], display: 'inline-block', marginRight: 6 }} />
-          Dé événement : {event}
-        </span>
-      )}
     </div>
   );
 }
@@ -118,8 +111,8 @@ export function CkPlayerMeta({ view, p }: { view: GameView; p: number }) {
   const ck = view.ck!;
   return (
     <>
-      <span title="Cartes progrès">{view.players[p].progressCount} progrès</span>
-      <span title="Force des chevaliers actifs">force {knightStrength(ck, p)}</span>
+      {view.players[p].progressCount > 0 && <span title="Cartes progrès">{view.players[p].progressCount} progrès</span>}
+      {knightStrength(ck, p) > 0 && <span title="Force des chevaliers actifs">force {knightStrength(ck, p)}</span>}
     </>
   );
 }

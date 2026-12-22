@@ -123,6 +123,7 @@ p { margin: 0; text-wrap: pretty; }
 /* Deux boutons soudés en une barre. */
 .joined { display: flex; }
 .joined > .btn { white-space: nowrap; }
+.joined svg { flex: none; }
 .joined > .btn.icon { width: 54px; }
 .joined > .btn:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .joined > .btn + .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 2px; padding-inline: 12px; }
@@ -395,7 +396,9 @@ p { margin: 0; text-wrap: pretty; }
 /* Panneau latéral ; volet sur téléphone. */
 .g-side { grid-area: side; position: relative; z-index: 3; margin: 12px 12px 12px 0; border-radius: 24px; box-shadow: var(--afloat); background: var(--surface); display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .g-side > * { flex-shrink: 0; }
-.g-side > .side-feed { flex: 1 1 240px; min-height: 240px; }
+.g-side > .side-feed { flex: 1 1 200px; min-height: 200px; }
+/* Les lignes du journal glissent sous la barre des onglets. */
+.side-feed > .tabs { position: relative; z-index: 1; box-shadow: 0 8px 10px -6px rgba(4, 44, 56, .34); clip-path: inset(0 0 -16px); }
 .side-head { display: none; }
 .side-section { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
 .side-section h2 { font-size: 19px; }
@@ -414,8 +417,9 @@ p { margin: 0; text-wrap: pretty; }
 .player .meta { grid-column: 2; font-size: 14.5px; color: var(--text-2); display: flex; gap: 3px 13px; flex-wrap: wrap; align-items: center; }
 .player .lvls { display: flex; gap: 3px; margin-left: auto; flex: none; }
 .player .lvls .lvl { margin: 0; }
-.player .titles { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-.player .chip { background: var(--button); font-weight: 600; }
+.player .titles { grid-column: 2 / 4; margin-top: 1px; font-size: 14.5px; font-weight: 700; }
+.barbs { gap: 7px; font-size: 15px; }
+.barbs .row { gap: 12px; }
 .lvl { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 5px; color: #221a10; font-weight: 700; margin-right: 3px; }
 .online { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -527,6 +531,7 @@ dialog.modal h2 { font-size: 24px; }
   .lobby .wide { grid-column: 1 / -1; }
 }
 @media (max-width: 1240px) and (min-width: 901px) {
+  .joined > .btn:not(.icon) svg { display: none; }
   .g-hand .hand-res { flex-wrap: wrap; }
   .g-hand .hand-res.ck { flex: 1 1 100%; }
 }
@@ -605,14 +610,20 @@ dialog.modal h2 { font-size: 24px; }
   dialog.modal, dialog.modal.wide { width: 100vw; margin: auto 0 0; max-height: 92dvh; border-radius: 26px 26px 0 0; }
   .modal-body { padding: 18px 16px calc(18px + var(--safe-bottom)); }
 }
-/* Sur ordinateur, la mer se devine derrière le journal ; le reste du volet reste plein. */
+/* Sur ordinateur, le volet laisse deviner la mer ; seuls les joueurs et les boutons sont sur un fond plein. */
 @media (min-width: 901px) {
-  .g-side { background: none; }
-  .g-side > :not(.side-feed), .side-feed > :not(.feed) { background: var(--surface); }
-  .side-feed > .feed { background: rgba(248, 253, 252, .8); }
+  .g-side { background: rgba(248, 253, 252, .8); --text-2: #2f4f58; --text-3: #34545d; --border: rgba(12, 82, 102, .2); }
+  .side-section { border: 0; }
+  .about { padding: 15px 20px 11px; }
+  .crew { margin: 0 10px; padding: 10px 8px; border-radius: 18px; background: var(--surface); box-shadow: 0 2px 7px -2px rgba(4, 44, 56, .28); }
+  .players { margin: 0; gap: 1px; }
+  .barbs { padding: 13px 20px 9px; }
+  .g-side .tabs { border: 0; padding-block: 8px 4px; }
+  .side-links { border: 0; padding: 8px 14px 15px; }
+  .barb-track span { background: rgba(12, 82, 102, .17); }
+  .side-feed .tab.on { background: var(--surface); }
+  .side-feed > .feed { border-top: 1px solid var(--border); padding-inline: 20px; }
   .feed .entry { color: var(--text); }
-  .feed .entry.turn-line, .gains .none { color: #34545d; }
-  .feed .entry.turn-line time::before { background: rgba(12, 82, 102, .28); }
   .feed .entry.big { background: rgba(255, 255, 255, .62); }
   .feed .got { background: #fff; }
 }

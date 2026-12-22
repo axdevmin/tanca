@@ -702,7 +702,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
           </span>
         </div>
 
-        <div className="side-section">
+        <div className="side-section crew">
           <div className="players" role="list" aria-label="Joueurs">
             {view.players.map((p, i) => {
               const seat = room.seats.find((s) => s.idx === p.seat);
@@ -727,19 +727,11 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                     {p.points}
                   </div>
                   <div className="meta">
-                    <span title="Cartes ressource">{p.resourceCount} cartes</span>
+                    <span title="Cartes ressource">{p.resourceCount} carte{p.resourceCount > 1 ? 's' : ''}</span>
                     {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title="Cartes développement">{p.devCount} dév.</span>}
                     {p.knights > 0 && <span title="Chevaliers joués">{p.knights} chev.</span>}
                   </div>
-                  {titles.length > 0 && (
-                    <div className="titles">
-                      {titles.map((t) => (
-                        <span key={t} className="chip">
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  {titles.length > 0 && <div className="titles">{titles.join(' · ')}</div>}
                 </div>
               );
             })}
