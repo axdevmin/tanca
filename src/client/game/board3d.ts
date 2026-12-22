@@ -350,7 +350,7 @@ function mistTexture() {
 
 const mistPuff = (opacity: number) => new THREE.Sprite(lifted(new THREE.SpriteMaterial({ map: mistTexture(), color: '#ece8f7', transparent: true, opacity, depthWrite: false })));
 
-function textSprite(text: string, color: string, opts: { size?: number; bg?: string; font?: string; dot?: string; art?: string } = {}) {
+function textSprite(text: string, color: string, opts: { size?: number; bg?: string; line?: string; font?: string; dot?: string; art?: string } = {}) {
   const c = document.createElement('canvas');
   const scale = 2;
   const font = opts.font ?? `600 ${44 * scale}px "Fredoka", sans-serif`;
@@ -372,6 +372,13 @@ function textSprite(text: string, color: string, opts: { size?: number; bg?: str
   g.fillStyle = color;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
+  if (opts.line) {
+    // Sans fond, un contour net détache le texte de l'eau comme des voiles.
+    g.strokeStyle = opts.line;
+    g.lineWidth = 11 * scale;
+    g.lineJoin = 'round';
+    g.strokeText(text, (c.width + lead) / 2, c.height / 2 + 2);
+  }
   g.fillText(text, (c.width + lead) / 2, c.height / 2 + 2);
   if (opts.dot) {
     // La pastille de la ressource, cernée comme dans l'interface.
@@ -390,8 +397,17 @@ function textSprite(text: string, color: string, opts: { size?: number; bg?: str
     // L'illustration remplace la pastille dès qu'elle est chargée.
     const img = new Image();
     img.onload = () => {
-      g.fillStyle = opts.bg ?? '#fbf0d8';
-      g.fillRect(14 * scale, 8 * scale, 48 * scale, 48 * scale);
+      if (opts.bg) {
+        g.fillStyle = opts.bg;
+        g.fillRect(14 * scale, 8 * scale, 48 * scale, 48 * scale);
+      } else g.clearRect(0, 0, 62 * scale, c.height);
+      if (opts.line) {
+        g.shadowColor = opts.line;
+        g.shadowBlur = 5 * scale;
+        for (let i = 0; i < 3; i++) g.drawImage(img, 12 * scale, 5 * scale, 54 * scale, 54 * scale);
+        g.shadowBlur = 0;
+        g.shadowColor = 'transparent';
+      }
       g.drawImage(img, 12 * scale, 5 * scale, 54 * scale, 54 * scale);
       tex.needsUpdate = true;
     };
@@ -1098,8 +1114,8 @@ export class BoardView {
     group.userData.phase = id;
 
     // Le taux et le dessin de la ressource : plus court qu'un mot, donc plus gros sur un téléphone.
-    const label = textSprite(p.kind === 'any' ? '3:1' : '2:1', '#33281f', { bg: '#fbf0d8', size: 0.32, dot: p.kind === 'any' ? undefined : sail, art: p.kind === 'any' ? undefined : p.kind });
-    this.keepLegible(label, 21);
+    const label = textSprite(p.kind === 'any' ? '3:1' : '2:1', '#ffffff', { line: '#0d3a48', size: 0.36, dot: p.kind === 'any' ? undefined : sail, art: p.kind === 'any' ? undefined : p.kind });
+    this.keepLegible(label, 24);
     label.position.set(0, 0.78, 0);
     group.add(label);
     this.world.add(group);
@@ -1570,7 +1586,7 @@ export class BoardView {
       return Math.max(px + py / Math.sqrt(3), (py * 2) / Math.sqrt(3));
     };
     const spots = [...this.board.tiles.filter((t) => t.terrain !== 'sea').flatMap((t) => [-0.9, 0.9].flatMap((dx) => [-0.6, 0.6].map((dz) => reach(t.x + dx, t.y + dz)))), ...this.board.ports.map((q) => reach(q.x, q.y))];
-    const want = 2 * Math.max(...spots) * 1.12;
+    const want = 2 * Math.max(...spots) * 1.18;
     // On recule si l'écran est trop étroit pour tout prendre.
     const zoom = Math.min(1, src.width / want, (src.height * 1.1547) / want);
     this.markers.visible = false;
