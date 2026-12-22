@@ -47,7 +47,7 @@ Elles priment sur le décor : plus grosses que lui, avec un contour crème (brun
 
 Colonies et villes sont modelées dans `src/client/game/pieces3d.ts` : toit courbe à bardeaux, colombages, fenêtres éclairées, tour ronde pour la ville. Le contour ne cerne que la silhouette.
 
-Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons ont des toits bruns, jamais aux teintes des joueurs.
+Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons ont des toits de chaume, jamais aux teintes des joueurs. Ses modèles sont dans `src/client/game/decor3d.ts` ; `board3d.ts` ne fait que les placer, sans en changer le nombre.
 
 ## Densité
 

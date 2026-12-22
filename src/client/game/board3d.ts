@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from './pieces3d';
+import { decor, leafTree, mountain, pineTree } from './decor3d';
 import { Rng } from '../../shared/board';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
 import { RESOURCE_COLOR, RESOURCE_LABEL, TRACK_COLOR, TRACKS } from '../../shared/types';
@@ -83,17 +84,6 @@ function pebbleHex(radius: number, height: number, corner: number, bevel: number
   return g;
 }
 
-/** Forme tournée au profil adouci : un cône dont la pointe et l'ourlet sont ronds. */
-function softCone(radius: number, height: number, tip = 0.22, segments = 12) {
-  const pts = [
-    [0, 0.02], [radius * 0.72, 0], [radius * 0.94, height * 0.04], [radius, height * 0.13], [radius * 0.93, height * 0.24],
-    [radius * (0.42 + tip * 0.5), height * 0.66], [radius * tip, height * 0.92], [radius * tip * 0.55, height * 0.985], [0, height],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  const g = new THREE.LatheGeometry(pts, segments);
-  g.deleteAttribute('uv');
-  return g;
-}
-
 const GEO = {
   shipHull: (() => {
     const g = new THREE.BoxGeometry(0.42, 0.1, 0.16);
@@ -121,19 +111,6 @@ const GEO = {
     return g;
   })(),
   flag: new THREE.BoxGeometry(0.1, 0.05, 0.01),
-  trunk: new THREE.CylinderGeometry(0.025, 0.035, 0.1, 5),
-  tree: new THREE.ConeGeometry(0.11, 0.3, 5),
-  tree2: new THREE.ConeGeometry(0.08, 0.2, 5),
-  sheepBody: new THREE.IcosahedronGeometry(0.075, 0),
-  sheepHead: new THREE.BoxGeometry(0.045, 0.05, 0.05),
-  bush: new THREE.IcosahedronGeometry(0.07, 0),
-  bale: new THREE.BoxGeometry(0.22, 0.07, 0.1),
-  brick: new THREE.CylinderGeometry(0.13, 0.17, 0.12, 6),
-  brickTop: new THREE.CylinderGeometry(0.07, 0.11, 0.1, 6),
-  peak: new THREE.ConeGeometry(0.28, 0.55, 5),
-  peakSmall: new THREE.ConeGeometry(0.18, 0.34, 5),
-  snow: new THREE.ConeGeometry(0.1, 0.2, 5),
-  rock: new THREE.DodecahedronGeometry(0.07, 0),
   token: pebbleHex(0.35, 0.075, 0.25, 0.018),
   tokenTop: pebbleHex(0.31, 0.04, 0.25, 0.01),
   tokenFace: new THREE.PlaneGeometry(0.58, 0.58),
@@ -141,13 +118,8 @@ const GEO = {
   earth: pebbleHex(0.93, 0.24, 0.2, 0.05),
   beach: pebbleHex(1.09, 0.16, 0.24, 0.05),
   road: new RoundedBoxGeometry(0.6, 0.1, 0.13, 3, 0.035),
-  door: new RoundedBoxGeometry(0.055, 0.085, 0.02, 2, 0.008),
-  window: new RoundedBoxGeometry(0.045, 0.045, 0.02, 2, 0.008),
-  chimney: new RoundedBoxGeometry(0.045, 0.12, 0.045, 2, 0.01),
   vertexMarker: new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24),
   edgeMarker: new RoundedBoxGeometry(0.5, 0.05, 0.1, 3, 0.024),
-  hull: new THREE.CylinderGeometry(0.2, 0.13, 0.1, 4, 1),
-  mast: new THREE.CylinderGeometry(0.012, 0.012, 0.38, 4),
   mist: new THREE.SphereGeometry(0.2, 7, 5),
   cloak: new THREE.ConeGeometry(0.13, 0.36, 6),
   hood: new THREE.IcosahedronGeometry(0.08, 0),
@@ -180,13 +152,6 @@ function rough(geo: THREE.BufferGeometry, amount: number, seed: number, keepBase
   return g;
 }
 
-/** Facettes nettes, pour la roche : chaque triangle garde sa propre normale. */
-function facet(geo: THREE.BufferGeometry) {
-  const g = geo.toNonIndexed();
-  g.computeVertexNormals();
-  return g;
-}
-
 /** Ruban ondulant posé à plat, d'un bord à l'autre de la case (ruisseau et ses rives). */
 function ribbon(width: number, height: number) {
   const mid = (x: number) => 0.53 + Math.sin(x * 5.2) * 0.045;
@@ -206,14 +171,6 @@ function ribbon(width: number, height: number) {
   }
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: height, bevelEnabled: false });
   g.rotateX(-Math.PI / 2);
-  return g;
-}
-
-/** Toit à deux pans, faîte dans l'axe des x. */
-function gable(length: number, depth: number, height: number) {
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-depth / 2, 0), new THREE.Vector2(depth / 2, 0), new THREE.Vector2(0, height)]), { depth: length, bevelEnabled: false });
-  g.translate(0, 0, -length / 2);
-  g.rotateY(Math.PI / 2);
   return g;
 }
 
@@ -243,7 +200,7 @@ function outline(obj: THREE.Object3D, color: string) {
   const { r, g, b } = new THREE.Color(color);
   const rim = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? RIMS.dark : RIMS.light;
   const meshes: THREE.Mesh[] = [];
-  obj.traverse((o) => o instanceof THREE.Mesh && o.geometry !== GEO.door && o.geometry !== GEO.window && meshes.push(o));
+  obj.traverse((o) => o instanceof THREE.Mesh && meshes.push(o));
   // Le contour passe avant la pièce, sans profondeur : seule la silhouette reste cernée.
   for (const m of meshes) {
     const hull = new THREE.Mesh(hullOf(m.geometry), rim);
@@ -253,45 +210,15 @@ function outline(obj: THREE.Object3D, color: string) {
   }
 }
 
-const puff = (r: number, seed: number) => rough(new THREE.IcosahedronGeometry(r, 2), r * 0.16, seed, false);
-
 const DECO = {
-  trunk: new THREE.CylinderGeometry(0.02, 0.032, 0.09, 8),
-  pineSkirt: softCone(0.15, 0.2),
-  pineLow: softCone(0.122, 0.19),
-  pineHigh: softCone(0.088, 0.17, 0.16),
-  crown: puff(0.11, 3),
-  puff: puff(0.075, 15),
-  tuft: softCone(0.05, 0.075, 0.3, 7),
-  wool: puff(0.052, 5),
-  head: new RoundedBoxGeometry(0.06, 0.055, 0.05, 2, 0.02),
-  leg: new THREE.CylinderGeometry(0.01, 0.01, 0.05, 6),
-  sheaf: rough(new THREE.CylinderGeometry(0.036, 0.016, 0.13, 7), 0.008, 14),
-  mill: new THREE.CylinderGeometry(0.066, 0.1, 0.28, 14),
-  millRoof: softCone(0.1, 0.13, 0.18, 14),
-  blade: new RoundedBoxGeometry(0.036, 0.36, 0.01, 1, 0.004),
-  post: new RoundedBoxGeometry(0.024, 0.1, 0.024, 2, 0.008),
-  rail: new RoundedBoxGeometry(1, 0.018, 0.014, 1, 0.006),
-  flower: new THREE.IcosahedronGeometry(0.018, 1),
-  pond: new THREE.CylinderGeometry(0.13, 0.14, 0.012, 20),
-  row: new THREE.BoxGeometry(1, 0.07, 0.12),
-  bale: new THREE.CylinderGeometry(0.065, 0.065, 0.11, 16),
-  log: new THREE.CylinderGeometry(0.026, 0.026, 0.17, 10),
   bank: ribbon(0.2, 0.008),
   stream: ribbon(0.13, 0.014),
-  wall: new RoundedBoxGeometry(0.17, 0.12, 0.13, 2, 0.012),
-  gable: gable(0.21, 0.19, 0.1),
-  deck: new RoundedBoxGeometry(0.03, 0.016, 0.24, 1, 0.005),
-  terrace: pebbleHex(0.3, 0.1, 0.3, 0.03),
-  brick: new RoundedBoxGeometry(0.058, 0.036, 0.1, 2, 0.008),
-  kiln: softCone(0.11, 0.2, 0.42, 14),
-  tent: new THREE.ConeGeometry(0.13, 0.17, 4),
-  peak: facet(rough(new THREE.ConeGeometry(0.35, 0.66, 8, 4).translate(0, 0.33, 0), 0.085, 9)),
-  snow: facet(rough(new THREE.ConeGeometry(0.152, 0.25, 8, 2).translate(0, 0.125, 0), 0.03, 10, false)),
-  rock: facet(rough(new THREE.IcosahedronGeometry(0.07, 1), 0.03, 11, false)),
   pit: new THREE.CylinderGeometry(0.3, 0.3, 0.012, 28),
   crater: rough(new THREE.TorusGeometry(0.36, 0.085, 10, 26), 0.03, 12, false),
 };
+
+/** Les modèles portent leurs propres couleurs. */
+const WHITE = '#ffffff';
 
 /** Matière commune des décors fusionnés : la couleur est portée par les sommets. */
 const BAKED = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
@@ -315,7 +242,11 @@ function bake(group: THREE.Group): THREE.Mesh | null {
     g.applyMatrix4(m.matrixWorld);
     const n = g.getAttribute('position').count;
     const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) material.color.toArray(col, i * 3);
+    const own = src.getAttribute('color');
+    for (let i = 0; i < n; i++) {
+      material.color.toArray(col, i * 3);
+      if (own) for (let c = 0; c < 3; c++) col[i * 3 + c] *= own.getComponent(i, c);
+    }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     parts.push(g);
     done.push(m);
@@ -521,6 +452,7 @@ export class BoardView {
   private hovered: THREE.Object3D | null = null;
   private selectedTile: number | null = null;
   private raf = 0;
+  private frame = 0;
   private clock = new THREE.Clock();
   private ro: ResizeObserver;
   /** Le joueur a bougé la vue : on ne la recadre plus tout seul. */
@@ -539,6 +471,7 @@ export class BoardView {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor('#6b4a33');
     el.appendChild(this.renderer.domElement);
@@ -973,7 +906,7 @@ export class BoardView {
     return { group, lift, top, token, hover: 0, liftTarget: 0 };
   }
 
-  /** Décors low-poly, placés en couronne pour laisser le jeton visible. */
+  /** Décors (modèles de `decor3d.ts`), placés en couronne pour laisser le jeton visible. */
   private decorate(parent: THREE.Group, id: number, terrain: Terrain) {
     const rng = new Rng(1000 + id * 31);
     const spots = (n: number, rMin = 0.42, rMax = 0.7) => {
@@ -1008,29 +941,23 @@ export class BoardView {
         for (const [x, z] of spots(14, 0.5, 0.76)) {
           // Les plus hauts au fond, pour ne pas masquer le jeton.
           const s = (z > 0.3 ? 0.62 : 0.88) + rng.next() * 0.36;
-          add(DECO.trunk, '#6b4630', x, y0 + 0.04 * s, z, s);
           if (rng.next() < 0.82) {
             const g = rng.pick(greens);
-            const ry = rng.next() * 3;
-            add(DECO.pineSkirt, g, x, y0 + 0.05 * s, z, s, s, s, ry);
-            add(DECO.pineLow, g, x, y0 + 0.17 * s, z, s, s, s, ry + 0.5);
-            add(DECO.pineHigh, g, x, y0 + 0.29 * s, z, s, s, s, ry + 1);
+            add(pineTree(g), WHITE, x, y0, z, s, s, s, rng.next() * 3);
           } else {
             const leaf = rng.pick(['#7fb045', '#98bd4d', '#dd9c38']);
-            add(DECO.crown, leaf, x, y0 + 0.18 * s, z, s, s * 0.95, s, rng.next() * 3);
-            add(DECO.puff, leaf, x + 0.07 * s, y0 + 0.15 * s, z + 0.05 * s, s);
-            add(DECO.puff, leaf, x - 0.05 * s, y0 + 0.24 * s, z + 0.03 * s, s);
+            add(leafTree(leaf), WHITE, x, y0, z, s, s, s, rng.next() * 3);
           }
         }
         // Un petit tas de bûches, devant.
         const lx = 0.3 * (rng.next() < 0.5 ? -1 : 1);
-        for (const [dx, dy] of [[-0.028, 0], [0.028, 0], [0, 0.046]]) add(DECO.log, '#a8744a', lx + dx, y0 + 0.026 + dy, 0.62).rotation.x = Math.PI / 2;
+        for (const [dx, dy] of [[-0.028, 0], [0.028, 0], [0, 0.046]]) add(decor('log'), WHITE, lx + dx, y0 + 0.026 + dy, 0.62).rotation.x = Math.PI / 2;
         break;
       }
       case 'pasture': {
-        for (const [x, z] of spots(7, 0.45, 0.72)) add(DECO.tuft, rng.pick(['#9cc25f', '#aed06f', '#8db553']), x, y0 - 0.005, z, 0.8 + rng.next() * 0.6, 1, 1, rng.next() * 3);
-        for (const [x, z] of spots(10, 0.42, 0.74).filter(([, z]) => z < 0.4)) add(DECO.flower, rng.pick(['#fff6dc', '#f7d35e', '#f0a08c']), x, y0 + 0.018, z);
-        for (const [dx, dy, dz, ds] of [[0, 0.07, 0, 1], [0.07, 0.05, 0.03, 0.9], [-0.06, 0.045, 0.03, 0.8]]) add(DECO.puff, '#6f9f42', dx, y0 + dy, -0.42 + dz, ds * 0.8);
+        for (const [x, z] of spots(7, 0.45, 0.72)) add(decor('tuft'), rng.pick(['#9cc25f', '#aed06f', '#8db553']), x, y0 - 0.005, z, 0.8 + rng.next() * 0.6, 1, 1, rng.next() * 3);
+        for (const [x, z] of spots(10, 0.42, 0.74).filter(([, z]) => z < 0.4)) add(decor('flower'), rng.pick(['#fff6dc', '#f7d35e', '#f0a08c']), x, y0 + 0.018, z);
+        add(decor('bush'), WHITE, 0, y0, -0.42);
         {
           // Le hameau du logo : deux maisons, un ruisseau et son petit pont.
           const side = rng.next() < 0.5 ? -1 : 1;
@@ -1038,51 +965,15 @@ export class BoardView {
           water(DECO.bank, '#d8c48c');
           water(DECO.stream, '#3fa0b4');
           for (const [hx, hz, hs, hr] of [[0.47 * side, -0.4, 1.15, -0.35 * side], [0.17 * side, -0.6, 0.95, 0.12 * side]]) {
-            const house = new THREE.Group();
-            const part = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => {
-              const m = new THREE.Mesh(geo, mat(color));
-              m.position.set(x, y, z);
-              house.add(m);
-            };
-            part(DECO.wall, '#f3e3c3', 0, 0.06, 0);
-            part(DECO.gable, '#94714f', 0, 0.112, 0);
-            part(GEO.chimney, '#8f8a84', 0.055, 0.17, -0.03);
-            part(GEO.door, '#6b4630', -0.035, 0.042, 0.063);
-            part(GEO.window, '#ffd977', 0.045, 0.068, 0.063);
-            house.position.set(hx, y0, hz);
-            house.scale.setScalar(hs * 0.84);
-            house.rotation.y = hr;
-            parent.add(house);
+            add(decor('hamlet'), WHITE, hx, y0, hz, hs * 0.84, hs * 0.84, hs * 0.84, hr);
           }
           const bx = -0.12;
           const bz = 0.53 + Math.sin(-0.12 * 5.2) * 0.045;
-          for (let i = -2; i <= 2; i++) add(DECO.deck, i % 2 ? '#a3754d' : '#b5855a', bx + i * 0.033, y0 + 0.034, bz);
-          for (const d of [-0.085, 0.085]) add(DECO.rail, '#7a5238', bx + d, y0 + 0.075, bz, 0.24, 1, 1, Math.PI / 2);
-          for (const d of [-0.085, 0.085]) for (const e of [-0.1, 0.1]) add(DECO.post, '#7a5238', bx + d, y0 + 0.045, bz + e, 0.9);
-          for (const [rx, rz] of [[0.3, 0.42], [-0.42, 0.66], [0.16, 0.66]]) add(DECO.rock, '#a5a39c', rx, y0 + 0.012, rz, 0.45, 0.4, 0.45);
+          add(decor('bridge'), WHITE, bx, y0, bz);
+          for (const [rx, rz] of [[0.3, 0.42], [-0.42, 0.66], [0.16, 0.66]]) add(decor('rock'), '#a5a39c', rx, y0 + 0.012, rz, 0.45, 0.4, 0.45);
         }
         for (const [x, z] of spots(9, 0.45, 0.66).filter(([x, z]) => z > -0.3 && z < 0.36).slice(0, 4)) {
-          const ry = rng.next() * Math.PI * 2;
-          const sheep = new THREE.Group();
-          for (const [wx, wy, wz, ws] of [[0, 0.09, 0, 1.25], [0.05, 0.1, 0.02, 0.95], [-0.055, 0.088, 0.015, 1], [0, 0.105, -0.035, 0.9], [-0.01, 0.1, 0.04, 0.9]]) {
-            const wool = new THREE.Mesh(DECO.wool, mat('#fffaf0'));
-            wool.position.set(wx, wy, wz);
-            wool.scale.setScalar(ws);
-            sheep.add(wool);
-          }
-          const head = new THREE.Mesh(DECO.head, mat('#5d4a44'));
-          head.position.set(0.115, 0.105, 0);
-          for (const [lx, lz] of [[0.05, 0.035], [0.05, -0.035], [-0.05, 0.035], [-0.05, -0.035]]) {
-            const leg = new THREE.Mesh(DECO.leg, mat('#5d4a44'));
-            leg.position.set(lx, 0.025, lz);
-            sheep.add(leg);
-          }
-          sheep.add(head);
-          sheep.scale.setScalar(1.12);
-          sheep.traverse((o) => (o.castShadow = true));
-          sheep.position.set(x, y0, z);
-          sheep.rotation.y = ry;
-          parent.add(sheep);
+          add(decor('sheep'), WHITE, x, y0, z, 1.12, 1.12, 1.12, rng.next() * Math.PI * 2);
         }
         break;
       }
@@ -1102,8 +993,8 @@ export class BoardView {
             if (Math.abs(z) > 0.7 || Math.abs(x) * 0.866 + Math.abs(z) * 0.5 > 0.7) continue;
             if (Math.hypot(x, z) < 0.4 || Math.hypot(x - mx, z - mz) < 0.16) continue;
             const h = 0.8 + rng.next() * 0.45;
-            const sheaf = new THREE.Mesh(DECO.sheaf, mat(rng.pick(['#f8d15c', '#f2bf42', '#e5aa33', '#fbdf80'])));
-            sheaf.position.set(x, y0 + 0.06 * h, z);
+            const sheaf = new THREE.Mesh(decor('wheat'), mat(rng.pick(['#f8d15c', '#f2bf42', '#e5aa33', '#fbdf80'])));
+            sheaf.position.set(x, y0 - 0.004, z);
             sheaf.scale.set(1, h, 1);
             sheaf.rotation.y = rng.next() * 3;
             rows.add(sheaf);
@@ -1111,12 +1002,9 @@ export class BoardView {
         }
         parent.add(rows);
         // Le moulin : corps chaulé et toit rouge, comme les maisons du logo.
-        add(DECO.mill, '#fbf0dc', mx, y0 + 0.14, mz);
-        add(GEO.door, '#8a5f3e', mx, y0 + 0.045, mz + 0.092);
-        add(DECO.millRoof, '#cf5b43', mx, y0 + 0.26, mz);
-        for (const r of [0.5, 0.5 + Math.PI / 2]) add(DECO.blade, '#7a5238', mx, y0 + 0.25, mz + 0.095).rotation.z = r;
+        add(decor('mill'), WHITE, mx, y0, mz);
         for (const [x, z] of spots(1, 0.5, 0.66).filter(([x, z]) => z > 0)) {
-          const bale = add(DECO.bale, '#d9a83c', x, y0 + 0.07, z, 1, 1, 1, rng.next() * 3);
+          const bale = add(decor('bale'), WHITE, x, y0 + 0.062, z, 1, 1, 1, rng.next() * 3);
           bale.rotation.z = Math.PI / 2;
         }
         break;
@@ -1124,28 +1012,12 @@ export class BoardView {
       case 'hills': {
         // Une carrière en gradins et des piles de briques.
         const [qx, qz] = spots(1, 0.38, 0.45)[0] ?? [0.4, 0];
-        add(DECO.terrace, '#c9754c', qx, y0 - 0.01, qz, 1, 1, 0.85);
-        add(DECO.terrace, '#d98a5e', qx - 0.03, y0 + 0.07, qz - 0.03, 0.7, 1, 0.6);
-        add(DECO.terrace, '#e9a478', qx - 0.05, y0 + 0.15, qz - 0.05, 0.4, 0.8, 0.36);
+        add(decor('quarry'), WHITE, qx, y0 - 0.01, qz, 1, 1, 0.88);
         // Le four à briques et sa bouche de feu.
         const kx = qx > 0 ? -0.46 : 0.46;
-        add(DECO.kiln, '#d88f6a', kx, y0, -0.36, 1.1);
-        add(GEO.door, '#5b3527', kx, y0 + 0.045, -0.255, 1.1, 0.9, 1);
+        add(decor('kiln'), WHITE, kx, y0, -0.36);
         for (const [x, z] of spots(3, 0.45, 0.7).filter(([x, z]) => Math.hypot(x - qx, z - qz) > 0.34 && Math.hypot(x - kx, z + 0.36) > 0.22)) {
-          const ry = rng.next() * Math.PI;
-          const pile = new THREE.Group();
-          const rowsOf = [3, 2, 1];
-          rowsOf.forEach((n, level) => {
-            for (let i = 0; i < n; i++) {
-              const b = new THREE.Mesh(DECO.brick, mat(level % 2 ? '#d9805a' : '#c4683f'));
-              b.position.set((i - (n - 1) / 2) * 0.062, 0.02 + level * 0.038, 0);
-              b.castShadow = true;
-              pile.add(b);
-            }
-          });
-          pile.position.set(x, y0, z);
-          pile.rotation.y = ry;
-          parent.add(pile);
+          add(decor('bricks'), WHITE, x, y0, z, 1, 1, 1, rng.next() * Math.PI);
         }
         break;
       }
@@ -1157,46 +1029,37 @@ export class BoardView {
           [-0.63, 0.0, 0.54],
           [-0.02, -0.64, 0.5],
         ];
-        for (const [x, z, sc] of peaks) {
+        for (const [i, [x, z, sc]] of peaks.entries()) {
           const ry = rng.next() * Math.PI;
-          add(DECO.peak, sc > 0.8 ? '#8e949e' : '#9ba0a8', x, y0 - 0.02, z, sc, sc, sc, ry);
-          add(DECO.snow, '#fffaf0', x, y0 + 0.42 * sc, z, sc, sc, sc, ry);
+          add(mountain(i % 3), WHITE, x, y0 - 0.02, z, sc, sc, sc, ry);
         }
         for (const [x, z] of spots(6, 0.52, 0.74).filter(([, z]) => z > -0.2)) {
           const s = 0.5 + rng.next() * 0.2;
-          add(DECO.pineSkirt, '#5b8d58', x, y0, z, s, s, s, rng.next() * 3);
-          add(DECO.pineLow, '#679a60', x, y0 + 0.13 * s, z, s, s, s, rng.next() * 3);
+          add(pineTree('#5b8d58', 2), WHITE, x, y0, z, s, s, s, rng.next() * 3);
         }
-        for (const [x, z] of spots(3, 0.55, 0.72)) add(DECO.rock, '#958f8a', x, y0 + 0.03, z, 0.8 + rng.next() * 0.6, 0.7, 1, rng.next() * 3);
+        for (const [x, z] of spots(3, 0.55, 0.72)) add(decor('rock'), '#958f8a', x, y0 + 0.03, z, 0.8 + rng.next() * 0.6, 0.7, 1, rng.next() * 3);
         break;
       }
       case 'gold': {
         // Une rivière d'or qui serpente et quelques pépites.
-        const river = new THREE.Group();
-        for (let i = -3; i <= 3; i++) {
-          const seg = new THREE.Mesh(DECO.row, mat('#f3c443', { emissive: '#7a5410' }));
-          const x = i * 0.16;
-          seg.scale.set(0.2, 0.35, 0.9);
-          seg.position.set(x, y0 + 0.012, 0.47 + Math.sin(i * 0.9) * 0.1);
-          seg.rotation.y = -Math.cos(i * 0.9) * 0.5;
-          river.add(seg);
-        }
+        const river = new THREE.Mesh(decor('goldRiver'), mat(WHITE));
+        river.position.y = y0;
         // Le jeton reste lisible : la rivière longe l'un des six bords.
         river.rotation.y = (rng.int ? rng.int(6) : 0) * (Math.PI / 3);
         parent.add(river);
         for (const [x, z] of spots(6, 0.45, 0.72)) {
-          const n = add(DECO.rock, '#f1c232', x, y0 + 0.04, z, 0.7 + rng.next() * 0.4, 0.7, 0.8, rng.next() * 3);
+          const n = add(decor('rock'), '#f1c232', x, y0 + 0.04, z, 0.7 + rng.next() * 0.4, 0.7, 0.8, rng.next() * 3);
           (n.material as THREE.MeshStandardMaterial).metalness = 0.6;
         }
-        for (const [x, z] of spots(3, 0.5, 0.72)) add(DECO.tuft, '#83ad50', x, y0 - 0.005, z, 1, 1, 1, rng.next() * 3);
+        for (const [x, z] of spots(3, 0.5, 0.72)) add(decor('tuft'), '#83ad50', x, y0 - 0.005, z, 1, 1, 1, rng.next() * 3);
         break;
       }
       case 'fog': {
-        const mist = new THREE.MeshStandardMaterial({ color: '#eef0f6', transparent: true, opacity: 0.85, flatShading: true });
+        const mist = new THREE.MeshStandardMaterial({ color: '#eef0f6', transparent: true, opacity: 0.85 });
         for (let i = 0; i < 7; i++) {
           const a = (i / 7) * Math.PI * 2 + rng.next();
           const r = i === 0 ? 0 : 0.3 + rng.next() * 0.3;
-          const m = new THREE.Mesh(GEO.mist, mist);
+          const m = new THREE.Mesh(decor('cloud'), mist);
           m.position.set(Math.cos(a) * r, y0 + 0.08 + rng.next() * 0.1, Math.sin(a) * r);
           m.scale.set(1.6 + rng.next(), 0.7, 1.3 + rng.next() * 0.6);
           parent.add(m);
@@ -1211,10 +1074,9 @@ export class BoardView {
         ring.rotation.x = Math.PI / 2;
         ring.position.y = y0 + 0.015;
         parent.add(pit, ring);
-        add(DECO.tent, '#e9d3a8', -0.56, y0 + 0.08, -0.34, 1, 1, 1, Math.PI / 4);
-        add(GEO.door, '#8a5f3e', -0.56, y0 + 0.03, -0.245, 0.9, 0.7, 1).rotation.x = -0.5;
-        for (const [x, z] of spots(8, 0.58, 0.76).filter(([x, z]) => Math.hypot(x + 0.56, z + 0.34) > 0.2)) add(DECO.rock, rng.pick(['#a98a78', '#bfa08a']), x, y0 + 0.025, z, 0.7 + rng.next() * 0.5, 0.6, 0.8, rng.next() * 3);
-        for (const [x, z] of spots(4, 0.6, 0.76)) add(DECO.tuft, '#b3b268', x, y0 - 0.005, z, 0.9);
+        add(decor('tent'), WHITE, -0.56, y0, -0.34);
+        for (const [x, z] of spots(8, 0.58, 0.76).filter(([x, z]) => Math.hypot(x + 0.56, z + 0.34) > 0.2)) add(decor('rock'), rng.pick(['#a98a78', '#bfa08a']), x, y0 + 0.025, z, 0.7 + rng.next() * 0.5, 0.6, 0.8, rng.next() * 3);
+        for (const [x, z] of spots(4, 0.6, 0.76)) add(decor('tuft'), '#b3b268', x, y0 - 0.005, z, 0.9);
         break;
       }
     }
@@ -1728,6 +1590,8 @@ export class BoardView {
       c.position.z = Math.sin(a) * 0.24;
     });
 
+    // Les ombres coûtent un second rendu du décor : au repos, une image sur trois suffit.
+    this.renderer.shadowMap.needsUpdate = this.tweens.length > 0 || this.frame++ % 3 === 0;
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   };

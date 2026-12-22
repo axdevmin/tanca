@@ -5,21 +5,26 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const box = (x: number, y: number, z: number, r = 0.012) => new RoundedBoxGeometry(x, y, z, 2, Math.min(r, x / 2.1, y / 2.1, z / 2.1));
+export const box = (x: number, y: number, z: number, r = 0.012) => new RoundedBoxGeometry(x, y, z, 2, Math.min(r, x / 2.1, y / 2.1, z / 2.1));
 
-class Kit {
+/** Une couleur unie, ou une couleur calculée en chaque point de la forme (dégradés, neige, strates). */
+export type Paint = THREE.ColorRepresentation | ((x: number, y: number, z: number) => THREE.Color);
+
+export class Kit {
   private parts: THREE.BufferGeometry[] = [];
 
-  add(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  add(geo: THREE.BufferGeometry, color: Paint, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     g.deleteAttribute('uv');
-    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
-    const c = new THREE.Color(color);
     const n = g.getAttribute('position').count;
     const a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+    const flat = typeof color === 'function' ? null : new THREE.Color(color);
+    const p = g.getAttribute('position');
+    for (let i = 0; i < n; i++) (flat ?? (color as (x: number, y: number, z: number) => THREE.Color)(p.getX(i), p.getY(i), p.getZ(i))).toArray(a, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
     this.parts.push(g);
+    return this;
   }
 
   merge(dx = 0, dy = 0, dz = 0, ry = 0) {
@@ -34,7 +39,7 @@ class Kit {
   }
 }
 
-const shade = (color: string, k: number) => new THREE.Color(color).multiplyScalar(k);
+export const shade = (color: string, k: number) => new THREE.Color(color).multiplyScalar(k);
 const lightness = (color: string) => {
   const c = new THREE.Color(color);
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
