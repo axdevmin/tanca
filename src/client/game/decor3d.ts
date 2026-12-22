@@ -154,6 +154,9 @@ function log() {
   return k.merge();
 }
 
+/** Sortie de la cheminée, d'où monte la fumée. */
+export const HAMLET_FLUE = [0.052, 0.3, -0.035] as const;
+
 /** Chaumière : toit de paille épais et rond, faîte dans l'axe des x. Volontairement loin des toits à bardeaux des joueurs. */
 function hamlet() {
   const k = new Kit();
@@ -245,8 +248,16 @@ function mill() {
   k.add(box(0.044, 0.056, 0.02, 0.004), '#7d5537', 0, 0.066, 0.094, -0.12);
   k.add(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 12), '#7d5537', 0, 0.093, 0.091, Math.PI / 2 - 0.12);
   k.add(box(0.026, 0.032, 0.014, 0.004), GLOW, 0.03, 0.17, 0.073, -0.1, 0.38);
-  // Ailes : une perche, une voile crème tendue sur trois lattes.
-  const hub = [0, 0.262, 0.112] as const;
+  return k.merge();
+}
+
+/** Moyeu des ailes, sur la façade du moulin. */
+export const MILL_HUB = [0, 0.262, 0.112] as const;
+
+/** Ailes, centrées sur leur moyeu pour pouvoir tourner : une perche, une voile crème tendue sur des lattes. */
+function millSails() {
+  const k = new Kit();
+  const hub = [0, 0, 0] as const;
   k.add(new THREE.CylinderGeometry(0.014, 0.014, 0.06, 10), '#5e3f2a', hub[0], hub[1], hub[2] - 0.016, Math.PI / 2);
   k.add(new THREE.SphereGeometry(0.018, 10, 8), '#5e3f2a', ...hub);
   for (let i = 0; i < 4; i++) {
@@ -376,7 +387,7 @@ function goldRiver() {
 }
 
 const cache = new Map<string, THREE.BufferGeometry>();
-const MODELS = { tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, kiln, quarry, bricks, rock, tent, goldRiver, bush };
+const MODELS = { tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, millSails, kiln, quarry, bricks, rock, tent, goldRiver, bush };
 
 const once = (key: string, build: () => THREE.BufferGeometry) => {
   let g = cache.get(key);

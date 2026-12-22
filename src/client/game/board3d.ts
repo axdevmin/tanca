@@ -6,9 +6,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fogMesh, knightMesh, landmarkMesh, merchantMesh, prowlerMesh, rampartMesh } from './pawns3d';
-import { buildingMesh } from './pieces3d';
+import { buildingMesh, FLUES, lifted, roadMesh } from './pieces3d';
+import { Smoke } from './smoke3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
-import { decor, leafTree, mountain, pineTree } from './decor3d';
+import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
 import { Rng } from '../../shared/board';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
 import { RESOURCE_COLOR, RESOURCE_LABEL, TRACKS } from '../../shared/types';
@@ -93,7 +94,6 @@ const GEO = {
   slab: pebbleHex(0.96, 0.17, 0.2, 0.05),
   earth: pebbleHex(0.93, 0.24, 0.2, 0.05),
   beach: pebbleHex(1.09, 0.16, 0.24, 0.05),
-  road: new RoundedBoxGeometry(0.6, 0.1, 0.13, 3, 0.035),
   vertexMarker: new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24),
   edgeMarker: new RoundedBoxGeometry(0.5, 0.05, 0.1, 3, 0.024),
 };
@@ -154,8 +154,8 @@ function hullOf(geo: THREE.BufferGeometry) {
 
 /** Contour des pièces : crème autour des couleurs vives, brun autour du blanc. Aucun terrain ne les avale. */
 const RIMS = {
-  light: new THREE.MeshBasicMaterial({ color: '#fff3d6', side: THREE.BackSide, depthWrite: false }),
-  dark: new THREE.MeshBasicMaterial({ color: '#3a2417', side: THREE.BackSide, depthWrite: false }),
+  light: lifted(new THREE.MeshBasicMaterial({ color: '#fff3d6', side: THREE.BackSide, depthWrite: false })),
+  dark: lifted(new THREE.MeshBasicMaterial({ color: '#3a2417', side: THREE.BackSide, depthWrite: false })),
 };
 function outline(obj: THREE.Object3D, color: string) {
   const { r, g, b } = new THREE.Color(color);
@@ -195,7 +195,7 @@ function bake(group: THREE.Group): THREE.Mesh | null {
   group.traverse((o) => {
     const m = o as THREE.Mesh;
     const material = m.material as THREE.MeshStandardMaterial;
-    if (!m.isMesh || material.transparent || material.metalness > 0 || material.emissive.getHex()) return;
+    if (!m.isMesh || m.userData.spin || material.transparent || material.metalness > 0 || material.emissive.getHex()) return;
     const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', src.getAttribute('position'));
@@ -320,15 +320,15 @@ function mistTexture() {
   return (mistMap = new THREE.CanvasTexture(c));
 }
 
-const mistPuff = (opacity: number) => new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTexture(), color: '#ece8f7', transparent: true, opacity, depthWrite: false }));
+const mistPuff = (opacity: number) => new THREE.Sprite(lifted(new THREE.SpriteMaterial({ map: mistTexture(), color: '#ece8f7', transparent: true, opacity, depthWrite: false })));
 
-function textSprite(text: string, color: string, opts: { size?: number; bg?: string; font?: string; dot?: string } = {}) {
+function textSprite(text: string, color: string, opts: { size?: number; bg?: string; font?: string; dot?: string; art?: string } = {}) {
   const c = document.createElement('canvas');
   const scale = 2;
   const font = opts.font ?? `600 ${44 * scale}px "Fredoka", sans-serif`;
   const ctx = c.getContext('2d')!;
   ctx.font = font;
-  const lead = opts.dot ? 40 * scale : 0;
+  const lead = (opts.art ? 58 : opts.dot ? 40 : 0) * scale;
   const w = Math.ceil(ctx.measureText(text).width) + 36 * scale + lead;
   c.width = w;
   c.height = 64 * scale;
@@ -358,6 +358,17 @@ function textSprite(text: string, color: string, opts: { size?: number; bg?: str
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  if (opts.art) {
+    // L'illustration remplace la pastille dès qu'elle est chargée.
+    const img = new Image();
+    img.onload = () => {
+      g.fillStyle = opts.bg ?? '#fbf0d8';
+      g.fillRect(14 * scale, 8 * scale, 48 * scale, 48 * scale);
+      g.drawImage(img, 12 * scale, 5 * scale, 54 * scale, 54 * scale);
+      tex.needsUpdate = true;
+    };
+    img.src = `/art/${opts.art}.webp`;
+  }
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
   const h = opts.size ?? 0.32;
   sp.scale.set((h * c.width) / c.height, h, 1);
@@ -397,6 +408,10 @@ interface TileObj {
   token: THREE.Group | null;
   /** Banc de brume d'une terre inconnue. */
   mist: THREE.Object3D | null;
+  /** Ailes du moulin. */
+  sails: THREE.Object3D | null;
+  /** Cheminées du hameau, dans le repère de la case. */
+  flues: THREE.Vector3[];
   hover: number;
   liftTarget: number;
 }
@@ -436,6 +451,10 @@ export class BoardView {
   private selectedTile: number | null = null;
   private raf = 0;
   private frame = 0;
+  private smoke = new Smoke();
+  private flueKey = '';
+  /** Étiquettes à garder lisibles quelle que soit la distance. */
+  private labels: { sprite: THREE.Sprite; w: number; h: number; min: number }[] = [];
   private clock = new THREE.Clock();
   private ro: ResizeObserver;
   /** Le joueur a bougé la vue : on ne la recadre plus tout seul. */
@@ -481,6 +500,7 @@ export class BoardView {
 
     this.buildEnvironment();
     this.scene.add(this.world);
+    if (!this.calm) this.world.add(this.smoke.points);
     this.world.add(this.pieces, this.markers, this.fx, this.robber, this.pirate);
     this.buildPirate();
     this.buildRobber();
@@ -824,7 +844,7 @@ export class BoardView {
       top.position.y = 0.0;
       top.userData = { kind: 'tile', id };
       lift.add(top);
-      return { group, lift, top, token: null, mist: null, hover: 0, liftTarget: 0 };
+      return { group, lift, top, token: null, mist: null, sails: null, flues: [], hover: 0, liftTarget: 0 };
     }
 
     const sand = new THREE.Mesh(GEO.beach, mat('#f2dfae', { flatShading: false }));
@@ -878,7 +898,8 @@ export class BoardView {
       token.position.y = TOP + 0.08;
       lift.add(token);
     }
-    return { group, lift, top, token, mist, hover: 0, liftTarget: 0 };
+    const sails = deco.children.find((c) => c.userData.spin) ?? null;
+    return { group, lift, top, token, mist, sails, flues: deco.userData.flues ?? [], hover: 0, liftTarget: 0 };
   }
 
   /** Décors (modèles de `decor3d.ts`), placés en couronne pour laisser le jeton visible. */
@@ -940,7 +961,9 @@ export class BoardView {
           water(DECO.bank, '#d8c48c');
           water(DECO.stream, '#3fa0b4');
           for (const [hx, hz, hs, hr] of [[0.47 * side, -0.4, 1.15, -0.35 * side], [0.17 * side, -0.6, 0.95, 0.12 * side]]) {
-            add(decor('hamlet'), WHITE, hx, y0, hz, hs * 0.84, hs * 0.84, hs * 0.84, hr);
+            const house = add(decor('hamlet'), WHITE, hx, y0, hz, hs * 0.84, hs * 0.84, hs * 0.84, hr);
+            house.updateMatrix();
+            (parent.userData.flues ??= []).push(new THREE.Vector3(...HAMLET_FLUE).applyMatrix4(house.matrix));
           }
           const bx = -0.12;
           const bz = 0.53 + Math.sin(-0.12 * 5.2) * 0.045;
@@ -978,6 +1001,13 @@ export class BoardView {
         parent.add(rows);
         // Le moulin : corps chaulé et toit rouge, comme les maisons du logo.
         add(decor('mill'), WHITE, mx, y0, mz);
+        {
+          const sails = new THREE.Mesh(decor('millSails'), BAKED);
+          sails.position.set(mx + MILL_HUB[0], y0 + MILL_HUB[1], mz + MILL_HUB[2]);
+          sails.userData.spin = 0.35 + rng.next() * 0.2;
+          sails.castShadow = true;
+          parent.add(sails);
+        }
         for (const [x, z] of spots(1, 0.5, 0.66).filter(([x, z]) => z > 0)) {
           const bale = add(decor('bale'), WHITE, x, y0 + 0.062, z, 1, 1, 1, rng.next() * 3);
           bale.rotation.z = Math.PI / 2;
@@ -1085,7 +1115,9 @@ export class BoardView {
     group.rotation.y = -p.angle + Math.PI / 2;
     group.userData.phase = id;
 
-    const label = textSprite(p.kind === 'any' ? '3:1' : `2:1 ${RESOURCE_LABEL[p.kind as Resource]}`, '#33281f', { bg: '#fbf0d8', size: 0.3, dot: p.kind === 'any' ? undefined : sail });
+    // Le taux et le dessin de la ressource : plus court qu'un mot, donc plus gros sur un téléphone.
+    const label = textSprite(p.kind === 'any' ? '3:1' : '2:1', '#33281f', { bg: '#fbf0d8', size: 0.32, dot: p.kind === 'any' ? undefined : sail, art: p.kind === 'any' ? undefined : p.kind });
+    this.keepLegible(label, 21);
     label.position.set(0, 0.78, 0);
     group.add(label);
     this.world.add(group);
@@ -1108,11 +1140,9 @@ export class BoardView {
       const e = board.edges[Number(eid)];
       const a = board.vertices[e.a];
       const b = board.vertices[e.b];
-      const m = new THREE.Mesh(GEO.road, mat(this.colors[owner], { flatShading: false }));
-      m.castShadow = true;
+      const m = roadMesh(this.colors[owner]);
       m.position.set((a.x + b.x) / 2, TOP + 0.05, (a.y + b.y) / 2);
       m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
-      m.scale.set(1, 1.25, 1.3);
       outline(m, this.colors[owner]);
       this.addPiece(key, m);
     }
@@ -1155,6 +1185,8 @@ export class BoardView {
       }
     }
 
+    this.lightFires(view);
+
     const rt = board.tiles[view.robber];
     if (this.robberTile !== view.robber) {
       const to = new THREE.Vector3(rt.x + 0.42, TOP, rt.y + 0.34);
@@ -1191,6 +1223,29 @@ export class BoardView {
     }
   }
 
+  /** Une fumée par cheminée : hameaux du décor, colonies et villes. */
+  private lightFires(view: GameView) {
+    const key = this.boardKey + Object.entries(view.buildings).map(([v, b]) => v + b.kind).join();
+    if (key === this.flueKey) return;
+    this.flueKey = key;
+    const flues = this.tiles.flatMap((o, i) => o.flues.map((f) => f.clone().add(new THREE.Vector3(view.board.tiles[i].x, 0, view.board.tiles[i].y))));
+    for (const [vid, b] of Object.entries(view.buildings)) {
+      const v = view.board.vertices[Number(vid)];
+      const home = b.kind === 'settlement';
+      flues.push(new THREE.Vector3(...FLUES[b.kind]).multiplyScalar(home ? 1.3 : 1.12).applyAxisAngle(new THREE.Vector3(0, 1, 0), home ? -0.55 : 0).add(new THREE.Vector3(v.x, TOP, v.y)));
+    }
+    this.smoke.setFlues(flues);
+  }
+
+  /** Garde une étiquette au-dessus de `min` pixels de haut, même quand la carte est vue de loin. */
+  private keepLegible(sprite: THREE.Sprite, min: number) {
+    // Rien ne passe devant une étiquette.
+    sprite.material.depthTest = false;
+    sprite.renderOrder = 5;
+    this.labels.push({ sprite, w: sprite.scale.x, h: sprite.scale.y, min });
+    return sprite;
+  }
+
   /** Cités et Remparts : chevaliers, remparts, métropoles et marchand. */
   private syncCk(view: GameView, seen: Set<string>) {
     const ck = view.ck!;
@@ -1215,6 +1270,8 @@ export class BoardView {
           g.scale.setScalar(1.2 + k.level * 0.08);
           const badge = textSprite(String(k.level), '#33281f', { bg: k.active ? '#f6c650' : '#e0d6c4', size: 0.23 });
           badge.position.set(0, 0.6, -0.02);
+          g.userData.faces = true;
+          this.keepLegible(badge, 17);
           g.add(badge);
           return g;
         },
@@ -1268,6 +1325,8 @@ export class BoardView {
           g.scale.setScalar(1.15);
           const tag = textSprite('2:1', '#1d1608', { bg: '#e2b23c', size: 0.22 });
           tag.position.set(0, 0.62, 0);
+          g.userData.faces = true;
+          this.keepLegible(tag, 17);
           g.add(tag);
           return g;
         },
@@ -1525,6 +1584,7 @@ export class BoardView {
         obj.mist.position.y = TOP + Math.sin(t * 0.7 + i * 1.3) * 0.02;
         obj.mist.rotation.y = Math.sin(t * 0.22 + i) * 0.09;
       }
+      if (obj.sails && !this.calm) obj.sails.rotation.z = -t * obj.sails.userData.spin;
       const robberable = this.mode.kind === 'robber' && this.mode.tiles.includes(i);
       const target = i === this.selectedTile || (robberable && i === this.aim) ? 0.2 : i === hoverTile && (this.mode.kind === 'none' || robberable) ? 0.14 : robberable ? 0.05 : 0;
       obj.hover += (target - obj.hover) * 0.18;
@@ -1553,6 +1613,21 @@ export class BoardView {
       c.position.x = Math.cos(a) * 0.3;
       c.position.z = Math.sin(a) * 0.24;
     });
+
+    // Étiquettes : grossies juste ce qu'il faut. Celles des pièces retirées sont oubliées.
+    const unit = this.el.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+    const px = unit / this.camera.position.distanceTo(this.controls.target);
+    this.labels = this.labels.filter((l) => l.sprite.parent?.parent);
+    for (const l of this.labels) {
+      const parent = l.sprite.parent!.scale.x;
+      const k = THREE.MathUtils.clamp(l.min / (l.h * parent * px), 1, 2);
+      l.sprite.scale.set(l.w * k, l.h * k, 1);
+    }
+    this.smoke.update(t, unit * this.renderer.getPixelRatio());
+
+    // Pions et numéros se tournent vers le joueur.
+    this.robber.rotation.y = facing;
+    for (const p of this.pieces.children) if (p.userData.faces) p.rotation.y = facing;
 
     // Les ombres coûtent un second rendu du décor : au repos, une image sur trois suffit.
     this.renderer.shadowMap.needsUpdate = this.tweens.length > 0 || this.frame++ % 3 === 0;

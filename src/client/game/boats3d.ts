@@ -205,14 +205,14 @@ function bollard() {
 }
 
 const cache = new Map<string, THREE.BufferGeometry>();
-function model(key: string, build: () => THREE.BufferGeometry) {
+function model(key: string, build: () => THREE.BufferGeometry, piece = true) {
   let g = cache.get(key);
   if (!g) cache.set(key, (g = build()));
-  return modelMesh(g);
+  return modelMesh(g, piece);
 }
 
 export const shipMesh = (color: string, brace: number) => model(`ship${color}${brace}`, () => playerShip(color, brace));
 export const corsairMesh = () => model('corsair', corsair);
-export const traderMesh = (sailColor: string) => model(`trader${sailColor}`, () => trader(sailColor));
-export const pierMesh = (length: number) => model(`pier${length.toFixed(2)}`, () => pier(length));
-export const bollardMesh = () => model('bollard', bollard);
+export const traderMesh = (sailColor: string) => model(`trader${sailColor}`, () => trader(sailColor), false);
+export const pierMesh = (length: number) => model(`pier${length.toFixed(2)}`, () => pier(length), false);
+export const bollardMesh = () => model('bollard', bollard, false);

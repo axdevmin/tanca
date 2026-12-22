@@ -11,6 +11,7 @@ import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkPlayerMeta, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
+import { AbsenceDialog, useRecap } from './Absence';
 import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
 
 type Act = (a: Action) => Promise<Ack>;
@@ -324,6 +325,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   useCloseWatcher(details, () => setDetails(false));
   useCloseWatcher(menu, () => setMenu(false));
   useCloseWatcher(!!panel, () => setPanel(null));
+  const [absence, closeAbsence] = useRecap(room.id, view, me);
   const [result, setResult] = useState(true);
   const [seenChat, setSeenChat] = useState(chat.length);
   useEffect(() => {
@@ -691,6 +693,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
       {modal === 'rules' && <RulesDialog onClose={() => setModal(null)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
       {view.phase === 'ended' && result && <Victory view={view} onClose={() => setResult(false)} />}
+      {/* Une réponse attendue tout de suite passe avant le résumé. */}
+      {absence && !request && goldNeed === undefined && discardNeed === undefined && view.phase !== 'ended' && <AbsenceDialog view={view} recap={absence} myCall={myCall} onClose={closeAbsence} />}
       {toast && <Toast key={toast.text} text={toast.text} err={toast.err} />}
     </div>
   );

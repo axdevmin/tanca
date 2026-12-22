@@ -342,6 +342,15 @@ dialog.modal:focus { outline: 0; }
 .modal-body { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 dialog.modal::backdrop { background: rgba(51, 34, 24, .55); animation: fade .2s ease; }
 dialog.modal h2 { font-size: 24px; }
+.absence { display: flex; flex-direction: column; gap: 16px; }
+.absence section { display: flex; flex-direction: column; gap: 7px; }
+.absence h3 { font-size: 17px; }
+.absence ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.absence li .dot { display: inline-block; margin-right: 6px; vertical-align: -1px; }
+.absence .mine li { padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-muted); }
+.gain { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 99px; background: #dbe6bd; font-weight: 700; }
+.gain.less { background: #f1d3c6; }
+.gain img { width: 26px; height: 26px; }
 @keyframes fade { from { opacity: 0; } }
 .stepper { display: flex; align-items: center; gap: 6px; }
 .stepper .btn { width: 44px; min-height: 44px; padding: 0; }

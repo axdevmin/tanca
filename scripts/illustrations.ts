@@ -8,7 +8,7 @@ import { viewFor } from '../src/shared/engine';
 import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
 import { knightMesh } from '../src/client/game/pawns3d';
-import { buildingMesh } from '../src/client/game/pieces3d';
+import { buildingMesh, roadMesh } from '../src/client/game/pieces3d';
 
 const mat = (color: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
 const box = (x: number, y: number, z: number, r = 0.04) => new RoundedBoxGeometry(x, y, z, 4, r);
@@ -82,10 +82,7 @@ const MODELS: Record<string, (g: THREE.Group) => void> = {
     pile(0.27, 0.0, 4);
     pile(-0.08, 0.36, 2);
   },
-  road(g) {
-    for (let i = 0; i < 5; i++) put(g, box(0.19, 0.11, 0.62, 0.04), mat(i % 2 ? '#c08a56' : '#a87443'), -0.44 + i * 0.22, 0.13, 0);
-    for (const z of [-0.2, 0.2]) put(g, box(1.16, 0.09, 0.09, 0.03), mat('#7a5238'), 0, 0.05, z);
-  },
+  road: (g) => void g.add(roadMesh('#c9462f')),
   settlement: (g) => void g.add(buildingMesh('settlement', '#c9462f')),
   city: (g) => void g.add(buildingMesh('city', '#c9462f')),
   ship: (g) => void g.add(shipMesh('#c9462f', -0.45)),

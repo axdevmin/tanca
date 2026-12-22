@@ -140,14 +140,62 @@ function city(color: string) {
   return k;
 }
 
+/** De combien une pièce passe devant le décor, en unités de plateau (une case en fait deux). */
+export const LIFT = 0.95;
+
+/**
+ * Les pièces priment sur le décor : leur profondeur, et elle seule, est avancée vers la caméra.
+ * Un sapin planté au pied d'une colonie ne la recouvre plus ; entre elles, les pièces gardent leur ordre.
+ */
+export function lifted<M extends THREE.Material>(m: M): M {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace(
+      '#include <logdepthbuf_vertex>',
+      `#include <logdepthbuf_vertex>
+      vec4 front = projectionMatrix * vec4(mvPosition.xy, mvPosition.z + ${LIFT.toFixed(2)}, 1.0);
+      gl_Position.z = front.z / front.w * gl_Position.w;`,
+    );
+  };
+  m.customProgramCacheKey = () => 'lifted';
+  return m;
+}
+
 const MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+const PIECE = lifted(MATERIAL.clone());
+/** Sorties de cheminée, d'où monte la fumée. */
+export const FLUES = { settlement: [0.073, 0.42, -0.064], city: [0.173, 0.45, -0.03] } as const;
+
+/**
+ * Tronçon de route, dans l'axe des x : traverses à la couleur du joueur, chacune d'un ton un peu différent,
+ * entre deux longerons plus sombres.
+ */
+function roadPiece(color: string) {
+  const k = new Kit();
+  const slab = (x: number, y: number, z: number) => new RoundedBoxGeometry(x, y, z, 1, 0.014);
+  const tone = [1, 0.88, 1.06, 0.93, 1.02, 0.86, 1];
+  const n = tone.length;
+  const step = 0.6 / n;
+  tone.forEach((t, i) => k.add(slab(step * 0.93, 0.085, 0.158 + (i % 3) * 0.007), shade(color, t), (i + 0.5) * step - 0.3, 0.012 + ((i * 5) % 3) * 0.004, 0, 0, (((i * 7) % 5) - 2) * 0.018));
+  const rail = lightness(color) > 0.6 ? new THREE.Color('#c9ab78') : shade(color, 0.6);
+  for (const z of [-0.062, 0.062]) k.add(slab(0.6, 0.03, 0.022), rail, 0, 0.064, z);
+  k.add(new THREE.BoxGeometry(0.58, 0.07, 0.14), rail, 0, -0.012, 0);
+  return k.merge();
+}
+
 const cache = new Map<string, THREE.BufferGeometry>();
 
-/** Maillage d'un modèle dont les couleurs sont dans les sommets. */
-export function modelMesh(g: THREE.BufferGeometry) {
-  const m = new THREE.Mesh(g, MATERIAL);
+/** Maillage d'un modèle dont les couleurs sont dans les sommets. `piece` : passe devant le décor. */
+export function modelMesh(g: THREE.BufferGeometry, piece = true) {
+  const m = new THREE.Mesh(g, piece ? PIECE : MATERIAL);
   m.castShadow = m.receiveShadow = true;
   return m;
+}
+
+export function roadMesh(color: string) {
+  const key = `road${color}`;
+  let g = cache.get(key);
+  if (!g) cache.set(key, (g = roadPiece(color)));
+  return modelMesh(g);
 }
 
 /** Colonie ou ville, posée sur l'origine, à la couleur du joueur. */

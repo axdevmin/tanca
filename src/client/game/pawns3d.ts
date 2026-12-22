@@ -253,10 +253,10 @@ function fogBank(variant: number) {
 }
 
 const cache = new Map<string, THREE.BufferGeometry>();
-function model(key: string, build: () => THREE.BufferGeometry) {
+function model(key: string, build: () => THREE.BufferGeometry, piece = true) {
   let g = cache.get(key);
   if (!g) cache.set(key, (g = build()));
-  return modelMesh(g);
+  return modelMesh(g, piece);
 }
 
 export const knightMesh = (color: string, level: number, active: boolean) => model(`knight${color}${level}${active}`, () => knight(color, level, active));
@@ -264,4 +264,4 @@ export const merchantMesh = (color: string) => model(`merchant${color}`, () => m
 export const prowlerMesh = () => model('prowler', prowler);
 export const rampartMesh = (color: string) => model(`rampart${color}`, () => rampart(color));
 export const landmarkMesh = (track: Track) => model(`landmark${track}`, () => landmark(track));
-export const fogMesh = (id: number) => model(`fog${id % 3}`, () => fogBank(id % 3));
+export const fogMesh = (id: number) => model(`fog${id % 3}`, () => fogBank(id % 3), false);
