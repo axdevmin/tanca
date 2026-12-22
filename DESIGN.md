@@ -34,7 +34,7 @@ L'interface est faite des mêmes objets que le plateau : boutons, cartes et pann
 
 ## La table du hall
 
-Le hall, les salons et la connexion sont une table en bois (`.table`, texture `art/table.webp` tirée de `scripts/table.html`). Tes parties y sont posées : un hexagone régulier à bord de bois, côté plat en haut comme la silhouette de l'île (`.tray`), avec la vraie vue de l'île, et sa fiche claire (`.slip`). Les autres salons sont des fiches en liste. Le bois s'arrête là : en jeu, l'interface reste claire, posée sur l'eau.
+Le hall, les salons et la connexion sont une table en bois (`.table`, texture `art/table.webp` tirée de `scripts/table.html`). Tes parties y sont posées : un hexagone régulier à bord de bois, côté plat en haut comme la silhouette de l'île (`.tray`), avec la vraie vue de l'île, et sa fiche claire (`.slip`). Elles défilent sur une seule rangée, celles où c'est à toi d'abord, et la suivante dépasse toujours du bord ; les salons restent ainsi visibles dessous. Les autres salons sont des fiches en liste. Le bois s'arrête là : en jeu, l'interface reste claire, posée sur l'eau.
 
 ## Illustrations
 

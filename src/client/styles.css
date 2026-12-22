@@ -70,7 +70,7 @@ body {
   background: #6b4127; color: var(--text); font: 500 16px/1.4 var(--sans); font-variant-numeric: lining-nums tabular-nums;
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; accent-color: var(--accent); caret-color: var(--accent);
 }
-#root { min-height: 100%; }
+#root { min-height: 100%; overflow-x: clip; }
 /* La table du hall : planches, lampe en haut, bords dans l'ombre. */
 .table { position: fixed; inset: 0; z-index: -1; background: radial-gradient(120% 90% at 50% 12%, rgba(255, 206, 140, .26), transparent 55%), radial-gradient(120% 100% at 50% 40%, transparent 55%, rgba(38, 16, 4, .5)), #7a4b2c url(/art/table.webp) 50% 0 / 960px; }
 ::selection { background: var(--sun); color: var(--on-sun); }
@@ -168,7 +168,19 @@ p { margin: 0; text-wrap: pretty; }
 .lobby section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 
 /* Tes parties, posées sur la table : un plateau à bord de bois et sa fiche. */
-.games { display: grid; gap: 34px 28px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start; }
+/* La rangée va d'un bord à l'autre de l'écran ; la première partie reste alignée sur la page. */
+.shelf { position: relative; margin-inline: calc(50% - 50vw); }
+.games {
+  --edge: max(18px, calc(50vw - 522px)); display: flex; gap: 28px; padding: 6px var(--edge) 26px; margin-bottom: -20px; overflow: auto hidden; overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity; scroll-padding-inline: var(--edge); scrollbar-width: none;
+}
+.games::-webkit-scrollbar { display: none; }
+.games .on-table { flex: 0 0 300px; scroll-snap-align: start; }
+.shelf > .btn { display: none; position: absolute; top: 112px; width: 48px; min-height: 48px; border-radius: 50%; background: var(--surface); }
+.shelf > .btn.prev { left: 16px; }
+.shelf > .btn.next { right: 16px; }
+.shelf > .btn.next svg { rotate: 180deg; }
+@media (hover: hover) and (pointer: fine) { .shelf > .btn { display: inline-flex; } }
 .on-table { display: flex; flex-direction: column; align-items: center; min-width: 0; cursor: pointer; }
 .on-table.none { cursor: default; max-width: 420px; justify-self: center; margin: 0 auto; }
 .tray { --hex: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); position: relative; width: 100%; aspect-ratio: 1.1547; filter: drop-shadow(0 20px 9px rgba(34, 14, 3, .5)); transition: translate .25s var(--ease); }
@@ -475,17 +487,11 @@ dialog.modal h2 { font-size: 24px; }
   .hand-actions > * { flex: 1; }
   .hand-actions .btn { width: 100%; padding: 0 8px; }
   .menu-wrap { position: static; }
-  /* La première partie en grand, les autres deux par deux. */
-  .games { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 14px; }
-  .on-table.big { grid-column: 1 / -1; }
-  .on-table:not(.big) .slip { width: 100%; margin-top: 2px; padding: 11px 11px 15px; display: flex; flex-direction: column; align-items: stretch; gap: 3px; border-radius: 17px; }
-  .on-table:not(.big) .slip:has(.call) { padding-top: 15px; }
-  .on-table:not(.big) h2 { font-size: 18px; }
-  .on-table:not(.big) p { font-size: 14.5px; }
-  .on-table:not(.big) :is(.more, .seat-dots) { display: none; }
-  .on-table:not(.big) .call { left: 9px; font-size: 14px; padding: 2px 10px 5px; }
-  .on-table:not(.big) .acts { flex-direction: row; margin-top: 6px; }
-  .on-table:not(.big) .acts .btn:first-child { flex: 1; }
+  /* La partie suivante dépasse toujours : on voit qu'il faut glisser. */
+  .games { gap: 18px; scroll-snap-type: x mandatory; }
+  .games .on-table { flex-basis: min(74vw, 300px); }
+  .games.alone .on-table { flex-basis: 100%; }
+  .slip { width: 94%; }
   .menu { position: fixed; inset: auto 0 0; width: auto; max-height: 74dvh; border-radius: 26px 26px 0 0; padding: 10px 8px calc(12px + var(--safe-bottom)); }
   .menu-back { background: rgba(5, 48, 61, .5); }
   .offer-dock { display: block; }

@@ -1,5 +1,5 @@
 import { InstallBanner } from '../InstallBanner';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { io } from 'socket.io-client';
 import type { RoomSummary } from '../../shared/api';
 import { ago, api, creds, listRooms, owners, navigate, remaining } from '../api';
@@ -83,13 +83,13 @@ export function Lobby() {
         <main className="lobby">
           <section className="wide" aria-label="Tes parties">
             {toPlay.length + running.length > 0 ? (
-              <div className="games">
-                {[...toPlay, ...running].map((r, i) => (
-                  <GameOnTable key={r.id} r={r} big={i === 0} mine={toPlay.includes(r)} onOpen={() => open(r)} onAdmin={r.locked || owners.has(r.id) ? () => setAdmin(r) : undefined} />
+              <Shelf count={toPlay.length + running.length}>
+                {[...toPlay, ...running].map((r) => (
+                  <GameOnTable key={r.id} r={r} mine={toPlay.includes(r)} onOpen={() => open(r)} onAdmin={r.locked || owners.has(r.id) ? () => setAdmin(r) : undefined} />
                 ))}
-              </div>
+              </Shelf>
             ) : (
-              <article className="on-table big none">
+              <article className="on-table none">
                 <Tray />
                 <div className="slip">
                   <h2>La table est libre</h2>
@@ -155,11 +155,49 @@ const Tray = ({ room }: { room?: string }) => (
   </div>
 );
 
+/** Tes parties défilent d'un bord à l'autre de la table : au doigt, au pavé tactile, ou par les flèches à la souris. */
+function Shelf({ count, children }: { count: number; children: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ prev: false, next: false });
+  const look = () => {
+    const el = row.current!;
+    setMore({ prev: el.scrollLeft > 8, next: el.scrollLeft < el.scrollWidth - el.clientWidth - 8 });
+  };
+  useEffect(() => {
+    look();
+    addEventListener('resize', look);
+    return () => removeEventListener('resize', look);
+  }, [count]);
+  const go = (way: 1 | -1) => {
+    const el = row.current!;
+    const step = (el.firstElementChild as HTMLElement).offsetWidth + 28;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollBy({ left: way * step, behavior: calm ? 'auto' : 'smooth' });
+  };
+  return (
+    <div className="shelf">
+      <div className={`games ${count === 1 ? 'alone' : ''}`} ref={row} onScroll={look}>
+        {children}
+      </div>
+      {more.prev && (
+        <button className="btn icon prev" onClick={() => go(-1)} aria-label="Parties précédentes">
+          <Icon name="back" />
+        </button>
+      )}
+      {more.next && (
+        <button className="btn icon next" onClick={() => go(1)} aria-label="Parties suivantes">
+          <Icon name="back" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Une de tes parties : le plateau, et sa fiche glissée dessous. */
-function GameOnTable({ r, mine, big, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; big: boolean; onOpen: () => void; onAdmin?: () => void }) {
+function GameOnTable({ r, mine, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; onOpen: () => void; onAdmin?: () => void }) {
   const left = r.deadline && !r.paused ? `${remaining(r.deadline - Date.now())} restantes` : null;
   return (
-    <article className={`on-table ${big ? 'big' : ''} ${mine ? 'mine' : ''}`} onClick={onOpen}>
+    <article className={`on-table ${mine ? 'mine' : ''}`} onClick={onOpen}>
       <Tray room={r.id} />
       <div className="slip">
         {mine && <strong className="call">À toi de jouer</strong>}
