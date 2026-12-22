@@ -1,4 +1,4 @@
-/** La mer de Tanca, en GLSL : la même sous le plateau 3D et derrière le hall. */
+/** La mer de Tanca, en GLSL : teinte de l'eau, houle et bruit. */
 export const SEA_GLSL = /* glsl */ `
   float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vnoise(vec2 p) {

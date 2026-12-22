@@ -1,9 +1,10 @@
 <!doctype html>
-<!-- Texture de bois des menus (src/client/public/art/bois.webp) : ouvrir la page, puis appeler bois(). Raccord sur les quatre bords. -->
+<!-- Table en bois du hall (src/client/public/art/table.webp) : ouvrir la page, puis appeler table(). Raccord sur les quatre bords. -->
 <script>
-  function bois(w = 768, plank = 64, rows = 6) {
-    const c = Object.assign(document.createElement('canvas'), { width: w, height: plank * rows });
+  function table(w = 960, plank = 118, rows = 6, scale = 1.5) {
+    const c = Object.assign(document.createElement('canvas'), { width: w * scale, height: plank * rows * scale });
     const g = c.getContext('2d');
+    g.scale(scale, scale);
     let seed = 11;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     // Chaque trait est dessiné trois fois : ce qui sort d'un côté rentre de l'autre.
@@ -14,11 +15,11 @@
       g.beginPath();
       g.rect(0, y, w, plank);
       g.clip();
-      g.fillStyle = ['#74482b', '#6c4227', '#784c2e', '#704529', '#6a4026', '#75492c'][r % 6];
+      g.fillStyle = ['#80502f', '#75472a', '#875633', '#7c4c2c', '#724528', '#835331'][r % 6];
       g.fillRect(0, y, w, plank);
       // Veines : ondulations douces, de période w.
-      for (let i = 0; i < 15; i++) {
-        const y0 = y + rnd() * plank, a = 1 + rnd() * 3.5, p = rnd() * 6.28, n = 1 + Math.floor(rnd() * 2);
+      for (let i = 0; i < 30; i++) {
+        const y0 = y + rnd() * plank, a = 1.5 + rnd() * 6, p = rnd() * 6.28, n = 1 + Math.floor(rnd() * 2);
         g.strokeStyle = rnd() < 0.6 ? 'rgba(48,24,10,.2)' : 'rgba(226,170,112,.13)';
         g.lineWidth = 0.8 + rnd() * 2.2;
         g.beginPath();
@@ -32,17 +33,17 @@
             g.strokeStyle = 'rgba(48,24,10,.24)';
             g.lineWidth = 1.4;
             g.beginPath();
-            g.ellipse(kx, ky, k * 5, k * 2.3, 0, 0, 7);
+            g.ellipse(kx, ky, k * 9, k * 3.6, 0, 0, 7);
             g.stroke();
           }
           g.fillStyle = 'rgba(48,24,10,.4)';
           g.beginPath();
-          g.ellipse(kx, ky, 4, 2, 0, 0, 7);
+          g.ellipse(kx, ky, 7, 3, 0, 0, 7);
           g.fill();
         });
       }
       g.fillStyle = 'rgba(38,18,7,.5)';
-      g.fillRect(0, y + plank - 2, w, 2);
+      g.fillRect(0, y + plank - 3, w, 3);
       g.fillStyle = 'rgba(255,208,150,.14)';
       g.fillRect(0, y, w, 1.5);
       g.restore();

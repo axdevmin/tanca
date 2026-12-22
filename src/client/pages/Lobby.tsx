@@ -81,31 +81,28 @@ export function Lobby() {
         </div>
       ) : (
         <main className="lobby">
-          {toPlay.length > 0 && (
-            <section className="wide" aria-label="À toi de jouer">
-              <div className="turns">
-                {toPlay.map((r, i) => (
-                  <TurnCard small={i > 0} key={r.id} r={r} onOpen={() => open(r)} />
+          <section className="wide" aria-label="Tes parties">
+            {toPlay.length + running.length > 0 ? (
+              <div className="games">
+                {[...toPlay, ...running].map((r, i) => (
+                  <GameOnTable key={r.id} r={r} big={i === 0} mine={toPlay.includes(r)} onOpen={() => open(r)} onAdmin={r.locked || owners.has(r.id) ? () => setAdmin(r) : undefined} />
                 ))}
               </div>
-            </section>
-          )}
-          {(running.length > 0 || !toPlay.length) && (
-          <section>
-            <h2>{toPlay.length ? 'Tes autres parties' : 'Tes parties'}</h2>
-            {running.length ? (
-              rows(running)
             ) : (
-              <div className="empty">
-                <img className="view" src="/art/ile.webp" alt="" />
-                <span>Aucune partie en cours. Crée un salon, choisis les sièges et complète la table avec des bots si tu veux jouer tout de suite.</span>
-                                  <button className="btn" onClick={() => setCreating(true)}>
-                    Créer un salon
-                  </button>
-              </div>
+              <article className="on-table big none">
+                <Tray />
+                <div className="slip">
+                  <h2>La table est libre</h2>
+                  <p>Crée un salon, choisis les sièges et complète avec des bots si tu veux jouer tout de suite.</p>
+                  <div className="acts">
+                    <button className="btn primary" onClick={() => setCreating(true)}>
+                      Créer un salon
+                    </button>
+                  </div>
+                </div>
+              </article>
             )}
           </section>
-          )}
           <section>
             <h2>Salons à rejoindre</h2>
             {joinable.length ? rows(joinable) : <div className="empty">Aucun salon n’attend de joueur.</div>}
@@ -150,26 +147,36 @@ const SeatDots = ({ r }: { r: RoomSummary }) => (
   </span>
 );
 
-const When = ({ r }: { r: RoomSummary }) => (
-  <div className="when">
-    <strong>À toi de jouer</strong>
-    {r.deadline && <span>{remaining(r.deadline - Date.now())} restantes</span>}
+/** Une partie posée sur la table : un plateau hexagonal bordé de bois, avec la vraie vue de l'île dedans. */
+const Tray = ({ room }: { room?: string }) => (
+  <div className="tray">
+    <i />
+    <img src={(room && boardShot(room)) || '/art/ile.webp'} alt="" />
   </div>
 );
 
-function TurnCard({ r, onOpen, small }: { r: RoomSummary; onOpen: () => void; small: boolean }) {
+/** Une de tes parties : le plateau, et sa fiche glissée dessous. */
+function GameOnTable({ r, mine, big, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; big: boolean; onOpen: () => void; onAdmin?: () => void }) {
+  const left = r.deadline && !r.paused ? `${remaining(r.deadline - Date.now())} restantes` : null;
   return (
-    <article className={`turn-card ${small ? 'small' : 'big'}`} onClick={onOpen}>
-      <img className="view" src={boardShot(r.id) ?? '/art/ile.webp'} alt="" />
-      {!small && <When r={r} />}
-      <div className="body">
+    <article className={`on-table ${big ? 'big' : ''} ${mine ? 'mine' : ''}`} onClick={onOpen}>
+      <Tray room={r.id} />
+      <div className="slip">
+        {mine && <strong className="call">À toi de jouer</strong>}
         <h2>{r.name}</h2>
-        {small && <When r={r} />}
-        <p>{[r.turnNumber ? `Tour ${r.turnNumber}` : 'Mise en place', extensionOf(r), r.mode === 'live' ? 'en direct' : null].filter(Boolean).join(' · ')}</p>
+        <p>{mine ? left : r.paused ? 'En pause' : `On attend ${r.waitingFor.join(', ') || 'des joueurs'}`}</p>
+        <p className="more">{[r.turnNumber ? `Tour ${r.turnNumber}` : 'Mise en place', extensionOf(r), r.mode === 'live' ? 'en direct' : null].filter(Boolean).join(' · ')}</p>
         <SeatDots r={r} />
-        <button className="btn primary" onClick={(e) => (e.stopPropagation(), onOpen())}>
-          {small ? 'Jouer' : 'Jouer mon tour'}
-        </button>
+        <div className="acts">
+          <button className={`btn ${mine ? 'primary' : ''}`} aria-label={`${mine ? 'Jouer' : 'Ouvrir'} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
+            {mine ? 'Jouer' : 'Ouvrir'}
+          </button>
+          {onAdmin && (
+            <button className="btn ghost icon" onClick={(e) => (e.stopPropagation(), onAdmin())} aria-label={`Administrer ${r.name}`} title="Administrer">
+              <Icon name="gear" />
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );

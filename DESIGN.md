@@ -1,10 +1,10 @@
 # Design de Tanca : « Grand large »
 
-L'île est en pleine mer, et la mer remplit l'écran, du jeu jusqu'au hall. L'interface est posée dessus, en plaques qui flottent : le menu est en bois, les cartes et les fenêtres sont claires. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
+En jeu, l'île est en pleine mer, la mer remplit l'écran et l'interface flotte dessus en plaques claires. Dans le hall, tes parties sont des plateaux posés sur une table en bois. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
 
 ## Règles
 
-- **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : contour et nom de l'en-tête à ton tour, étiquette du hall, action principale. Rien d'autre ne l'utilise.
+- **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : en-tête de partie à ton tour, étiquette du hall, action principale. Rien d'autre ne l'utilise.
 - **Le rouge (`--accent`) alerte** : erreur, joueur proche de la victoire, message non lu. Un choix sélectionné est bleu lagon (`--pick`).
 - Le hall montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et une île générique la remplace tant qu'il n'y en a pas.
 - Une partie tient sur un écran de téléphone : en-tête, scores, plateau, main, trois actions. Le reste (journal, discussion, réglages) est dans le volet ouvert par le menu ou les scores.
@@ -21,7 +21,7 @@ Tous dans `:root` de `src/client/styles.css`.
 | --- | --- |
 | Mer, surface, champ | `#10748a`, `#f8fdfc`, `#ffffff` |
 | Encre, encre discrète | `#12323c`, `#3f626b` |
-| Texte sur l'eau | `#ffffff`, `#dcf3f4` |
+| Table, texte dessus | `#7a4b2c`, `#fff6e6`, `#f8e4c6` |
 | À toi, action, texte dessus | `#ffc83d`, `#3b2503` |
 | Choix, alerte | `#0d7c93`, `#c03a1e` |
 | Cartes | `--r-wood`, `--r-brick`, `--r-sheep`, `--r-wheat`, `--r-ore`, `--r-paper`, `--r-cloth`, `--r-coin` |
@@ -32,9 +32,9 @@ Polices hébergées sur place : **Nunito** pour l'interface, **Fredoka** pour le
 
 L'interface est faite des mêmes objets que le plateau : boutons, cartes et panneaux ont un ourlet plus sombre en bas et une ombre portée sur l'eau (`--thick`, `--slab`, `--afloat`), et s'enfoncent quand on appuie. Une carte de ressource est une petite tuile : dessus clair, socle à la couleur de la ressource. Un élément inactif est à plat, sans épaisseur.
 
-## Bois
+## La table du hall
 
-Barre du haut, outils, boutons d'action, menu Construire et volet partagent une même règle dans `styles.css`, qui redonne leur valeur « sur bois » aux jetons. La texture `art/bois.webp` sort de `scripts/bois.html`. Un dessin ou un coût posé sur le bois a toujours une pastille crème dessous.
+Le hall, les salons et la connexion sont une table en bois (`.table`, texture `art/table.webp` tirée de `scripts/table.html`). Tes parties y sont posées : un plateau hexagonal à bord de bois (`.tray`) avec la vraie vue de l'île, et sa fiche claire (`.slip`). Les autres salons sont des fiches en liste. Le bois s'arrête là : en jeu, l'interface reste claire, posée sur l'eau.
 
 ## Illustrations
 
@@ -71,7 +71,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 - Dès qu'un endroit est à choisir, le plateau porte une consigne (`board-call`) : quoi faire, et quoi toucher. Ronds pour un sommet libre, traits pour une route, contours pour une case, flèches pour une pièce déjà posée. Ces repères passent devant tout, et la pièce apparaît en transparence à l'endroit visé.
 - Rien ne monte devant le numéro : rayon libre d'environ 0,45 autour du centre.
 - Les maisons du décor ont des murs crème ; celles des joueurs sont entièrement à leur couleur.
-- La mer est peinte par le GPU (`seaGlsl.ts`) à partir d'une carte de distance à la côte (`mapCoast`) ; le même code peint le fond du hall (`Sea.tsx`).
+- La mer est peinte par le GPU (`seaGlsl.ts`) à partir d'une carte de distance à la côte (`mapCoast`).
 - Autour de l'île (`life3d.ts`), des ombres de nuages et cinq mouettes. Elles restent au large et ne cachent jamais un numéro.
 - Au lancer, les dés tournent dans leur plaque, puis le numéro sorti saute et les ressources volent jusqu'à la main. Pas de dés sur le plateau : essayés, jugés inutiles. Tout cela est coupé si le système demande moins d'animation.
 - La caméra cadre les terres (`resetCamera`) et tourne d'un quart de tour quand une carte en largeur s'affiche sur un écran en hauteur.

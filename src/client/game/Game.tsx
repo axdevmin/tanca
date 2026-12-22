@@ -391,7 +391,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     // La barre du téléphone suit l'en-tête.
     const meta = document.querySelector('meta[name="theme-color"]');
     meta?.setAttribute('content', '#10748a');
-    return () => meta?.setAttribute('content', '#10748a');
+    return () => meta?.setAttribute('content', '#6b4127');
   }, [myCall, view.paused]);
   const ckItems = view.ck && me !== null ? knightItems(view, me, hand, run, setPick) : [];
 
@@ -706,7 +706,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                     </div>
                     {(active || !seat?.bot) && (
                       <div className="meta">
-                        <span style={active ? { color: 'var(--turn)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
+                        <span style={active ? { color: 'var(--accent)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
                       </div>
                     )}
                     <div className="meta">

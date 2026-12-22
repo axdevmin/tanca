@@ -3,7 +3,6 @@ import { api } from './api';
 import { Gate } from './pages/Gate';
 import { Lobby } from './pages/Lobby';
 import { RoomPage } from './pages/Room';
-import { Sea } from './Sea';
 import { Logo } from './ui';
 
 function usePath() {
@@ -33,7 +32,7 @@ export function App() {
   if (auth === null)
     return (
       <div className="center-screen">
-        <Sea />
+        <div className="table" />
         <div className="gate" style={{ textAlign: 'center' }}>
           <Logo size={150} />
           {down && (
@@ -50,7 +49,7 @@ export function App() {
   if (!auth)
     return (
       <>
-        <Sea />
+        <div className="table" />
         <Gate onDone={() => setAuth(true)} />
       </>
     );
@@ -59,7 +58,7 @@ export function App() {
   if (m) return <RoomPage key={m[1]} roomId={m[1]} />;
   return (
     <>
-      <Sea />
+      <div className="table" />
       <Lobby />
     </>
   );
