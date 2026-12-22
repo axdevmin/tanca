@@ -7,6 +7,7 @@ import { createGame } from '../src/shared/engine';
 import { viewFor } from '../src/shared/engine';
 import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
+import { knightMesh } from '../src/client/game/pawns3d';
 import { buildingMesh } from '../src/client/game/pieces3d';
 
 const mat = (color: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
@@ -93,13 +94,7 @@ const MODELS: Record<string, (g: THREE.Group) => void> = {
     put(g, box(0.62, 0.9, 0.05, 0.02), mat('#fbf0d8'), 0.08, 0.5, 0.03, -0.1, 0.25, -0.06);
     put(g, new THREE.CylinderGeometry(0.2, 0.2, 0.05, 6), mat('#bf4a34'), 0.09, 0.52, 0.07, Math.PI / 2 - 0.1, 0, 0);
   },
-  knight(g) {
-    put(g, new THREE.CylinderGeometry(0.36, 0.4, 0.12, 32), mat('#8a5a36'), 0, 0.06, 0);
-    put(g, new THREE.CapsuleGeometry(0.23, 0.3, 8, 24), mat('#bf4a34'), 0, 0.46, 0);
-    put(g, new THREE.SphereGeometry(0.21, 24, 16), mat('#c3c8d0', { roughness: 0.4 }), 0, 0.96, 0);
-    put(g, box(0.27, 0.05, 0.12, 0.02), mat('#33281f'), 0.03, 0.96, 0.14, 0, 0.2);
-    put(g, new THREE.CylinderGeometry(0.2, 0.2, 0.06, 6), mat('#f2c14e', { roughness: 0.4 }), 0.12, 0.52, 0.26, Math.PI / 2, 0, 0.3);
-  },
+  knight: (g) => void g.add(knightMesh('#c9462f', 2, true)),
   wall(g) {
     const s = mat('#b8b0a2');
     put(g, box(1, 0.46, 0.26, 0.03), s, 0, 0.23, 0);

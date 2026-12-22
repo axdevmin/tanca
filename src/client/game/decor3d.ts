@@ -12,14 +12,14 @@ const STONE = '#a59c8e';
 const GLOW = '#ffd977';
 
 /** Dégradé vertical entre deux hauteurs. */
-function fade(low: THREE.ColorRepresentation, high: THREE.ColorRepresentation, y0: number, y1: number): Paint {
+export function fade(low: THREE.ColorRepresentation, high: THREE.ColorRepresentation, y0: number, y1: number): Paint {
   const [a, b] = [new THREE.Color(low), new THREE.Color(high)];
   const c = new THREE.Color();
   return (_x, y) => c.lerpColors(a, b, THREE.MathUtils.clamp((y - y0) / (y1 - y0), 0, 1));
 }
 
 /** Forme tournée dont chaque point peut être déplacé selon son angle ; normales adoucies. */
-function turned(profile: [number, number][], segments: number, bend?: (a: number, k: number) => [number, number]) {
+export function turned(profile: [number, number][], segments: number, bend?: (a: number, k: number) => [number, number]) {
   const g = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), segments);
   g.deleteAttribute('uv');
   g.deleteAttribute('normal');
@@ -46,7 +46,7 @@ function turned(profile: [number, number][], segments: number, bend?: (a: number
 }
 
 /** Boule de feuillage ou de laine, un peu irrégulière. */
-function puff(r: number, seed: number, detail = 2) {
+export function puff(r: number, seed: number, detail = 2) {
   const g = mergeVertices(new THREE.IcosahedronGeometry(r, detail).deleteAttribute('normal').deleteAttribute('uv'));
   const p = g.getAttribute('position') as THREE.BufferAttribute;
   const rng = new Rng(seed);
@@ -376,7 +376,7 @@ function goldRiver() {
 }
 
 const cache = new Map<string, THREE.BufferGeometry>();
-const MODELS = { tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, kiln, quarry, bricks, rock, tent, goldRiver, bush, cloud: () => puff(0.2, 17, 3) };
+const MODELS = { tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, kiln, quarry, bricks, rock, tent, goldRiver, bush };
 
 const once = (key: string, build: () => THREE.BufferGeometry) => {
   let g = cache.get(key);

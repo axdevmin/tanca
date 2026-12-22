@@ -5,12 +5,13 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fogMesh, knightMesh, landmarkMesh, merchantMesh, prowlerMesh, rampartMesh } from './pawns3d';
 import { buildingMesh } from './pieces3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { decor, leafTree, mountain, pineTree } from './decor3d';
 import { Rng } from '../../shared/board';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
-import { RESOURCE_COLOR, RESOURCE_LABEL, TRACK_COLOR, TRACKS } from '../../shared/types';
+import { RESOURCE_COLOR, RESOURCE_LABEL, TRACKS } from '../../shared/types';
 
 export type Mode =
   | { kind: 'none' }
@@ -95,19 +96,6 @@ const GEO = {
   road: new RoundedBoxGeometry(0.6, 0.1, 0.13, 3, 0.035),
   vertexMarker: new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24),
   edgeMarker: new RoundedBoxGeometry(0.5, 0.05, 0.1, 3, 0.024),
-  mist: new THREE.SphereGeometry(0.2, 7, 5),
-  cloak: new THREE.ConeGeometry(0.13, 0.36, 6),
-  hood: new THREE.IcosahedronGeometry(0.08, 0),
-  knightBase: new THREE.CylinderGeometry(0.14, 0.155, 0.045, 20),
-  knightBody: new THREE.CapsuleGeometry(0.085, 0.1, 6, 14),
-  knightHead: new THREE.SphereGeometry(0.078, 14, 10),
-  knightShield: new THREE.CylinderGeometry(0.085, 0.085, 0.03, 6),
-  wallSide: new THREE.BoxGeometry(0.5, 0.12, 0.06),
-  wallTower: new THREE.CylinderGeometry(0.06, 0.07, 0.18, 6),
-  metroTower: new THREE.CylinderGeometry(0.075, 0.09, 0.62, 6),
-  metroRoof: new THREE.ConeGeometry(0.13, 0.22, 6),
-  merchantBody: new THREE.ConeGeometry(0.12, 0.34, 7),
-  merchantHat: new THREE.CylinderGeometry(0.1, 0.1, 0.03, 9),
 };
 
 /** Déforme légèrement une géométrie, sommets fusionnés, pour un rendu moins « primitive ». */
@@ -314,6 +302,26 @@ function easeOutBack(k: number) {
 }
 const easeInOut = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 
+/** Tache floue : la matière de la brume. */
+let mistMap: THREE.CanvasTexture | null = null;
+function mistTexture() {
+  if (mistMap) return mistMap;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  for (const [x, y, r] of [[64, 66, 58], [42, 72, 38], [86, 70, 38], [60, 50, 34]]) {
+    const f = g.createRadialGradient(x, y, 0, x, y, r);
+    f.addColorStop(0, 'rgba(255,255,255,.55)');
+    f.addColorStop(0.5, 'rgba(255,255,255,.26)');
+    f.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = f;
+    g.fillRect(0, 0, 128, 128);
+  }
+  return (mistMap = new THREE.CanvasTexture(c));
+}
+
+const mistPuff = (opacity: number) => new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTexture(), color: '#ece8f7', transparent: true, opacity, depthWrite: false }));
+
 function textSprite(text: string, color: string, opts: { size?: number; bg?: string; font?: string; dot?: string } = {}) {
   const c = document.createElement('canvas');
   const scale = 2;
@@ -387,6 +395,8 @@ interface TileObj {
   lift: THREE.Group;
   top: THREE.Mesh;
   token: THREE.Group | null;
+  /** Banc de brume d'une terre inconnue. */
+  mist: THREE.Object3D | null;
   hover: number;
   liftTarget: number;
 }
@@ -726,18 +736,15 @@ export class BoardView {
   }
 
   private buildRobber() {
-    const cloak = new THREE.Mesh(GEO.cloak, mat('#2a2233'));
-    cloak.position.y = 0.18;
-    const hood = new THREE.Mesh(GEO.hood, mat('#3b3046'));
-    hood.position.y = 0.4;
-    cloak.castShadow = hood.castShadow = true;
-    this.robber.add(cloak, hood);
-    const mistMat = new THREE.MeshStandardMaterial({ color: '#e6e1f5', transparent: true, opacity: 0.55, flatShading: true, depthWrite: false });
-    for (let i = 0; i < 4; i++) {
-      const m = new THREE.Mesh(GEO.mist, mistMat);
-      const a = (i / 4) * Math.PI * 2;
-      m.position.set(Math.cos(a) * 0.28, 0.1 + (i % 2) * 0.08, Math.sin(a) * 0.22);
-      m.scale.set(1.4, 0.45, 0.9);
+    const prowler = prowlerMesh();
+    prowler.scale.setScalar(1.25);
+    this.robber.add(prowler);
+    // Des nappes douces qui tournent autour de lui, sans bord ni facette.
+    for (let i = 0; i < 6; i++) {
+      const m = mistPuff(0.62);
+      const a = (i / 6) * Math.PI * 2;
+      m.position.set(Math.cos(a) * 0.3, 0.1 + (i % 2) * 0.06, Math.sin(a) * 0.24);
+      m.scale.set(0.62, 0.34, 1);
       m.userData.phase = a;
       this.robber.add(m);
     }
@@ -817,7 +824,7 @@ export class BoardView {
       top.position.y = 0.0;
       top.userData = { kind: 'tile', id };
       lift.add(top);
-      return { group, lift, top, token: null, hover: 0, liftTarget: 0 };
+      return { group, lift, top, token: null, mist: null, hover: 0, liftTarget: 0 };
     }
 
     const sand = new THREE.Mesh(GEO.beach, mat('#f2dfae', { flatShading: false }));
@@ -844,6 +851,17 @@ export class BoardView {
     if (baked) lift.add(baked);
     if (deco.children.length) lift.add(deco);
 
+    let mist: THREE.Object3D | null = null;
+    if (terrain === 'fog') {
+      mist = fogMesh(id);
+      mist.position.y = TOP;
+      const veil = mistPuff(0.7);
+      veil.position.set(0.25, 0.42, 0.3);
+      veil.scale.set(1.7, 0.8, 1);
+      mist.add(veil);
+      lift.add(mist);
+    }
+
     let token: THREE.Group | null = null;
     if (num !== null) {
       token = new THREE.Group();
@@ -860,7 +878,7 @@ export class BoardView {
       token.position.y = TOP + 0.08;
       lift.add(token);
     }
-    return { group, lift, top, token, hover: 0, liftTarget: 0 };
+    return { group, lift, top, token, mist, hover: 0, liftTarget: 0 };
   }
 
   /** Décors (modèles de `decor3d.ts`), placés en couronne pour laisser le jeton visible. */
@@ -1012,15 +1030,7 @@ export class BoardView {
         break;
       }
       case 'fog': {
-        const mist = new THREE.MeshStandardMaterial({ color: '#eef0f6', transparent: true, opacity: 0.85 });
-        for (let i = 0; i < 7; i++) {
-          const a = (i / 7) * Math.PI * 2 + rng.next();
-          const r = i === 0 ? 0 : 0.3 + rng.next() * 0.3;
-          const m = new THREE.Mesh(decor('cloud'), mist);
-          m.position.set(Math.cos(a) * r, y0 + 0.08 + rng.next() * 0.1, Math.sin(a) * r);
-          m.scale.set(1.6 + rng.next(), 0.7, 1.3 + rng.next() * 0.6);
-          parent.add(m);
-        }
+        // Posé à part dans buildTile : il respire doucement.
         break;
       }
       case 'desert': {
@@ -1193,31 +1203,18 @@ export class BoardView {
       g.position.set(x, TOP, z);
       this.addPiece(key, g);
     };
-    const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
-      const o = new THREE.Mesh(geo, m);
-      o.position.set(x, y, z);
-      return o;
-    };
     for (const [vid, k] of Object.entries(ck.knights)) {
       const v = at(Number(vid));
       put(
         `k${vid}:${k.owner}:${k.level}:${k.active}`,
         () => {
           const g = new THREE.Group();
-          const color = mat(this.colors[k.owner], { flatShading: false });
-          // Actif : casque et écu dorés ; inactif : acier terne.
-          const metal = mat(k.active ? '#f2c14e' : '#8d8f94', { flatShading: false });
-          const h = 0.85 + k.level * 0.18;
-          const body = mesh(GEO.knightBody, color, 0, 0.05 + 0.1 * h, 0);
-          body.scale.y = h;
-          g.add(mesh(GEO.knightBase, color, 0, 0.025, 0), body, mesh(GEO.knightHead, metal, 0, 0.09 + 0.2 * h, 0));
-          const shield = mesh(GEO.knightShield, metal, 0, 0.05 + 0.1 * h, 0.11);
-          shield.rotation.x = Math.PI / 2;
-          g.add(shield);
+          // Actif : or et épée levée ; inactif : métal terne, épée plantée.
+          g.add(knightMesh(this.colors[k.owner], k.level, k.active));
           outline(g, this.colors[k.owner]);
-          g.scale.setScalar(1.2);
-          const badge = textSprite(String(k.level), '#33281f', { bg: k.active ? '#f6c650' : '#e0d6c4', size: 0.26 });
-          badge.position.set(0, 0.34 + 0.2 * h, 0);
+          g.scale.setScalar(1.2 + k.level * 0.08);
+          const badge = textSprite(String(k.level), '#33281f', { bg: k.active ? '#f6c650' : '#e0d6c4', size: 0.23 });
+          badge.position.set(0, 0.6, -0.02);
           g.add(badge);
           return g;
         },
@@ -1227,17 +1224,12 @@ export class BoardView {
     }
     for (const vid of ck.walls) {
       const v = at(vid);
+      const color = this.colors[view.buildings[vid]?.owner ?? 0];
       put(
-        `w${vid}`,
+        `w${vid}:${color}`,
         () => {
           const g = new THREE.Group();
-          const stone = mat('#b9b4a8');
-          for (const [x, z, r] of [[0, 0.24, 0], [0, -0.24, 0], [0.24, 0, Math.PI / 2], [-0.24, 0, Math.PI / 2]] as const) {
-            const w = mesh(GEO.wallSide, stone, x, 0.06, z);
-            w.rotation.y = r;
-            g.add(w);
-          }
-          for (const x of [-0.24, 0.24]) for (const z of [-0.24, 0.24]) g.add(mesh(GEO.wallTower, stone, x, 0.09, z));
+          g.add(rampartMesh(color));
           g.scale.setScalar(1.4);
           return g;
         },
@@ -1253,8 +1245,11 @@ export class BoardView {
         `m${t}${vid}`,
         () => {
           const g = new THREE.Group();
-          g.add(mesh(GEO.metroTower, mat('#f3ead6'), 0.13, 0.31, -0.06), mesh(GEO.metroRoof, mat(TRACK_COLOR[t]), 0.13, 0.73, -0.06));
-          g.scale.setScalar(1.3);
+          // Derrière la ville, pour que ses toits restent visibles.
+          const tower = landmarkMesh(t);
+          tower.position.set(0.1, 0, -0.17);
+          g.add(tower);
+          g.scale.setScalar(1.15);
           return g;
         },
         v.x,
@@ -1268,7 +1263,9 @@ export class BoardView {
         `merchant${t.id}:${owner}`,
         () => {
           const g = new THREE.Group();
-          g.add(mesh(GEO.merchantBody, mat(this.colors[owner]), 0, 0.17, 0), mesh(GEO.knightHead, mat('#e9c9a0'), 0, 0.37, 0), mesh(GEO.merchantHat, mat('#e2b23c'), 0, 0.43, 0));
+          g.add(merchantMesh(this.colors[owner]));
+          outline(g, this.colors[owner]);
+          g.scale.setScalar(1.15);
           const tag = textSprite('2:1', '#1d1608', { bg: '#e2b23c', size: 0.22 });
           tag.position.set(0, 0.62, 0);
           g.add(tag);
@@ -1524,6 +1521,10 @@ export class BoardView {
     this.tiles.forEach((obj, i) => {
       // Les numéros restent droits quand on tourne autour du plateau.
       if (obj.token) (obj.token.userData.face as THREE.Mesh).rotation.z = facing;
+      if (obj.mist && !this.calm) {
+        obj.mist.position.y = TOP + Math.sin(t * 0.7 + i * 1.3) * 0.02;
+        obj.mist.rotation.y = Math.sin(t * 0.22 + i) * 0.09;
+      }
       const robberable = this.mode.kind === 'robber' && this.mode.tiles.includes(i);
       const target = i === this.selectedTile || (robberable && i === this.aim) ? 0.2 : i === hoverTile && (this.mode.kind === 'none' || robberable) ? 0.14 : robberable ? 0.05 : 0;
       obj.hover += (target - obj.hover) * 0.18;
