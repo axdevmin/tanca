@@ -620,6 +620,11 @@ dialog.modal h2 { font-size: 24px; }
   .feed .entry.big { background: rgba(255, 255, 255, .62); }
   .feed .got { background: #fff; }
 }
+/* Très étroit : l'image de Construire cède la place aux trois boutons. */
+@media (max-width: 350px) {
+  .hand-actions .btn { padding-inline: 4px; font-size: 16px; white-space: nowrap; }
+  .hand-actions .btn img { display: none; }
+}
 @media (max-width: 385px) { .board-list .tab { padding-inline: 4px; font-size: 14px; } }
 /* Petit téléphone : les points restent, les noms attendent dans la partie. */
 @media (max-width: 720px) and (max-height: 740px) {
