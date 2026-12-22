@@ -246,7 +246,42 @@ function GameOnTable({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummar
       <Tray shot={shot} soon={!waiting} />
       <div className="slip">
         {mine && <strong className="call">À toi de jouer</strong>}
-        <h2 className="clip">{r.name}</h2>
+        <div className="slip-head">
+          {/* Toute la fiche ouvre la partie ; le nom est un bouton pour le clavier et les lecteurs d'écran. */}
+          <h2>
+            <button className="clip" aria-label={`${act} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
+              {r.name}
+            </button>
+          </h2>
+          <div className="acts">
+            {onBell && (
+              <button
+                className={`btn ghost icon bell ${told ? 'on' : ''}`}
+                disabled={busy}
+                aria-pressed={told}
+                aria-label={`Notifications : ${r.name}`}
+                title={told ? 'Notifications activées, appuie pour les couper' : 'Notifications coupées, appuie pour les activer'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setBusy(true);
+                  void onBell().finally(() => setBusy(false));
+                }}
+              >
+                <Icon name={told ? 'bell' : 'bellOff'} />
+              </button>
+            )}
+            {onAdmin && (
+              <>
+                <button className="btn ghost icon" onClick={(e) => (e.stopPropagation(), onAdmin(false))} aria-label={`Modifier ${r.name}`} title="Modifier">
+                  <Icon name="pencil" />
+                </button>
+                <button className="btn ghost icon bin" onClick={(e) => (e.stopPropagation(), onAdmin(true))} aria-label={`Supprimer ${r.name}`} title="Supprimer">
+                  <Icon name="trash" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
         <p className="who">{who}</p>
         <p>
           {[waiting ? 'Pas commencée' : `Tour ${r.turnNumber}`, `${r.vp} pts`, extensionOf(r)].filter(Boolean).join(' · ')}
@@ -260,37 +295,6 @@ function GameOnTable({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummar
             </li>
           ))}
         </ul>
-        <div className="acts">
-          <button className={`btn grow ${mine ? 'primary' : ''}`} aria-label={`${act} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
-            {act}
-          </button>
-          {onBell && (
-            <button
-              className={`btn ghost icon bell ${told ? 'on' : ''}`}
-              disabled={busy}
-              aria-pressed={told}
-              aria-label={`Notifications : ${r.name}`}
-              title={told ? 'Notifications activées, appuie pour les couper' : 'Notifications coupées, appuie pour les activer'}
-              onClick={(e) => {
-                e.stopPropagation();
-                setBusy(true);
-                void onBell().finally(() => setBusy(false));
-              }}
-            >
-              <Icon name={told ? 'bell' : 'bellOff'} />
-            </button>
-          )}
-          {onAdmin && (
-            <>
-              <button className="btn ghost icon" onClick={(e) => (e.stopPropagation(), onAdmin(false))} aria-label={`Modifier ${r.name}`} title="Modifier">
-                <Icon name="pencil" />
-              </button>
-              <button className="btn ghost icon bin" onClick={(e) => (e.stopPropagation(), onAdmin(true))} aria-label={`Supprimer ${r.name}`} title="Supprimer">
-                <Icon name="trash" />
-              </button>
-            </>
-          )}
-        </div>
       </div>
     </article>
   );
