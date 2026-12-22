@@ -16,8 +16,10 @@ import { RESOURCE_COLOR, RESOURCE_LABEL, TRACKS } from '../../shared/types';
 
 export type Mode =
   | { kind: 'none' }
-  | { kind: 'settlement' | 'city'; vertices: number[] }
-  | { kind: 'road'; edges: number[]; shipEdges?: number[] }
+  /** `city` : on pose directement une ville (mise en place de Cités et Remparts). */
+  | { kind: 'settlement' | 'city'; vertices: number[]; city?: boolean }
+  /** `lay` : on y pose une route ou un navire, plutôt que d'en choisir un déjà là. */
+  | { kind: 'road'; edges: number[]; shipEdges?: number[]; lay?: boolean }
   /** Choix d'une case ; `carry` : c'est la brume (ou le corsaire) qu'on déplace. */
   | { kind: 'robber'; tiles: number[]; carry?: boolean }
   /** Choix libre d'un sommet (chevaliers, remparts…) ; `high` : au-dessus des pièces. */
@@ -109,6 +111,13 @@ function hexRing(outer: number, inner: number) {
   return new THREE.ShapeGeometry(shape, 6).rotateX(-Math.PI / 2);
 }
 
+/** Flèche plate vers le bas, élargie de `grow` pour son liseré. */
+function arrowShape(grow: number) {
+  const g = grow;
+  const pts = [[0, -g * 1.5], [0.19 + g * 1.9, 0.19 + g * 0.45], [0.19 + g * 1.9, 0.19 + g], [0.08 + g, 0.19 + g], [0.08 + g, 0.38 + g], [-0.08 - g, 0.38 + g], [-0.08 - g, 0.19 + g], [-0.19 - g * 1.9, 0.19 + g], [-0.19 - g * 1.9, 0.19 + g * 0.45]];
+  return new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))));
+}
+
 const GEO = {
   token: pebbleHex(0.35, 0.075, 0.25, 0.018),
   tokenTop: pebbleHex(0.31, 0.04, 0.25, 0.01),
@@ -116,8 +125,12 @@ const GEO = {
   slab: pebbleHex(0.96, 0.17, 0.2, 0.05),
   earth: pebbleHex(0.93, 0.24, 0.2, 0.05),
   beach: pebbleHex(1.09, 0.16, 0.24, 0.05),
-  vertexMarker: new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24),
-  edgeMarker: new RoundedBoxGeometry(0.5, 0.05, 0.1, 3, 0.024),
+  vertexMarker: new THREE.CylinderGeometry(0.125, 0.125, 0.05, 24),
+  edgeMarker: new RoundedBoxGeometry(0.52, 0.05, 0.12, 3, 0.024),
+  /** Flèche qui désigne une pièce déjà posée, pointe en bas à l'origine. */
+  arrow: arrowShape(0),
+  arrowEdge: arrowShape(0.045),
+  target: new THREE.CylinderGeometry(0.3, 0.3, 0.7, 10),
   tileRing: hexRing(0.93, 0.83),
   tileRingEdge: hexRing(0.955, 0.805),
 };
@@ -193,6 +206,19 @@ function outline(obj: THREE.Object3D, color: string, order = 1) {
     m.renderOrder = order + 0.5;
     m.add(hull);
   }
+}
+
+/** Copie translucide d'une pièce, pour montrer où elle irait. */
+function ghostly(o: THREE.Object3D) {
+  o.traverse((c) => {
+    if (!(c instanceof THREE.Mesh)) return;
+    const m = (c.material as THREE.Material).clone();
+    m.transparent = true;
+    m.opacity = 0.8;
+    c.material = lifted(m);
+    c.castShadow = false;
+  });
+  return o;
 }
 
 const DECO = {
@@ -471,6 +497,9 @@ export class BoardView {
   private robberFlying = false;
   /** Contours des cases à choisir, et pion fantôme sur celle qu'on vise. */
   private rings: { id: number; ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; edge: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> }[] = [];
+  private ghost: { key: string; obj: THREE.Object3D; hides?: THREE.Object3D } | null = null;
+  private view: GameView | null = null;
+  private pieceColor = '#ffffff';
   private ghosts = { land: new THREE.Group(), sea: new THREE.Group() };
   private pieceKeys = new Map<string, THREE.Object3D>();
   private tweens: Tween[] = [];
@@ -800,17 +829,6 @@ export class BoardView {
     }
     this.robber.visible = false;
 
-    const ghostly = (o: THREE.Object3D) => {
-      o.traverse((c) => {
-        if (!(c instanceof THREE.Mesh)) return;
-        const m = (c.material as THREE.Material).clone();
-        m.transparent = true;
-        m.opacity = 0.8;
-        c.material = lifted(m);
-        c.castShadow = false;
-      });
-      return o;
-    };
     const shade = ghostly(prowlerMesh());
     shade.scale.setScalar(1.25);
     shade.position.z = ROBBER_BACK;
@@ -1176,6 +1194,7 @@ export class BoardView {
 
 
   sync(view: GameView) {
+    this.view = view;
     this.setBoard(view.board);
     this.colors = view.players.map((p) => p.color);
     const board = view.board;
@@ -1188,14 +1207,7 @@ export class BoardView {
       const key = `${base}:${ga}:${gb}`;
       seen.add(key);
       if (this.pieceKeys.has(key)) continue;
-      const a = board.vertices[e.a];
-      const b = board.vertices[e.b];
-      const m = roadMesh(this.colors[owner], 1 - ga - gb);
-      const mid = (1 + ga - gb) / 2;
-      m.position.set(a.x + (b.x - a.x) * mid, TOP + 0.05, a.y + (b.y - a.y) * mid);
-      m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
-      // Dessinée avant les bâtiments : leur liseré se détache sur elle.
-      outline(m, this.colors[owner], 0.4);
+      const m = this.makeRoad(view, Number(eid), this.colors[owner]);
       // Une route qui se raccourcit devant une nouvelle construction ne retombe pas du ciel.
       this.addPiece(key, m, [...this.pieceKeys.keys()].some((k) => k.startsWith(`${base}:`)));
     }
@@ -1203,32 +1215,13 @@ export class BoardView {
       const key = `s${eid}:${owner}`;
       seen.add(key);
       if (this.pieceKeys.has(key)) continue;
-      const spot = this.edgeSpot(Number(eid), true);
-      const color = this.colors[owner];
-      // Coque et bande de voile aux couleurs du joueur, cernées comme les autres pièces.
-      const boat = new THREE.Group();
-      // Le navire remonte ou descend l'arête : on choisit le sens et le brassage qui tournent la voile vers le joueur.
-      const rot = Math.sin(spot.rot) > 0.01 ? spot.rot - Math.PI : spot.rot;
-      boat.add(shipMesh(color, Math.cos(rot) < -0.1 ? 0.8 : Math.cos(rot) > 0.1 ? -0.8 : -0.45));
-      outline(boat, color);
-      boat.scale.setScalar(1.4);
-      boat.position.set(spot.x, spot.y, spot.z);
-      boat.rotation.y = rot;
-      this.addPiece(key, boat);
+      this.addPiece(key, this.makeShip(Number(eid), this.colors[owner]));
     }
     for (const [vid, b] of Object.entries(view.buildings)) {
       const key = `${b.kind}${vid}:${b.owner}`;
       seen.add(key);
       if (this.pieceKeys.has(key)) continue;
-      const v = board.vertices[Number(vid)];
-      const g = new THREE.Group();
-      g.add(buildingMesh(b.kind, this.colors[b.owner]));
-      outline(g, this.colors[b.owner]);
-      // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
-      g.rotation.y = b.kind === 'settlement' ? -0.55 : 0;
-      g.scale.setScalar(BUILDING_SCALE[b.kind]);
-      g.position.set(v.x, TOP, v.y);
-      this.addPiece(key, g);
+      this.addPiece(key, this.makeBuilding(Number(vid), b.kind, this.colors[b.owner]));
     }
     if (view.ck) this.syncCk(view, seen);
     for (const [key, obj] of this.pieceKeys) {
@@ -1393,6 +1386,68 @@ export class BoardView {
     }
   }
 
+  private makeRoad(view: GameView, edge: number, color: string) {
+    const e = view.board.edges[edge];
+    const [ga, gb] = [this.roadGap(view, e.a), this.roadGap(view, e.b)];
+    const a = view.board.vertices[e.a];
+    const b = view.board.vertices[e.b];
+    const m = roadMesh(color, 1 - ga - gb);
+    const mid = (1 + ga - gb) / 2;
+    m.position.set(a.x + (b.x - a.x) * mid, TOP + 0.05, a.y + (b.y - a.y) * mid);
+    m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+    // Dessinée avant les bâtiments : leur liseré se détache sur elle.
+    outline(m, color, 0.4);
+    return m;
+  }
+
+  private makeShip(edge: number, color: string) {
+    const spot = this.edgeSpot(edge, true);
+    // Coque et bande de voile aux couleurs du joueur, cernées comme les autres pièces.
+    const boat = new THREE.Group();
+    // Le navire remonte ou descend l'arête : on choisit le sens et le brassage qui tournent la voile vers le joueur.
+    const rot = Math.sin(spot.rot) > 0.01 ? spot.rot - Math.PI : spot.rot;
+    boat.add(shipMesh(color, Math.cos(rot) < -0.1 ? 0.8 : Math.cos(rot) > 0.1 ? -0.8 : -0.45));
+    outline(boat, color);
+    boat.scale.setScalar(1.4);
+    boat.position.set(spot.x, spot.y, spot.z);
+    boat.rotation.y = rot;
+    return boat;
+  }
+
+  private makeBuilding(vertex: number, kind: 'settlement' | 'city', color: string) {
+    const v = this.board!.vertices[vertex];
+    const g = new THREE.Group();
+    g.add(buildingMesh(kind, color));
+    outline(g, color);
+    // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
+    g.rotation.y = kind === 'settlement' ? -0.55 : 0;
+    g.scale.setScalar(BUILDING_SCALE[kind]);
+    g.position.set(v.x, TOP, v.y);
+    return g;
+  }
+
+  /** Montre la pièce à l'endroit visé, à la place de celle qu'elle remplacerait. */
+  private showGhost(eyed: { kind: string; id: number } | null) {
+    const m = this.mode;
+    const kind =
+      !eyed || !this.view ? null : m.kind === 'city' || (m.kind === 'settlement' && m.city) ? 'city' : m.kind === 'settlement' ? 'settlement' : m.kind === 'road' && m.lay ? (m.edges.includes(eyed.id) ? 'road' : 'ship') : null;
+    const key = kind ? `${kind}${eyed!.id}` : '';
+    if ((this.ghost?.key ?? '') === key) return;
+    if (this.ghost) {
+      this.ghost.obj.traverse((o) => o instanceof THREE.Mesh && (o.material as THREE.Material).dispose());
+      this.ghost.obj.removeFromParent();
+      if (this.ghost.hides) this.ghost.hides.visible = true;
+      this.ghost = null;
+    }
+    if (!kind) return;
+    const id = eyed!.id;
+    const obj = ghostly(kind === 'road' ? this.makeRoad(this.view!, id, this.pieceColor) : kind === 'ship' ? this.makeShip(id, this.pieceColor) : this.makeBuilding(id, kind, this.pieceColor));
+    const hides = m.kind === 'city' ? [...this.pieceKeys].find(([k]) => k.startsWith(`settlement${id}:`))?.[1] : undefined;
+    if (hides) hides.visible = false;
+    this.world.add(obj);
+    this.ghost = { key, obj, hides };
+  }
+
   /** Recul d'une route au sommet `v`, selon ce qui s'y dresse. */
   private roadGap(view: GameView, v: number) {
     const b = view.buildings[v];
@@ -1425,7 +1480,10 @@ export class BoardView {
     this.aim = id;
   }
 
-  setMode(mode: Mode, color = '#ffb938') {
+  /** `color` : repères, choisie pour ressortir ; `piece` : celle des pièces du joueur. */
+  setMode(mode: Mode, color = '#ffb938', piece = color) {
+    this.showGhost(null);
+    this.pieceColor = piece;
     this.mode = mode;
     this.aim = null;
     this.markers.clear();
@@ -1438,40 +1496,53 @@ export class BoardView {
     this.rings = [];
     if (!this.board) return;
     if (mode.kind === 'robber') this.ringTiles(mode.tiles, color);
-    // Sur une pièce du joueur, un repère à sa couleur se perdrait : on le met en blanc.
-    if (mode.kind === 'vertex' && mode.high) color = '#ffffff';
-    const markMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45 });
+    // Toujours devant : ni un arbre ni un bâtiment ne cache un endroit où jouer.
+    const front = { depthTest: false, depthWrite: false };
+    const markMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45, ...front });
+    const seaMat = new THREE.MeshStandardMaterial({ color: '#c9f4ff', emissive: '#9be7ff', emissiveIntensity: 0.5, ...front });
     // Un liseré crème sous chaque repère : il se détache du blé comme de l'argile.
-    const haloMat = new THREE.MeshBasicMaterial({ color: '#fffaf0' });
+    const haloMat = new THREE.MeshBasicMaterial({ color: '#fffaf0', ...front });
+    const mark = (geo: THREE.BufferGeometry, material: THREE.Material, back: THREE.Mesh, data: { kind: string; id: number; arrow?: number }) => {
+      const m = new THREE.Mesh(geo, material);
+      back.material = haloMat;
+      back.renderOrder = 5;
+      m.renderOrder = 5.5;
+      back.raycast = () => {};
+      m.add(back);
+      m.userData = data;
+      this.markers.add(m);
+      return m;
+    };
     const halo = (geo: THREE.BufferGeometry, sx: number, sz: number) => {
-      const h = new THREE.Mesh(geo, haloMat);
+      const h = new THREE.Mesh(geo);
       h.scale.set(sx, 0.9, sz);
       h.position.y = -0.012;
-      h.raycast = () => {};
       return h;
     };
-    const seaMat = new THREE.MeshStandardMaterial({ color: '#e8fbff', emissive: '#9be7ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.9 });
     if (mode.kind === 'settlement' || mode.kind === 'city' || mode.kind === 'vertex') {
-      const y = mode.kind === 'city' ? 0.36 : mode.kind === 'vertex' && mode.high ? 0.62 : 0.04;
+      // Une pièce s'y trouve déjà : une flèche la désigne d'en haut, et toute la pièce se touche.
+      const over = mode.kind === 'city' || (mode.kind === 'vertex' && mode.high);
       for (const id of mode.vertices) {
         const v = this.board.vertices[id];
-        const m = new THREE.Mesh(GEO.vertexMarker, markMat);
-        m.position.set(v.x, TOP + y, v.y);
-        m.add(halo(GEO.vertexMarker, 1.35, 1.35));
-        m.userData = { kind: 'vertex', id, pulse: true };
-        this.markers.add(m);
+        if (!over) {
+          mark(GEO.vertexMarker, markMat, halo(GEO.vertexMarker, 1.4, 1.4), { kind: 'vertex', id }).position.set(v.x, TOP + 0.04, v.y);
+          continue;
+        }
+        const y = TOP + (mode.kind === 'city' ? 0.56 : 0.74);
+        mark(GEO.arrow, markMat, new THREE.Mesh(GEO.arrowEdge), { kind: 'vertex', id, arrow: y }).position.set(v.x, y, v.y);
+        const target = new THREE.Mesh(GEO.target, new THREE.MeshBasicMaterial({ visible: false }));
+        target.position.set(v.x, TOP + 0.35, v.y);
+        target.userData = { kind: 'vertex', id, still: true };
+        this.markers.add(target);
       }
     } else if (mode.kind === 'road') {
       const sea = new Set(mode.shipEdges ?? []);
       for (const id of [...mode.edges, ...(mode.shipEdges ?? []).filter((e) => !mode.edges.includes(e))]) {
         const onSea = sea.has(id) && !mode.edges.includes(id);
         const spot = this.edgeSpot(id, onSea);
-        const m = new THREE.Mesh(GEO.edgeMarker, onSea ? seaMat : markMat);
+        const m = mark(GEO.edgeMarker, onSea ? seaMat : markMat, halo(GEO.edgeMarker, 1.13, 1.6), { kind: 'edge', id });
         m.position.set(spot.x, spot.y + 0.04, spot.z);
         m.rotation.y = spot.rot;
-        m.add(halo(GEO.edgeMarker, 1.12, 1.6));
-        m.userData = { kind: 'edge', id, pulse: true };
-        this.markers.add(m);
       }
     }
   }
@@ -1677,10 +1748,21 @@ export class BoardView {
       obj.lift.position.y = obj.hover + obj.liftTarget;
     });
 
-    // Marqueurs qui respirent.
+    // Marqueurs qui respirent ; la pièce apparaît à l'endroit visé.
+    const spotted = this.aim ?? (hit && (hit.userData.kind === 'vertex' || hit.userData.kind === 'edge') ? (hit.userData.id as number) : null);
+    this.showGhost(spotted !== null && this.markers.children.length ? { kind: this.mode.kind, id: spotted } : null);
+    const beat = this.calm ? 0 : Math.sin(t * 4);
     for (const m of this.markers.children) {
-      const aimed = this.aim !== null && m.userData.id === this.aim;
-      const s = this.aim !== null ? (aimed ? 1.75 : 0.62) : 1 + Math.sin(t * 4) * 0.12 + (m === hit ? 0.35 : 0);
+      if (m.userData.still) continue;
+      const on = m.userData.id === spotted;
+      if (m.userData.arrow !== undefined) {
+        m.position.y = m.userData.arrow + 0.05 + beat * 0.05 + (on && this.ghost ? 0.2 : 0);
+        m.quaternion.copy(this.camera.quaternion);
+        m.scale.setScalar(on ? 1.3 : this.aim !== null ? 0.7 : 1);
+        continue;
+      }
+      m.visible = !(on && this.ghost);
+      const s = this.aim !== null ? (on ? 1.75 : 0.62) : 1 + beat * 0.12 + (on ? 0.35 : 0);
       m.scale.set(s, 1, s);
     }
 

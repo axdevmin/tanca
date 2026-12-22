@@ -111,8 +111,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     if (view.pending?.kind === 'gold') return { kind: 'none' };
     if (view.phase === 'setup') {
       return view.setup?.need === 'settlement'
-        ? { kind: 'settlement', vertices: validSettlements(view, me) }
-        : { kind: 'road', edges: validRoads(view, me), shipEdges: validShips(view, me) };
+        ? { kind: 'settlement', vertices: validSettlements(view, me), city: !!view.ck && view.setup.round === 2 }
+        : { kind: 'road', lay: true, edges: validRoads(view, me), shipEdges: validShips(view, me) };
     }
     const p = view.pending;
     if (p?.kind === 'robber') {
@@ -123,13 +123,13 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         tiles: view.board.tiles.filter((t) => (isLand(t) && t.id !== view.robber) || (pirate && isSea(t) && t.id !== view.pirate)).map((t) => t.id),
       };
     }
-    if (p?.kind === 'roadBuilding') return { kind: 'road', edges: meP!.roadsLeft > 0 ? validRoads(view, me) : [], shipEdges: meP!.shipsLeft > 0 ? validShips(view, me) : [] };
+    if (p?.kind === 'roadBuilding') return { kind: 'road', lay: true, edges: meP!.roadsLeft > 0 ? validRoads(view, me) : [], shipEdges: meP!.shipsLeft > 0 ? validShips(view, me) : [] };
     if (p || !view.rolled || !build) return { kind: 'none' };
-    if (build === 'road') return { kind: 'road', edges: validRoads(view, me) };
-    if (build === 'ship') return { kind: 'road', edges: [], shipEdges: validShips(view, me) };
+    if (build === 'road') return { kind: 'road', lay: true, edges: validRoads(view, me) };
+    if (build === 'ship') return { kind: 'road', lay: true, edges: [], shipEdges: validShips(view, me) };
     if (build === 'moveShip') {
       if (moveFrom === null) return { kind: 'road', edges: movableShips(view, me) };
-      return { kind: 'road', edges: [], shipEdges: view.board.edges.map((e) => e.id).filter((e) => e !== moveFrom && shipAllowed(view, me, e, moveFrom)) };
+      return { kind: 'road', lay: true, edges: [], shipEdges: view.board.edges.map((e) => e.id).filter((e) => e !== moveFrom && shipAllowed(view, me, e, moveFrom)) };
     }
     if (build === 'settlement') return { kind: 'settlement', vertices: validSettlements(view, me) };
     return { kind: 'city', vertices: validCities(view, me) };
@@ -146,7 +146,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   }, [payload]);
 
   useEffect(() => {
-    boardView.current?.setMode(mode, meP?.color === '#f7f3ea' ? '#e3b565' : (meP?.color ?? '#e3b565'));
+    boardView.current?.setMode(mode, meP?.color === '#f7f3ea' ? '#e3b565' : (meP?.color ?? '#e3b565'), meP?.color);
   }, [mode, meP?.color]);
 
   // Fin d'un mode de construction quand il n'a plus de sens.
@@ -293,6 +293,22 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     if (build === 'city') return 'Choisis la colonie à agrandir';
     return 'Construis ou échange';
   }, [view, me, myTurn, build, mode, boardPick]);
+
+  /** Consigne posée sur le plateau dès qu'un endroit est à choisir : quoi faire, et quoi toucher. */
+  const call = useMemo(() => {
+    if (mode.kind === 'none' || me === null) return null;
+    if (mode.kind === 'robber') {
+      if (boardPick) return { title: boardPick.title, hint: 'Touche une case entourée.' };
+      return view.pirate !== null && view.pirate !== undefined
+        ? { title: 'À toi\u00a0: la brume ou le corsaire', hint: 'Touche une case entourée.' }
+        : { title: 'À toi de déplacer la brume', hint: 'Touche une case entourée\u00a0: elle ne produira plus.' };
+    }
+    const none = mode.kind === 'road' ? !mode.edges.length && !mode.shipEdges?.length : !mode.vertices.length;
+    if (none) return { title: status, hint: '' };
+    if (mode.kind === 'road') return { title: status, hint: mode.lay ? 'Touche un des traits.' : 'Touche un de ceux qui sont marqués.' };
+    if (mode.kind === 'city') return { title: status, hint: 'Touche une flèche.' };
+    return { title: status, hint: mode.kind === 'vertex' && mode.high ? 'Touche une flèche.' : 'Touche un des ronds.' };
+  }, [mode, me, boardPick, status, view.pirate]);
 
   const canBuild = myTurn && view.phase === 'main' && view.rolled && !view.pending;
   const pieces = meP;
@@ -454,10 +470,10 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
           )}
         </div>
         )}
-        {mode.kind === 'robber' && !boardPick && !aim && !victims && !paused && (
-          <div className="floating board-call" role="status" style={{ '--c': meP!.color } as CSSProperties}>
-            <strong>{view.pirate !== null && view.pirate !== undefined ? 'À toi : la brume ou le corsaire' : 'À toi de déplacer la brume'}</strong>
-            <span>{view.pirate !== null && view.pirate !== undefined ? 'Touche une case entourée.' : 'Touche une case entourée\u00a0: elle ne produira plus.'}</span>
+        {call && !aim && !victims && !paused && (
+          <div className={`floating board-call ${view.ck ? 'low' : ''}`} role="status" style={{ '--c': meP!.color } as CSSProperties}>
+            <strong>{call.title}</strong>
+            {call.hint && <span>{call.hint}</span>}
           </div>
         )}
         {moved && !aim && (
@@ -532,7 +548,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
               Viser ailleurs
             </button>
             <button className="btn primary lg" onClick={confirmAim}>
-              {aim.on === 'onTile' ? 'Déplacer ici' : boardPick || build === 'moveShip' ? 'Choisir ici' : 'Poser ici'}
+              {aim.on === 'onTile' ? 'Déplacer ici' : boardPick || build === 'moveShip' ? 'Choisir ici' : mode.kind === 'city' ? 'Agrandir ici' : 'Poser ici'}
             </button>
           </div>
         )}
