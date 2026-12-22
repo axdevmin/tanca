@@ -203,10 +203,11 @@ p { margin: 0; text-wrap: pretty; }
 /* En attendant la vraie île, on ne montre pas une autre carte. */
 .tray img.soon { filter: blur(14px); }
 .on-table:not(.none):hover .tray { translate: 0 -5px; }
-.slip { position: relative; z-index: 1; width: 100%; margin-top: calc(var(--tray, 260px) * -.17); padding: 13px 16px 17px; display: flex; flex-direction: column; gap: 1px; background: var(--surface); color: var(--text); border-radius: 20px; box-shadow: inset 0 -5px 0 rgba(90, 58, 28, .16), 0 10px 16px -5px rgba(34, 14, 3, .55); }
+/* Tes parties sont des cartes de papier crème ; la liste des salons, un panneau clair. On ne les confond pas. */
+.slip { position: relative; z-index: 1; width: 100%; margin-top: calc(var(--tray, 260px) * -.17); padding: 13px 16px 17px; display: flex; flex-direction: column; gap: 1px; background: #fdedc9; color: #2f2a20; --text-2: #5f5236; border-radius: 20px; box-shadow: inset 0 -5px 0 rgba(140, 88, 24, .3), 0 10px 16px -5px rgba(34, 14, 3, .55); }
 .slip h2 { font-size: 22px; }
 .slip p { color: var(--text-2); font-size: 14.5px; }
-.slip .who { color: var(--text); font-weight: 600; }
+.slip .who { color: inherit; font-weight: 600; }
 .seated { list-style: none; margin: 7px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; font-size: 15px; }
 .seated li { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .seated .dot { flex: none; width: 13px; height: 13px; }
