@@ -9,7 +9,7 @@ import { Store, type RoomRow } from './db';
 import { hashPassword, hmac, loadSecret, newToken, parseCookies, RateLimiter, safeEqual, sha256, verifyPassword } from './security';
 import { actionSchema, claimSchema, createRoomSchema, editPlayingSchema, editWaitingSchema, passwordSchema, pushEndpointSchema, pushSubSchema } from './schemas';
 import { endpointAllowed, Push } from './push';
-import { applyAction, autoPlay, createGame, GameError, setPaused, viewFor, waitingOn } from '../shared/engine';
+import { applyAction, autoPlay, createGame, GameError, publicPoints, setPaused, totalPoints, viewFor, waitingOn } from '../shared/engine';
 import { BOT_MAX_ACTIONS_PER_TURN, botDelay, botMove, type BotLevel } from '../shared/bots';
 import { Rng } from '../shared/board';
 import { PLAYER_COLORS, type GameEvent, type GameState } from '../shared/types';
@@ -70,6 +70,12 @@ function loadState(room: RoomRow): GameState | null {
   return s;
 }
 
+/** Les cartes point restent secrètes jusqu'à la fin. */
+function pointsOf(state: GameState | null, seat: number): number | null {
+  const i = state?.players.findIndex((p) => p.seat === seat) ?? -1;
+  return state && i >= 0 ? (state.phase === 'ended' ? totalPoints(state, i) : publicPoints(state, i)) : null;
+}
+
 function summary(roomId: string, mySeat: number | null = null): RoomSummary | null {
   const room = store.getRoom(roomId);
   if (!room) return null;
@@ -95,6 +101,7 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
       online: online.includes(s.idx) || !!s.bot,
       lastSeen: s.last_seen,
       bot: s.bot,
+      points: pointsOf(state, s.idx),
     })),
     createdAt: room.created_at,
     updatedAt: room.updated_at,
@@ -382,6 +389,15 @@ app.get('/api/rooms/:id', (req, res) => {
   const w = who(req);
   if (!w) return void res.status(store.getRoom(String(req.params.id)) ? 403 : 404).json({ error: 'Accès refusé.' });
   res.json(summary(w.room.id, w.seat));
+});
+
+/** La partie telle que la voit ce joueur, pour en dessiner l'île dans le hall. */
+app.get('/api/rooms/:id/view', (req, res) => {
+  const w = who(req);
+  if (!w) return void res.status(403).json({ error: 'Accès refusé.' });
+  const state = loadState(w.room);
+  if (!state) return void res.status(409).json({ error: 'La partie n’a pas commencé.' });
+  res.json(viewFor(state, playerIndex(state, w.seat)));
 });
 
 app.post('/api/rooms/:id/seats/:idx/claim', (req, res) => {

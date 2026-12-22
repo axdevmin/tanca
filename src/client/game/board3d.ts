@@ -585,11 +585,13 @@ export class BoardView {
     this.loop();
   }
 
-  dispose() {
+  /** `free` : rend tout de suite la carte graphique, pour une vue qui n'a servi qu'un instant. */
+  dispose(free = false) {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.controls.dispose();
     this.renderer.dispose();
+    if (free) this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 

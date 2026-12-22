@@ -176,6 +176,7 @@ p { margin: 0; text-wrap: pretty; }
 }
 .games::-webkit-scrollbar { display: none; }
 .games .on-table { flex: 0 0 300px; scroll-snap-align: start; }
+.games .slip { flex: 1; }
 .shelf > .btn { display: none; position: absolute; top: 112px; width: 48px; min-height: 48px; border-radius: 50%; background: var(--surface); }
 .shelf > .btn.prev { left: 16px; }
 .shelf > .btn.next { right: 16px; }
@@ -188,25 +189,35 @@ p { margin: 0; text-wrap: pretty; }
 .tray::before { content: ''; background: linear-gradient(90deg, #5d3619, #8a5730 50%, #4d2b12); translate: 0 11px; }
 .tray i { background: linear-gradient(160deg, #f0c78e, #cf9759 55%, #b57e45); }
 .tray img { inset: 3.4%; width: 93.2%; height: 93.2%; object-fit: cover; background: var(--sea-deep); }
+/* En attendant la vraie île, on ne montre pas une autre carte. */
+.tray img.soon { filter: blur(14px); }
 .on-table:not(.none):hover .tray { translate: 0 -5px; }
-.slip { position: relative; z-index: 1; width: 88%; margin-top: -8px; padding: 14px 16px 19px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; align-items: center; background: var(--surface); color: var(--text); border-radius: 20px; box-shadow: inset 0 -5px 0 rgba(90, 58, 28, .16), 0 10px 16px -5px rgba(34, 14, 3, .55); }
-.slip > * { grid-column: 1; }
-.slip h2 { font-size: 23px; overflow-wrap: anywhere; }
-.slip p { color: var(--text-2); font-size: 15.5px; }
-.slip .seat-dots { margin-top: 7px; }
-.slip .acts { grid-area: 1 / 2 / 7 / 3; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.slip { position: relative; z-index: 1; width: 100%; margin-top: -8px; padding: 13px 16px 17px; display: flex; flex-direction: column; gap: 1px; background: var(--surface); color: var(--text); border-radius: 20px; box-shadow: inset 0 -5px 0 rgba(90, 58, 28, .16), 0 10px 16px -5px rgba(34, 14, 3, .55); }
+.slip h2 { font-size: 22px; }
+.slip p { color: var(--text-2); font-size: 14.5px; }
+.slip .who { color: var(--text); font-weight: 600; }
+.seated { list-style: none; margin: 7px 0 9px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; font-size: 15px; }
+.seated li { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.seated .dot { flex: none; width: 13px; height: 13px; }
+.seated .on { font-weight: 700; }
+.seated b { margin-left: auto; font-family: var(--display); font-size: 17px; }
+.slip .acts { display: flex; align-items: center; gap: 4px; margin-top: auto; }
+.slip .bin { color: var(--danger); }
+.slip .bell { color: var(--text-2); }
+.slip .bell.on { background: var(--button); color: var(--text); }
 .none .slip { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 /* L'étiquette « à toi » est plantée à cheval sur le bord de la fiche. */
 .slip .call { position: absolute; left: 14px; top: -17px; padding: 3px 13px 6px; border-radius: 99px; background: var(--sun); color: var(--on-sun); box-shadow: inset 0 -3px 0 var(--sun-deep), 0 4px 7px -2px rgba(34, 14, 3, .5); font-size: 15px; }
 .slip:has(.call) { padding-top: 19px; }
 
 /* Le hall tient sur un écran : la rangée de parties, puis le tableau des salons qui défile dans son cadre. */
-.page.hall { height: 100dvh; gap: 14px; padding-top: calc(16px + var(--safe-top)); padding-bottom: calc(16px + var(--safe-bottom)); --tray: min(300px, 74vw, 33dvh); }
+.page.hall { height: 100dvh; gap: 14px; padding-top: calc(16px + var(--safe-top)); padding-bottom: calc(16px + var(--safe-bottom)); --tray: min(300px, 74vw, 27dvh); }
 .hall-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
 .hall-main > section { min-width: 0; }
 .hall .tray { width: var(--tray); }
 .board-list { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); color: var(--text); border-radius: 22px; box-shadow: inset 0 -5px 0 rgba(90, 58, 28, .16), 0 12px 20px -6px rgba(34, 14, 3, .55); overflow: hidden; }
-.board-list .tabs { flex: none; padding: 9px 10px; overflow-x: auto; scrollbar-width: none; }
+.list-head { flex: none; display: flex; align-items: center; gap: 6px; padding-right: 12px; border-bottom: 1px solid var(--border); }
+.board-list .tabs { flex: 1; min-width: 0; border: 0; padding: 9px 10px; overflow-x: auto; scrollbar-width: none; }
 .board-list .tab { white-space: nowrap; }
 .board-list .count { font-family: var(--display); margin-left: 3px; }
 .board-list .scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-bottom: 5px; }
@@ -513,15 +524,17 @@ dialog.modal h2 { font-size: 24px; }
   .games { gap: 18px; scroll-snap-type: x mandatory; }
   .games .on-table { flex-basis: min(74vw, 300px); }
   .games.alone .on-table { flex-basis: 100%; }
-  .slip { width: 94%; }
   .page.hall { padding-inline: 12px; gap: 10px; padding-block: calc(12px + var(--safe-top)) calc(12px + var(--safe-bottom)); }
   .hall .topnav { padding-inline: 4px; }
   /* Une ligne dit tout : les titres de colonnes seraient de trop. */
   .board-list thead { display: none; }
   .board-list td:first-child { width: 100%; }
   .board-list tr:first-child td { border-top: 0; }
-  .board-list .tabs { gap: 0; padding: 7px 7px; }
-  .board-list .tab { padding-inline: 10px; font-size: 15px; }
+  .list-head { padding-right: 8px; gap: 2px; }
+  .board-list .tabs { gap: 0; padding: 7px 0 7px 6px; }
+  .board-list .tab { padding-inline: 7px; font-size: 14.5px; }
+  .board-list .count { margin-left: 1px; }
+  .create { width: 46px; padding: 0; flex: none; }
   .board-list small .dot { width: 12px; height: 12px; }
   .board-list .seat-dots { gap: 4px; }
   .hall-main { gap: 10px; }
@@ -550,6 +563,14 @@ dialog.modal h2 { font-size: 24px; }
 
   dialog.modal, dialog.modal.wide { width: 100vw; margin: auto 0 0; max-height: 92dvh; border-radius: 26px 26px 0 0; }
   .modal-body { padding: 18px 16px calc(18px + var(--safe-bottom)); }
+}
+@media (max-width: 385px) { .board-list .tab { padding-inline: 4px; font-size: 14px; } }
+/* Petit téléphone : les points restent, les noms attendent dans la partie. */
+@media (max-width: 720px) and (max-height: 740px) {
+  .slip { padding-block: 10px 14px; }
+  .seated { display: flex; gap: 14px; margin: 5px 0 6px; }
+  .seated li { gap: 5px; }
+  .seated .clip { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 }
 /* Trop bas pour tout montrer d'un coup : la page défile normalement. */
 @media (max-height: 560px) {

@@ -5,12 +5,12 @@ import { Modal } from '../ui';
 import { RoomFields, settingsBody, settingsOf, TurnTimeSelect, turnSecondsOf } from './RoomForm';
 
 /** Administrer un salon : réglages et suppression, avec le mot de passe du salon. */
-export function AdminRoom({ room, onClose }: { room: RoomSummary; onClose: () => void }) {
+export function AdminRoom({ room, onClose, removing = false }: { room: RoomSummary; onClose: () => void; removing?: boolean }) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState(room.name);
   const [newPassword, setNewPassword] = useState('');
   const [v, setV] = useState(() => settingsOf(room));
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState(removing);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   /** Le créateur est reconnu à son appareil ; les autres donnent le mot de passe. */
@@ -52,18 +52,27 @@ export function AdminRoom({ room, onClose }: { room: RoomSummary; onClose: () =>
       navigate('/');
     });
 
+  const back = () => (removing ? onClose() : setConfirm(false));
+
   if (confirm)
     return (
-      <Modal title={`Supprimer « ${room.name} » ?`} onClose={() => setConfirm(false)}>
+      <Modal title={`Supprimer « ${room.name} » ?`} onClose={back}>
         <p className="muted" style={{ margin: 0 }}>
           {room.status === 'playing' ? 'La partie en cours, son journal' : 'Le salon, son journal'} et sa discussion seront effacés pour tous les joueurs. C’est définitif.
         </p>
-        {err && <div className="error">{err}</div>}
+        {removing && !owner && (
+          <div className="field">
+            <label htmlFor="dp">Mot de passe du salon</label>
+            <input id="dp" className="input" autoFocus autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <span className="faint">Demandé car tu n’as pas créé ce salon depuis cet appareil.</span>
+          </div>
+        )}
+        {err && <div className="error" role="alert">{err}</div>}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn" onClick={() => setConfirm(false)}>
+          <button className="btn" onClick={back}>
             Garder le salon
           </button>
-          <button className="btn danger" disabled={busy} onClick={remove}>
+          <button className="btn danger" disabled={busy || !allowed} onClick={remove}>
             Supprimer définitivement
           </button>
         </div>

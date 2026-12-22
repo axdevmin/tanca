@@ -8,6 +8,8 @@ export interface SeatInfo {
   online?: boolean;
   lastSeen: number | null;
   bot: 'easy' | 'medium' | 'hard' | null;
+  /** Points visibles de tous, une fois la partie commencée. */
+  points: number | null;
 }
 
 export interface RoomSummary {

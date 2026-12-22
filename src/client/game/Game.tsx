@@ -1,4 +1,4 @@
-import { enablePush, localNotify, pushSupport } from '../pwa';
+import { localNotify, pushOn, pushSupport, togglePush, usePushChoices } from '../pwa';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { COSTS, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
@@ -140,6 +140,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     if (build !== 'moveShip') setMoveFrom(null);
   }, [build]);
 
+  const updated = useRef(0);
+  updated.current = room.updatedAt;
   useEffect(() => {
     const bv = boardView.current!;
     bv.sync(view);
@@ -147,7 +149,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     // Une fois les animations finies, on garde la vue pour le hall.
     const t = setTimeout(() => {
       const url = me !== null && !document.hidden ? bv.snapshot() : null;
-      if (url) keepShot(room.id, url);
+      if (url) keepShot(room.id, url, updated.current);
     }, 3400);
     return () => clearTimeout(t);
   }, [payload]);
@@ -268,6 +270,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   }, [payload]);
 
   // ───── Notifications « c'est à toi » ─────
+  usePushChoices();
   const myCall = me !== null && waiting.includes(me);
   const prevCall = useRef(myCall);
   useEffect(() => {
@@ -407,7 +410,9 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   // L'en-tête dit déjà à qui c'est : on montre le dernier vrai coup.
   const lastMove = [...view.log].reverse().find((e) => !e.text.startsWith('Au tour d'));
   const mine = myCall && !paused && view.phase !== 'ended';
-  const bell = me !== null && (pushSupport() === 'install' || ('Notification' in window && Notification.permission === 'default'));
+  const local = pushSupport() === 'no' && 'Notification' in window && Notification.permission === 'default';
+  const bell = me !== null && view.phase !== 'ended' && (pushSupport() !== 'no' || local);
+  const told = pushOn(room.id);
   const quick = [
     ...(live && me !== null && view.phase !== 'ended' ? [{ icon: paused ? 'play' : 'pause', label: paused ? 'Reprendre' : 'Mettre en pause', go: togglePause }] : []),
     { icon: 'stats', label: 'Statistiques', go: () => (setDetails(false), setPanel(panel === 'stats' ? null : 'stats')) },
@@ -415,12 +420,11 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     ...(bell
       ? [
           {
-            icon: 'bell',
-            label: 'Me prévenir',
+            icon: told ? 'bellOff' : 'bell',
+            label: told ? 'Ne plus me prévenir' : 'Me prévenir',
             go: async () => {
-              if (pushSupport() === 'install') return notify('Pour les notifications sur iPhone, ajoute Tanca à l’écran d’accueil (Partager, puis « Sur l’écran d’accueil ») et ouvre-la depuis là.');
-              const ok = pushSupport() === 'ok' ? await enablePush(room.id) : (await Notification.requestPermission()) === 'granted';
-              notify(ok ? 'Notifications activées : tu seras prévenu quand ce sera ton tour.' : 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.');
+              // Sans push, l'onglet ouvert peut encore prévenir lui-même.
+              notify(local ? ((await Notification.requestPermission()) === 'granted' ? 'Notifications activées tant que l’onglet reste ouvert.' : 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.') : await togglePush(room));
               setNow(Date.now());
             },
           },

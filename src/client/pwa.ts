@@ -100,21 +100,30 @@ async function subscription(create: boolean): Promise<PushSubscription | null> {
   return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
 }
 
-/** Demande l'autorisation (à appeler sur un clic) et abonne cet appareil à ce salon. */
-export async function enablePush(roomId: string): Promise<boolean> {
-  if (pushSupport() !== 'ok') return false;
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') return false;
-  return syncPush(roomId);
+/** Choix de cet appareil, partie par partie : `false` = coupées, et ouvrir la partie ne les rallume pas. */
+const PUSH = 'tanca.push';
+function choices(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(PUSH) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+function choose(roomId: string, on: boolean) {
+  localStorage.setItem(PUSH, JSON.stringify({ ...choices(), [roomId]: on }));
+  emit();
 }
 
-/** Si l'autorisation est déjà donnée, (ré)enregistre l'abonnement pour ce salon, sans rien demander. */
-export async function syncPush(roomId: string): Promise<boolean> {
-  if (pushSupport() !== 'ok' || Notification.permission !== 'granted') return false;
+const granted = () => 'Notification' in window && Notification.permission === 'granted';
+export const pushOn = (roomId: string) => pushSupport() === 'ok' && granted() && choices()[roomId] === true;
+
+/** Abonne cet appareil à ce salon. */
+async function subscribe(roomId: string): Promise<boolean> {
   try {
     const sub = await subscription(true);
     if (!sub) return false;
     await api('POST', `/api/rooms/${roomId}/push`, sub.toJSON(), roomHeaders(roomId));
+    choose(roomId, true);
     return true;
   } catch (e) {
     console.warn('push', e);
@@ -122,9 +131,42 @@ export async function syncPush(roomId: string): Promise<boolean> {
   }
 }
 
-export async function disablePush(roomId: string) {
-  const sub = await subscription(false).catch(() => null);
-  if (sub) await api('DELETE', `/api/rooms/${roomId}/push`, { endpoint: sub.endpoint }, roomHeaders(roomId)).catch(() => {});
+/** Si l'autorisation est déjà donnée, (ré)enregistre l'abonnement pour ce salon, sans rien demander. */
+export async function syncPush(roomId: string): Promise<boolean> {
+  if (pushSupport() !== 'ok' || !granted() || choices()[roomId] === false) return false;
+  return subscribe(roomId);
+}
+
+/** Les parties que cet appareil n'a pas encore réglées suivent l'autorisation déjà donnée. */
+export async function syncNewPush(roomIds: string[]) {
+  for (const id of roomIds) if (choices()[id] === undefined) await syncPush(id);
+}
+
+/** Allume ou coupe les notifications d'une partie (à appeler sur un clic). Rend ce qu'il faut dire au joueur. */
+export async function togglePush(room: { id: string; name: string }): Promise<string> {
+  if (pushSupport() === 'install') return 'Pour les notifications sur iPhone, ajoute Tanca à l’écran d’accueil (Partager, puis « Sur l’écran d’accueil ») et ouvre-la depuis là.';
+  if (pushOn(room.id)) {
+    try {
+      const sub = await subscription(false);
+      if (sub) await api('DELETE', `/api/rooms/${room.id}/push`, { endpoint: sub.endpoint }, roomHeaders(room.id));
+      choose(room.id, false);
+      return `Notifications coupées pour « ${room.name} » sur cet appareil.`;
+    } catch {
+      return 'Impossible de couper les notifications pour le moment. Réessaie.';
+    }
+  }
+  if ((await Notification.requestPermission()) !== 'granted') return 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.';
+  return (await subscribe(room.id)) ? `Notifications activées : tu seras prévenu quand ce sera ton tour dans « ${room.name} ».` : 'Impossible d’activer les notifications pour le moment. Réessaie.';
+}
+
+/** Se redessine quand un réglage de notification change. */
+export function usePushChoices() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const f = () => force((n) => n + 1);
+    listeners.add(f);
+    return () => void listeners.delete(f);
+  }, []);
 }
 
 /** Notification locale (onglet ouvert mais caché), via le service worker si possible. */

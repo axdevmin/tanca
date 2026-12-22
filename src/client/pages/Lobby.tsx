@@ -5,8 +5,9 @@ import type { RoomSummary } from '../../shared/api';
 import { ago, api, creds, listRooms, owners, navigate, remaining, turnLabel } from '../api';
 import { AdminRoom } from './AdminRoom';
 import { DEFAULT_SETTINGS, RoomFields, settingsBody, type RoomSettings } from './RoomForm';
-import { boardShot } from '../shots';
-import { Icon, Logo, Modal, Wordmark } from '../ui';
+import { useLiveShots } from '../liveShots';
+import { pushOn, pushSupport, syncNewPush, togglePush, usePushChoices } from '../pwa';
+import { Icon, Logo, Modal, Toast, Wordmark } from '../ui';
 
 export function Lobby() {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
@@ -14,8 +15,10 @@ export function Lobby() {
   const [creating, setCreating] = useState(false);
   const [tab, setTab] = useState('join');
   const [joining, setJoining] = useState<RoomSummary | null>(null);
-  const [admin, setAdmin] = useState<RoomSummary | null>(null);
+  const [admin, setAdmin] = useState<{ room: RoomSummary; removing?: boolean } | null>(null);
+  const [toast, setToast] = useState('');
   const mine = creds.allSeats();
+  usePushChoices();
 
   useEffect(() => {
     const load = () =>
@@ -53,6 +56,14 @@ export function Lobby() {
     { key: 'watch', label: 'À regarder', rooms: watch, act: 'Regarder' },
     { key: 'ended', label: 'Terminées', rooms: ended, act: 'Revoir' },
   ].filter((l) => l.key === 'join' || l.rooms.length > 0);
+  const myIds = [...toPlay, ...running].map((r) => r.id).join();
+  useEffect(() => void syncNewPush(myIds ? myIds.split(',') : []), [myIds]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+  const shot = useLiveShots([...toPlay, ...running]);
   const shown = lists.find((l) => l.key === tab) ?? lists[0];
 
   return (
@@ -66,9 +77,6 @@ export function Lobby() {
           <button className="btn ghost logout" onClick={() => api('POST', '/api/logout').then(() => location.reload())} aria-label="Se déconnecter" title="Se déconnecter">
             <Icon name="logout" />
             <span className="wide-only">Se déconnecter</span>
-          </button>
-          <button className="btn primary" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={18} /> Créer
           </button>
         </div>
       </header>
@@ -91,7 +99,7 @@ export function Lobby() {
             {toPlay.length + running.length > 0 ? (
               <Shelf count={toPlay.length + running.length}>
                 {[...toPlay, ...running].map((r) => (
-                  <GameOnTable key={r.id} r={r} mine={toPlay.includes(r)} onOpen={() => open(r)} onAdmin={r.locked || owners.has(r.id) ? () => setAdmin(r) : undefined} />
+                  <GameOnTable key={r.id} r={r} mine={toPlay.includes(r)} onOpen={() => open(r)} shot={shot(r.id)} onBell={pushSupport() === 'no' ? undefined : async () => setToast(await togglePush(r))} onAdmin={r.locked || owners.has(r.id) ? (removing) => setAdmin({ room: r, removing }) : undefined} />
                 ))}
               </Shelf>
             ) : (
@@ -110,12 +118,17 @@ export function Lobby() {
             )}
           </section>
           <section className="board-list" aria-label="Salons">
+            <div className="list-head">
             <div className="tabs">
               {lists.map((l) => (
                 <button key={l.key} className={`tab ${l === shown ? 'on' : ''}`} aria-pressed={l === shown} onClick={() => setTab(l.key)}>
                   {l.label} <span className="count">{l.rooms.length}</span>
                 </button>
               ))}
+            </div>
+              <button className="btn primary create" onClick={() => setCreating(true)} aria-label="Créer un salon">
+                <Icon name="plus" size={18} /> <span className="wide-only">Créer un salon</span>
+              </button>
             </div>
             <div className="scroll" key={shown.key}>
               {shown.rooms.length ? (
@@ -142,12 +155,12 @@ export function Lobby() {
                   </thead>
                   <tbody>
                     {shown.rooms.map((r) => (
-                      <RoomLine key={r.id} r={r} act={shown.act} onOpen={() => open(r)} onAdmin={() => setAdmin(r)} />
+                      <RoomLine key={r.id} r={r} act={shown.act} onOpen={() => open(r)} onAdmin={() => setAdmin({ room: r })} />
                     ))}
                   </tbody>
                 </table>
               ) : (
-                <p className="nobody">Aucun salon n’attend de joueur. Crée le tien et invite tes amis.</p>
+                <p className="nobody">Aucun salon n’attend de joueur. Crée le tien avec le bouton jaune et invite tes amis.</p>
               )}
               <InstallBanner />
             </div>
@@ -155,8 +168,9 @@ export function Lobby() {
         </main>
       )}
 
+      {toast && <Toast key={toast} text={toast} />}
       {creating && <CreateRoom onClose={() => setCreating(false)} />}
-      {admin && <AdminRoom room={admin} onClose={() => setAdmin(null)} />}
+      {admin && <AdminRoom {...admin} onClose={() => setAdmin(null)} />}
       {joining && <JoinRoom room={joining} onClose={() => setJoining(null)} />}
     </div>
   );
@@ -172,11 +186,11 @@ const SeatDots = ({ r }: { r: RoomSummary }) => (
   </span>
 );
 
-/** Une partie posée sur la table : un plateau hexagonal bordé de bois, avec la vraie vue de l'île dedans. */
-const Tray = ({ room }: { room?: string }) => (
+/** Une partie posée sur la table : un plateau hexagonal bordé de bois, avec l'île telle qu'elle est maintenant. */
+const Tray = ({ shot, soon }: { shot?: string | null; soon?: boolean }) => (
   <div className="tray">
     <i />
-    <img src={(room && boardShot(room)) || '/art/ile.webp'} alt="" />
+    <img src={shot || '/art/ile.webp'} alt="" className={!shot && soon ? 'soon' : undefined} />
   </div>
 );
 
@@ -219,25 +233,62 @@ function Shelf({ count, children }: { count: number; children: ReactNode }) {
 }
 
 /** Une de tes parties : le plateau, et sa fiche glissée dessous. */
-function GameOnTable({ r, mine, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; onOpen: () => void; onAdmin?: () => void }) {
-  const left = r.deadline && !r.paused ? `${remaining(r.deadline - Date.now())} restantes` : null;
+function GameOnTable({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; shot: string | null; onBell?: () => Promise<void>; onOpen: () => void; onAdmin?: (removing: boolean) => void }) {
+  const waiting = r.status === 'waiting';
+  const free = r.seats.filter((s) => !s.claimed).length;
+  const left = r.deadline && !r.paused ? remaining(r.deadline - Date.now()) : null;
+  const who = waiting ? `Il manque ${free} joueur${free > 1 ? 's' : ''}` : r.paused ? 'En pause' : mine ? (left ? `Il te reste ${left}` : 'C’est ton tour') : `On attend ${r.waitingFor.join(', ')}${left ? ` · ${left}` : ''}`;
+  const act = mine ? 'Jouer' : 'Ouvrir';
+  const told = pushOn(r.id);
+  const [busy, setBusy] = useState(false);
   return (
     <article className={`on-table ${mine ? 'mine' : ''}`} onClick={onOpen}>
-      <Tray room={r.id} />
+      <Tray shot={shot} soon={!waiting} />
       <div className="slip">
         {mine && <strong className="call">À toi de jouer</strong>}
-        <h2>{r.name}</h2>
-        <p>{mine ? left : r.paused ? 'En pause' : `On attend ${r.waitingFor.join(', ') || 'des joueurs'}`}</p>
-        <p className="more">{[r.turnNumber ? `Tour ${r.turnNumber}` : 'Mise en place', extensionOf(r), r.mode === 'live' ? 'en direct' : null].filter(Boolean).join(' · ')}</p>
-        <SeatDots r={r} />
+        <h2 className="clip">{r.name}</h2>
+        <p className="who">{who}</p>
+        <p>
+          {[waiting ? 'Pas commencée' : `Tour ${r.turnNumber}`, `${r.vp} pts`, extensionOf(r)].filter(Boolean).join(' · ')}
+        </p>
+        <ul className="seated" aria-label={waiting ? 'Joueurs' : 'Joueurs et points'}>
+          {r.seats.map((s) => (
+            <li key={s.idx} className={s.name && r.waitingFor.includes(s.name) ? 'on' : ''}>
+              <span className={`dot ${s.claimed ? '' : 'open'}`} style={s.claimed ? { background: s.color } : undefined} />
+              <span className="clip">{s.claimed ? s.name : 'libre'}</span>
+              {s.points !== null && <b className="num">{s.points}</b>}
+            </li>
+          ))}
+        </ul>
         <div className="acts">
-          <button className={`btn ${mine ? 'primary' : ''}`} aria-label={`${mine ? 'Jouer' : 'Ouvrir'} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
-            {mine ? 'Jouer' : 'Ouvrir'}
+          <button className={`btn grow ${mine ? 'primary' : ''}`} aria-label={`${act} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
+            {act}
           </button>
-          {onAdmin && (
-            <button className="btn ghost icon" onClick={(e) => (e.stopPropagation(), onAdmin())} aria-label={`Administrer ${r.name}`} title="Administrer">
-              <Icon name="gear" />
+          {onBell && (
+            <button
+              className={`btn ghost icon bell ${told ? 'on' : ''}`}
+              disabled={busy}
+              aria-pressed={told}
+              aria-label={`Notifications : ${r.name}`}
+              title={told ? 'Notifications activées, appuie pour les couper' : 'Notifications coupées, appuie pour les activer'}
+              onClick={(e) => {
+                e.stopPropagation();
+                setBusy(true);
+                void onBell().finally(() => setBusy(false));
+              }}
+            >
+              <Icon name={told ? 'bell' : 'bellOff'} />
             </button>
+          )}
+          {onAdmin && (
+            <>
+              <button className="btn ghost icon" onClick={(e) => (e.stopPropagation(), onAdmin(false))} aria-label={`Modifier ${r.name}`} title="Modifier">
+                <Icon name="pencil" />
+              </button>
+              <button className="btn ghost icon bin" onClick={(e) => (e.stopPropagation(), onAdmin(true))} aria-label={`Supprimer ${r.name}`} title="Supprimer">
+                <Icon name="trash" />
+              </button>
+            </>
           )}
         </div>
       </div>
