@@ -460,6 +460,21 @@ interface TileObj {
   liftTarget: number;
 }
 
+/** Cap des barques des ports : le même vent pour toutes. */
+const SHIP_YAW = -0.6;
+
+/** Où finissent les pontons d'un port et où s'amarre son bateau : assez loin pour que la coque ne touche pas le quai. */
+function berth(p: { x: number; y: number; angle: number }) {
+  const [dx, dz] = [Math.cos(p.angle), Math.sin(p.angle)];
+  // Le port est à 0,55 du rivage ; le quai s'arrête un peu avant.
+  const quay = { x: p.x - dx * 0.17, z: p.y - dz * 0.17 };
+  // Encombrement de la coque (demi-longueur 0,32, demi-largeur 0,15) dans la direction du large.
+  const off = p.angle + SHIP_YAW;
+  const hull = Math.hypot(0.32 * Math.cos(off), 0.15 * Math.sin(off));
+  const far = 0.13 + hull;
+  return { quay, ship: { x: quay.x + dx * far, z: quay.z + dz * far } };
+}
+
 export class BoardView {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -596,7 +611,7 @@ export class BoardView {
     const points = (land.length ? land : [{ x: 3.5, y: 3.5 }, { x: -3.5, y: -3.5 }]).flatMap((t) =>
       [[1.3, 0], [-1.3, 0], [0.65, 1.1], [-0.65, 1.1], [0.65, -1.1], [-0.65, -1.1]].map(([dx, dz]) => new THREE.Vector3(t.x + dx, TOP, t.y + dz)),
     );
-    for (const p of this.board?.ports ?? []) points.push(...[-0.75, 0.75].map((d) => new THREE.Vector3(p.x + (side ? 0 : d), TOP, p.y + (side ? d : 0))));
+    for (const p of this.board?.ports ?? []) points.push(...(narrow ? [-0.72, 0.72] : [-0.5, 0.5]).map((d) => new THREE.Vector3(berth(p).ship.x + (side ? 0 : d), TOP, berth(p).ship.z + (side ? d : 0))));
     // Dichotomie sur la distance, puis recentrage de ce que la perspective décale.
     const probe = this.camera.clone();
     const v = new THREE.Vector3();
@@ -1079,37 +1094,42 @@ export class BoardView {
 
   private buildPort(board: Board, id: number) {
     const p = board.ports[id];
+    const { quay, ship: mooring } = berth(p);
     const e = board.edges[p.edge];
     const va = board.vertices[e.a];
     const vb = board.vertices[e.b];
     const group = new THREE.Group();
 
-    // Pontons reliant les deux sommets du port au bateau.
+    // Deux pontons partent des sommets du port et se rejoignent sur un petit quai ; le bateau est amarré derrière.
     for (const v of [va, vb]) {
-      const mx = (v.x + p.x) / 2;
-      const mz = (v.y + p.y) / 2;
-      const plank = pierMesh(Math.hypot(p.x - v.x, p.y - v.y));
-      plank.position.set(mx, 0.09, mz);
-      plank.rotation.y = -Math.atan2(p.y - v.y, p.x - v.x);
-      this.world.add(plank);
-      this.boats.push(plank);
-      for (const k of [0.35, 0.75]) {
-        // De part et d'autre des planches, pas au milieu du passage.
-        const side = k < 0.5 ? 0.075 : -0.075;
-        const pile = bollardMesh();
-        pile.position.set(v.x + (p.x - v.x) * k + Math.sin(plank.rotation.y) * side, 0.02, v.y + (p.y - v.y) * k + Math.cos(plank.rotation.y) * side);
-        this.world.add(pile);
-        this.boats.push(pile);
-      }
+      const plank = pierMesh(Math.hypot(quay.x - v.x, quay.z - v.y));
+      plank.position.set((v.x + quay.x) / 2, 0.09, (v.y + quay.z) / 2);
+      plank.rotation.y = -Math.atan2(quay.z - v.y, quay.x - v.x);
+      const pile = bollardMesh();
+      const side = 0.075;
+      pile.position.set(v.x + (quay.x - v.x) * 0.4 + Math.sin(plank.rotation.y) * side, 0.02, v.y + (quay.z - v.y) * 0.4 + Math.cos(plank.rotation.y) * side);
+      this.world.add(plank, pile);
+      this.boats.push(plank, pile);
+    }
+    const deck = pierMesh(0.34);
+    deck.position.set(quay.x, 0.1, quay.z);
+    deck.rotation.y = Math.PI / 2 - p.angle;
+    this.world.add(deck);
+    this.boats.push(deck);
+    for (const k of [-0.15, 0.15]) {
+      const pile = bollardMesh();
+      pile.position.set(quay.x - Math.sin(p.angle) * k + Math.cos(p.angle) * 0.07, 0.02, quay.z + Math.cos(p.angle) * k + Math.sin(p.angle) * 0.07);
+      this.world.add(pile);
+      this.boats.push(pile);
     }
 
     const sail = p.kind === 'any' ? '#f7f3ea' : RESOURCE_COLOR[p.kind as Resource];
     const ship = traderMesh(sail);
     ship.scale.setScalar(1.6);
     // Toutes les barques prennent le même vent : leur voile, qui dit la ressource, fait face au joueur.
-    ship.rotation.y = p.angle - Math.PI / 2 - 0.6;
+    ship.rotation.y = p.angle - Math.PI / 2 + SHIP_YAW;
     group.add(ship);
-    group.position.set(p.x, 0.02, p.y);
+    group.position.set(mooring.x, 0.02, mooring.z);
     group.rotation.y = -p.angle + Math.PI / 2;
     group.userData.phase = id;
 
@@ -1585,7 +1605,7 @@ export class BoardView {
       const py = (Math.abs(v.y - cy) * src.height) / 2;
       return Math.max(px + py / Math.sqrt(3), (py * 2) / Math.sqrt(3));
     };
-    const spots = [...this.board.tiles.filter((t) => t.terrain !== 'sea').flatMap((t) => [-0.9, 0.9].flatMap((dx) => [-0.6, 0.6].map((dz) => reach(t.x + dx, t.y + dz)))), ...this.board.ports.map((q) => reach(q.x, q.y))];
+    const spots = [...this.board.tiles.filter((t) => t.terrain !== 'sea').flatMap((t) => [-0.9, 0.9].flatMap((dx) => [-0.6, 0.6].map((dz) => reach(t.x + dx, t.y + dz)))), ...this.board.ports.map((q) => reach(berth(q).ship.x, berth(q).ship.z))];
     const want = 2 * Math.max(...spots) * 1.18;
     // On recule si l'écran est trop étroit pour tout prendre.
     const zoom = Math.min(1, src.width / want, (src.height * 1.1547) / want);

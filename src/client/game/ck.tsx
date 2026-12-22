@@ -113,30 +113,32 @@ export function BarbarianBadge({ view }: { view: GameView }) {
   );
 }
 
-/** Ligne de détail d'un joueur dans le panneau latéral. */
+/** Chiffres d'un joueur dans le panneau latéral : cartes progrès et force. */
 export function CkPlayerMeta({ view, p }: { view: GameView; p: number }) {
   const ck = view.ck!;
-  const metro = TRACKS.filter((t) => ck.metropolis[t] !== null && view.buildings[ck.metropolis[t]!]?.owner === p);
   return (
     <>
       <span title="Cartes progrès">{view.players[p].progressCount} progrès</span>
       <span title="Force des chevaliers actifs">force {knightStrength(ck, p)}</span>
-      <span title="Niveaux science, commerce, politique">
-        {TRACKS.map((t) => (
-          <b key={t} className="lvl" style={{ background: TRACK_COLOR[t] }} title={TRACK_LABEL[t]}>
-            {ck.levels[p][t]}
-          </b>
-        ))}
-      </span>
-      {metro.map((t) => (
-        <span key={t} className="chip accent" >
-          Métropole {TRACK_LABEL[t].toLowerCase()}
-        </span>
-      ))}
-      {ck.merchant?.player === p && <span className="chip accent" >Marchand</span>}
-      {(ck.defender[p] ?? 0) > 0 && <span className="chip accent" >Défenseur ×{ck.defender[p]}</span>}
     </>
   );
+}
+
+export const CkLevels = ({ view, p }: { view: GameView; p: number }) => (
+  <span className="lvls" title="Niveaux science, commerce, politique">
+    {TRACKS.map((t) => (
+      <b key={t} className="lvl" style={{ background: TRACK_COLOR[t] }} title={TRACK_LABEL[t]}>
+        {view.ck!.levels[p][t]}
+      </b>
+    ))}
+  </span>
+);
+
+/** Titres d'un joueur qui valent des points : métropoles, marchand, défenseur. */
+export function ckTitles(view: GameView, p: number): string[] {
+  const ck = view.ck!;
+  const metro = TRACKS.filter((t) => ck.metropolis[t] !== null && view.buildings[ck.metropolis[t]!]?.owner === p);
+  return [...metro.map((t) => `Métropole ${TRACK_LABEL[t].toLowerCase()}`), ...(ck.merchant?.player === p ? ['Marchand'] : []), ...((ck.defender[p] ?? 0) > 0 ? [`Défenseur ×${ck.defender[p]}`] : [])];
 }
 
 // ───────────────────────── Améliorations ─────────────────────────

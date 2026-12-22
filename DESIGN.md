@@ -34,7 +34,7 @@ L'interface est faite des mêmes objets que le plateau : boutons, cartes et pann
 
 ## La table du hall
 
-Le hall, les salons et la connexion sont une table en bois (`.table`, texture `art/table.webp` tirée de `scripts/table.html`). Tes parties y sont posées : un hexagone régulier à bord de bois, côté plat en haut comme la silhouette de l'île (`.tray`), avec la vraie vue de l'île, et sa fiche claire (`.slip`). Elles défilent sur une seule rangée, celles où c'est à toi d'abord, et la suivante dépasse toujours du bord ; les salons restent ainsi visibles dessous. Les autres salons sont des fiches en liste. Le bois s'arrête là : en jeu, l'interface reste claire, posée sur l'eau.
+Le hall, les salons et la connexion sont une table en bois (`.table`, texture `art/table.webp` tirée de `scripts/table.html`). Tes parties y sont posées : un hexagone régulier à bord de bois, côté plat en haut comme la silhouette de l'île (`.tray`), avec la vraie vue de l'île, et sa fiche claire (`.slip`). Elles défilent sur une seule rangée, celles où c'est à toi d'abord, et la suivante dépasse toujours du bord ; les salons restent ainsi visibles dessous. Le hall tient sur un écran (`.page.hall`) : en-tête avec la déconnexion, rangée de parties, puis un tableau des salons (à rejoindre, à regarder, terminées) qui défile dans son cadre. Sous 560 px de haut, la page défile normalement. Le bois s'arrête là : en jeu, l'interface reste claire, posée sur l'eau.
 
 ## Illustrations
 
@@ -57,6 +57,10 @@ Les pièces passent toujours devant le décor (`lifted` dans `pieces3d.ts` avanc
 
 Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons ont des toits de chaume, jamais aux teintes des joueurs. Ses modèles sont dans `src/client/game/decor3d.ts` ; `board3d.ts` ne fait que les placer, sans en changer le nombre.
 
+## Volet de partie
+
+Sur ordinateur, il prend 27 % de la largeur (340 à 392 px). Un joueur tient en deux lignes : nom, niveaux et points, puis ses cartes ; ses titres s'ajoutent dessous seulement s'il en a.
+
 ## Densité
 
 Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes fines, main en une seule rangée. Les noms des ressources y sont lus par les lecteurs d'écran et écrits dans les fenêtres. Un bouton n'apparaît que s'il sert (« Recentrer » une fois la vue déplacée), et les dés disparaissent tant que le tour n'est pas lancé.
@@ -72,6 +76,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 - Rien ne monte devant le numéro : rayon libre d'environ 0,45 autour du centre.
 - Les maisons du décor ont des murs crème ; celles des joueurs sont entièrement à leur couleur.
 - La mer est peinte par le GPU (`seaGlsl.ts`) à partir d'une carte de distance à la côte (`mapCoast`).
+- Un port : deux pontons, un petit quai, et le bateau amarré derrière. `berth` calcule la distance selon l'orientation de la coque, qui ne touche jamais le quai.
 - Autour de l'île (`life3d.ts`), des ombres de nuages et cinq mouettes. Elles restent au large et ne cachent jamais un numéro.
 - Au lancer, les dés tournent dans leur plaque, puis le numéro sorti saute et les ressources volent jusqu'à la main. Pas de dés sur le plateau : essayés, jugés inutiles. Tout cela est coupé si le système demande moins d'animation.
 - La caméra cadre les terres (`resetCamera`) et tourne d'un quart de tour quand une carte en largeur s'affiche sur un écran en hauteur.

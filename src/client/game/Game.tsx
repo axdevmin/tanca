@@ -10,7 +10,7 @@ import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
-import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkPlayerMeta, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
+import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
 import { keepShot } from '../shots';
 import { AbsenceDialog, useRecap } from './Absence';
 import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
@@ -681,46 +681,51 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             </button>
           ))}
         </div>
-        <div className="side-section" style={{ gap: 2 }}>
-          <strong className="wide-only clip">{room.name}</strong>
+        <div className="side-section about">
+          <h2 className="wide-only clip">{room.name}</h2>
           <span className="muted">
-            {turnText} · {turnLabel(room)} · {room.vp} points pour gagner. {view.phase !== 'ended' && 'Le délai passé, Tanca joue à la place du retardataire.'}
+            {turnText} · {turnLabel(room)} · {room.vp} points
           </span>
         </div>
 
         <div className="side-section">
-          <h2>Joueurs</h2>
-          <div className="col" style={{ gap: 2 }}>
+          <div className="players" role="list" aria-label="Joueurs">
             {view.players.map((p, i) => {
               const seat = room.seats.find((s) => s.idx === p.seat);
               const active = waiting.includes(i);
+              const titles = [
+                ...(view.longestRoad?.player === i ? [`Route ${view.longestRoad.length}`] : []),
+                ...(view.largestArmy?.player === i ? ['Armée'] : []),
+                ...(view.ck ? ckTitles(view, i) : []),
+              ];
               return (
-                <div key={i} className={`player ${active ? 'active' : ''}`}>
+                <div key={i} role="listitem" className={`player ${active ? 'active' : ''}`}>
                   <span className="dot" style={{ background: p.color }} />
-                  <div className="grow">
-                    <div className="row" style={{ gap: 6, fontWeight: 600 }}>
-                      {p.name}
-                      {i === me && <span className="faint" style={{ fontWeight: 400 }}>(toi)</span>}
-                      {seat?.bot && <span className="bot-chip">bot {BOT_LEVEL_LABEL[seat.bot]}</span>}
-                      {seat?.online && !seat.bot && <span className="online" title="En ligne" />}
-                    </div>
-                    {(active || !seat?.bot) && (
-                      <div className="meta">
-                        <span style={active ? { color: 'var(--accent)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
-                      </div>
-                    )}
-                    <div className="meta">
-                      <span title="Cartes ressource">{p.resourceCount} cartes</span>
-                      {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title="Cartes développement">{p.devCount} dév.</span>}
-                      {p.knights > 0 && <span title="Chevaliers joués">{p.knights} chev.</span>}
-                      {view.longestRoad?.player === i && <span className="chip accent">Route {view.longestRoad.length}</span>}
-                      {view.largestArmy?.player === i && <span className="chip accent">Armée</span>}
-                    </div>
+                  <div className="who">
+                    <strong className="clip">{p.name}</strong>
+                    {i === me && <span className="faint">toi</span>}
+                    {seat?.bot && <span className="faint">bot {BOT_LEVEL_LABEL[seat.bot]}</span>}
+                    {seat?.online && !seat.bot && i !== me && <span className="online" title="En ligne" />}
+                    {active ? <span className="now">joue</span> : !seat?.bot && <span className="faint">{ago(p.lastActionAt, now)}</span>}
+                    {view.ck && <CkLevels view={view} p={i} />}
                   </div>
-                  <div className="pv num" title="Points de victoire">
+                  <div className="pv num" title={`${p.points} points sur ${room.vp}`}>
                     {p.points}
-                    <small>/{room.vp}</small>
                   </div>
+                  <div className="meta">
+                    <span title="Cartes ressource">{p.resourceCount} cartes</span>
+                    {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title="Cartes développement">{p.devCount} dév.</span>}
+                    {p.knights > 0 && <span title="Chevaliers joués">{p.knights} chev.</span>}
+                  </div>
+                  {titles.length > 0 && (
+                    <div className="titles">
+                      {titles.map((t) => (
+                        <span key={t} className="chip">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}

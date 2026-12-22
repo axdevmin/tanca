@@ -24,6 +24,7 @@ const PATHS: Record<string, ReactNode> = {
   chevron: <path d="M7 10l5 5 5-5" />,
   trade: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
   back: <path d="M15 5l-7 7 7 7" />,
+  logout: <path d="M10 4H5v16h5M9.5 12H20M16 8l4 4-4 4" />,
   plus: <path d="M12 5v14M5 12h14" />,
   city: <path d="M4 20V10l4-3 4 3v10M12 20V6l4-3 4 3v14M3 20h18M7.5 13v2M16 9v2M16 14v2" />,
   lock: <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />,

@@ -160,8 +160,8 @@ p { margin: 0; text-wrap: pretty; }
 /* Inactif à même l'eau : une plaque pâle, pour rester lisible. */
 .gate > .btn:disabled, .page > header .btn:disabled { background: rgba(236, 248, 248, .78); box-shadow: none; color: var(--text-2); }
 .page > :not(dialog) :focus-visible, .gate :focus-visible { outline-color: #fff; }
-.card :focus-visible, .seats :focus-visible, .room-list :focus-visible, .slip :focus-visible, .empty :focus-visible { outline-color: var(--focus) !important; }
-.card, .seats, .room-list, .empty, .notice, .page .btn:not(.ghost, .primary), .slip, .install-banner { color: var(--text); }
+.card :focus-visible, .seats :focus-visible, .board-list :focus-visible, .slip :focus-visible { outline-color: var(--focus) !important; }
+.card, .seats, .empty, .notice, .page .btn:not(.ghost, .primary), .slip, .install-banner { color: var(--text); }
 .card .facts dt, .card .muted, .seats .muted, .empty .muted, dialog .muted { color: var(--text-2) !important; }
 .topnav { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .lobby { display: grid; gap: 30px; }
@@ -200,21 +200,31 @@ p { margin: 0; text-wrap: pretty; }
 .slip .call { position: absolute; left: 14px; top: -17px; padding: 3px 13px 6px; border-radius: 99px; background: var(--sun); color: var(--on-sun); box-shadow: inset 0 -3px 0 var(--sun-deep), 0 4px 7px -2px rgba(34, 14, 3, .5); font-size: 15px; }
 .slip:has(.call) { padding-top: 19px; }
 
-.room-list { background: var(--surface); box-shadow: var(--slab); padding-bottom: 5px; border-radius: var(--r-lg); overflow: hidden; }
-.room-row { display: flex; align-items: center; padding-right: 6px; }
-.room-row + .room-row { border-top: 1px solid var(--border); }
-.room-item {
-  flex: 1; min-width: 0; min-height: 70px; display: flex; align-items: center; gap: 12px; padding: 11px 6px 11px 16px; border: 0; background: transparent;
-  cursor: pointer; text-align: left; transition: background .16s var(--ease);
-}
+/* Le hall tient sur un écran : la rangée de parties, puis le tableau des salons qui défile dans son cadre. */
+.page.hall { height: 100dvh; gap: 14px; padding-top: calc(16px + var(--safe-top)); padding-bottom: calc(16px + var(--safe-bottom)); --tray: min(300px, 74vw, 33dvh); }
+.hall-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.hall-main > section { min-width: 0; }
+.hall .tray { width: var(--tray); }
+.board-list { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); color: var(--text); border-radius: 22px; box-shadow: inset 0 -5px 0 rgba(90, 58, 28, .16), 0 12px 20px -6px rgba(34, 14, 3, .55); overflow: hidden; }
+.board-list .tabs { flex: none; padding: 9px 10px; overflow-x: auto; scrollbar-width: none; }
+.board-list .tab { white-space: nowrap; }
+.board-list .count { font-family: var(--display); margin-left: 3px; }
+.board-list .scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-bottom: 5px; }
+.board-list table { width: 100%; border-collapse: collapse; }
+.board-list th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; font-size: 14px; font-weight: 700; color: var(--text-2); padding: 9px 8px 7px; box-shadow: 0 1px 0 var(--border); }
+.board-list td { padding: 9px 8px; border-top: 1px solid var(--border); }
+.board-list :is(th, td):first-child { padding-left: 18px; }
+.board-list :is(th, td):last-child { padding-right: 12px; }
+.board-list small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 15px; color: var(--text-2); }
+.board-list .install-banner { box-shadow: none; border-top: 1px solid var(--border); border-radius: 0; }
+.room-item { cursor: pointer; transition: background .16s var(--ease); }
 .room-item:hover { background: var(--hover); }
-.room-item:focus-visible { outline-offset: -3px; border-radius: var(--r-lg); }
+.nobody { padding: 20px 18px; color: var(--text-2); }
+.logout { padding-inline: 12px; }
 .room-name { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
 .room-name [role=img] { display: inline-flex; color: var(--text-2); }
-.room-item small { display: block; font-size: 15px; color: var(--text-2); }
 .seat-dots { display: flex; gap: 5px; flex: none; }
 .seat-dots .open { background: transparent; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
-.empty { background: var(--surface); box-shadow: var(--slab); border-radius: var(--r-lg); padding: 22px 18px 24px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .skeleton { height: 70px; border-radius: var(--r-lg); background: var(--surface); animation: wait 1.2s ease-in-out infinite alternate; }
 @keyframes wait { to { opacity: .55; } }
 
@@ -238,7 +248,7 @@ p { margin: 0; text-wrap: pretty; }
 /* ───────── Partie ───────── */
 
 .game {
-  position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(0, 1fr) auto;
+  position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 27vw, 392px); grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas: "top side" "board side" "hand side"; isolation: isolate; background: var(--sea);
 }
 /* En-tête : une plaque posée sur l'eau, blanche quand on attend, soleil quand c'est à toi. */
@@ -359,22 +369,34 @@ p { margin: 0; text-wrap: pretty; }
 .g-side > * { flex-shrink: 0; }
 .g-side > .side-feed { flex: 1 1 240px; min-height: 240px; }
 .side-head { display: none; }
-.side-section { padding: 11px 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
-.side-section h2 { font-size: 18px; }
-.player { display: flex; align-items: center; gap: 10px; padding: 5px 10px; margin: 0 -10px; border-radius: var(--r-md); }
+.side-section { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.side-section h2 { font-size: 19px; }
+.about { gap: 1px; padding-top: 16px; }
+.about h2 { font-size: 22px; }
+.about .muted { font-size: 15px; }
+/* Un joueur : nom et points, puis ses chiffres, puis ses titres s'il en a. */
+.players { display: flex; flex-direction: column; gap: 4px; margin: -4px -10px; }
+.player { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 11px; align-items: center; padding: 8px 12px 9px 10px; border-radius: var(--r-md); }
 .player.active { background: #fff1c9; }
-.player .meta { font-size: 14.5px; color: var(--text-2); display: flex; gap: 3px 11px; flex-wrap: wrap; align-items: center; }
-.player .pv { font-family: var(--display); font-weight: 600; font-size: 20px; }
-.player .pv small { font-size: 15px; font-weight: 600; color: var(--text-2); }
+.player .who { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 17px; line-height: 1.25; }
+.player .who .faint { font-size: 14px; white-space: nowrap; color: var(--text-2); }
+.player .now { padding: 0 9px 2px; border-radius: 99px; background: var(--sun); color: var(--on-sun); font-size: 14px; font-weight: 700; }
+.player .pv { font-family: var(--display); font-weight: 600; font-size: 25px; line-height: 1; grid-row: 1 / 3; grid-column: 3; min-width: 32px; text-align: right; }
+.player .meta { grid-column: 2; font-size: 14.5px; color: var(--text-2); display: flex; gap: 3px 13px; flex-wrap: wrap; align-items: center; }
+.player .lvls { display: flex; gap: 3px; margin-left: auto; flex: none; }
+.player .lvls .lvl { margin: 0; }
+.player .titles { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.player .chip { background: var(--button); font-weight: 600; }
 .lvl { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 5px; color: #221a10; font-weight: 700; margin-right: 3px; }
-.bot-chip { font-size: 14px; font-weight: 400; color: var(--text-2); }
 .online { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.g-side .tabs { padding-inline: 14px; }
 .tabs { display: flex; gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .tab { border: 0; background: transparent; min-height: 42px; padding: 0 14px; border-radius: var(--r-md); cursor: pointer; color: var(--text-2); font-weight: 600; position: relative; }
 .tab:hover:not(:disabled) { background: var(--hover); }
 .tab.on { background: var(--button); color: var(--text); }
 .tab .badge { position: static; display: inline-grid; margin-left: 6px; }
-.feed { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.feed { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
 .feed .entry { font-size: 15.5px; line-height: 1.35; }
 .feed .entry.private { color: var(--accent-hover); font-weight: 600; }
 .feed .time { color: var(--text-3); font-size: 14px; font-weight: 400; margin-right: 7px; }
@@ -492,6 +514,17 @@ dialog.modal h2 { font-size: 24px; }
   .games .on-table { flex-basis: min(74vw, 300px); }
   .games.alone .on-table { flex-basis: 100%; }
   .slip { width: 94%; }
+  .page.hall { padding-inline: 12px; gap: 10px; padding-block: calc(12px + var(--safe-top)) calc(12px + var(--safe-bottom)); }
+  .hall .topnav { padding-inline: 4px; }
+  /* Une ligne dit tout : les titres de colonnes seraient de trop. */
+  .board-list thead { display: none; }
+  .board-list td:first-child { width: 100%; }
+  .board-list tr:first-child td { border-top: 0; }
+  .board-list .tabs { gap: 0; padding: 7px 7px; }
+  .board-list .tab { padding-inline: 10px; font-size: 15px; }
+  .board-list small .dot { width: 12px; height: 12px; }
+  .board-list .seat-dots { gap: 4px; }
+  .hall-main { gap: 10px; }
   .menu { position: fixed; inset: auto 0 0; width: auto; max-height: 74dvh; border-radius: 26px 26px 0 0; padding: 10px 8px calc(12px + var(--safe-bottom)); }
   .menu-back { background: rgba(5, 48, 61, .5); }
   .offer-dock { display: block; }
@@ -517,6 +550,11 @@ dialog.modal h2 { font-size: 24px; }
 
   dialog.modal, dialog.modal.wide { width: 100vw; margin: auto 0 0; max-height: 92dvh; border-radius: 26px 26px 0 0; }
   .modal-body { padding: 18px 16px calc(18px + var(--safe-bottom)); }
+}
+/* Trop bas pour tout montrer d'un coup : la page défile normalement. */
+@media (max-height: 560px) {
+  .page.hall { height: auto; min-height: 100dvh; --tray: 230px; }
+  .board-list .scroll { overflow: visible; }
 }
 @media (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
   .tools { flex-direction: column; }
