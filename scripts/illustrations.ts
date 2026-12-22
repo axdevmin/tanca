@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { createGame } from '../src/shared/engine';
 import { viewFor } from '../src/shared/engine';
 import { BoardView } from '../src/client/game/board3d';
+import { shipMesh } from '../src/client/game/boats3d';
 import { buildingMesh } from '../src/client/game/pieces3d';
 
 const mat = (color: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
@@ -86,23 +87,7 @@ const MODELS: Record<string, (g: THREE.Group) => void> = {
   },
   settlement: (g) => void g.add(buildingMesh('settlement', '#c9462f')),
   city: (g) => void g.add(buildingMesh('city', '#c9462f')),
-  ship(g) {
-    const hull = box(0.95, 0.26, 0.4, 0.09);
-    const p = hull.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      if (p.getY(i) < 0) p.setXYZ(i, p.getX(i) * 0.75, p.getY(i), p.getZ(i) * 0.6);
-      if (p.getX(i) > 0.2) p.setZ(i, p.getZ(i) * 0.5);
-    }
-    hull.computeVertexNormals();
-    put(g, hull, mat('#9a6238'), 0, 0.14, 0);
-    put(g, new THREE.CylinderGeometry(0.03, 0.035, 0.95, 10), mat('#6b4630'), 0, 0.68, 0);
-    const sail = new THREE.PlaneGeometry(0.62, 0.6, 12, 6);
-    const q = sail.getAttribute('position');
-    for (let i = 0; i < q.count; i++) q.setZ(i, (1 - (q.getX(i) / 0.31) ** 2) * 0.13);
-    sail.computeVertexNormals();
-    put(g, sail, mat('#fff3d6', { side: THREE.DoubleSide }), 0.02, 0.76, 0.02, 0, 0.55);
-    put(g, box(0.2, 0.09, 0.02, 0.005), mat('#bf4a34'), 0.1, 1.16, 0);
-  },
+  ship: (g) => void g.add(shipMesh('#c9462f', -0.45)),
   card(g) {
     put(g, box(0.62, 0.9, 0.05, 0.02), mat('#5b4030'), -0.12, 0.5, -0.09, -0.1, 0.25, 0.16);
     put(g, box(0.62, 0.9, 0.05, 0.02), mat('#fbf0d8'), 0.08, 0.5, 0.03, -0.1, 0.25, -0.06);

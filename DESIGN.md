@@ -45,7 +45,7 @@ L'interface est faite des mêmes objets que le plateau : boutons, cartes et pann
 
 Elles priment sur le décor : plus grosses que lui, avec un contour crème (brun autour du blanc). Leurs teintes n'existent sur aucun terrain et ont des clartés étagées : violet, bleu, blanc, rouge, puis noir et rose. La couleur suit le siège (`PLAYER_COLORS`).
 
-Colonies et villes sont modelées dans `src/client/game/pieces3d.ts` : toit courbe à bardeaux, colombages, fenêtres éclairées, tour ronde pour la ville. Le contour ne cerne que la silhouette.
+Colonies et villes sont modelées dans `src/client/game/pieces3d.ts` : toit courbe à bardeaux, colombages, fenêtres éclairées, tour ronde pour la ville. Le contour ne cerne que la silhouette. Les navires sont dans `boats3d.ts` : coque et voile à la couleur du joueur, voile toujours tournée vers lui ; les barques des ports portent la couleur de leur ressource, le corsaire est noir.
 
 Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons ont des toits de chaume, jamais aux teintes des joueurs. Ses modèles sont dans `src/client/game/decor3d.ts` ; `board3d.ts` ne fait que les placer, sans en changer le nombre.
 

@@ -40,7 +40,7 @@ export class Kit {
 }
 
 export const shade = (color: string, k: number) => new THREE.Color(color).multiplyScalar(k);
-const lightness = (color: string) => {
+export const lightness = (color: string) => {
   const c = new THREE.Color(color);
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 };
@@ -143,6 +143,13 @@ function city(color: string) {
 const MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
 const cache = new Map<string, THREE.BufferGeometry>();
 
+/** Maillage d'un modèle dont les couleurs sont dans les sommets. */
+export function modelMesh(g: THREE.BufferGeometry) {
+  const m = new THREE.Mesh(g, MATERIAL);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
 /** Colonie ou ville, posée sur l'origine, à la couleur du joueur. */
 export function buildingMesh(kind: 'settlement' | 'city', color: string) {
   const key = kind + color;
@@ -151,7 +158,5 @@ export function buildingMesh(kind: 'settlement' | 'city', color: string) {
     g = kind === 'city' ? city(color).merge() : cottage(color, 0.27, 0.32, 0.16).merge();
     cache.set(key, g);
   }
-  const m = new THREE.Mesh(g, MATERIAL);
-  m.castShadow = m.receiveShadow = true;
-  return m;
+  return modelMesh(g);
 }

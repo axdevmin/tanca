@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from './pieces3d';
+import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { decor, leafTree, mountain, pineTree } from './decor3d';
 import { Rng } from '../../shared/board';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
@@ -85,32 +86,6 @@ function pebbleHex(radius: number, height: number, corner: number, bevel: number
 }
 
 const GEO = {
-  shipHull: (() => {
-    const g = new THREE.BoxGeometry(0.42, 0.1, 0.16);
-    const p = g.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-      // Coque effilée à l'avant et resserrée en bas.
-      if (p.getY(i) < 0) p.setZ(i, p.getZ(i) * 0.55);
-      if (p.getX(i) > 0) p.setZ(i, p.getZ(i) * 0.35);
-    }
-    g.computeVertexNormals();
-    return g;
-  })(),
-  shipMast: new THREE.CylinderGeometry(0.012, 0.012, 0.36, 5),
-  sail: (() => {
-    // Une voile gonflée : un quart de cylindre, plus large en bas.
-    const g = new THREE.PlaneGeometry(0.26, 0.26, 6, 4);
-    const p = g.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-      const u = p.getX(i) / 0.13;
-      p.setX(i, p.getX(i) * (1 - (p.getY(i) + 0.13) * 1.1));
-      p.setZ(i, (1 - u * u) * 0.055);
-    }
-    g.rotateY(Math.PI / 2);
-    g.computeVertexNormals();
-    return g;
-  })(),
-  flag: new THREE.BoxGeometry(0.1, 0.05, 0.01),
   token: pebbleHex(0.35, 0.075, 0.25, 0.018),
   tokenTop: pebbleHex(0.31, 0.04, 0.25, 0.01),
   tokenFace: new THREE.PlaneGeometry(0.58, 0.58),
@@ -123,8 +98,6 @@ const GEO = {
   mist: new THREE.SphereGeometry(0.2, 7, 5),
   cloak: new THREE.ConeGeometry(0.13, 0.36, 6),
   hood: new THREE.IcosahedronGeometry(0.08, 0),
-  plank: new RoundedBoxGeometry(0.42, 0.045, 0.12, 2, 0.015),
-  pile: new THREE.CylinderGeometry(0.03, 0.03, 0.26, 8),
   knightBase: new THREE.CylinderGeometry(0.14, 0.155, 0.045, 20),
   knightBody: new THREE.CapsuleGeometry(0.085, 0.1, 6, 14),
   knightHead: new THREE.SphereGeometry(0.078, 14, 10),
@@ -443,7 +416,7 @@ export class BoardView {
   private seaScale = 1;
   private pirate = new THREE.Group();
   private pirateTile = -1;
-  private boats: THREE.Group[] = [];
+  private boats: THREE.Object3D[] = [];
   private robber = new THREE.Group();
   private robberTile = -1;
   private pieceKeys = new Map<string, THREE.Object3D>();
@@ -725,26 +698,10 @@ export class BoardView {
     uCoast.value.needsUpdate = true;
   }
 
-  /** Un petit navire : coque, mât et voile aux couleurs du joueur. */
-  private boat(sail: string, hull = '#6b4630', scale = 1) {
-    const g = new THREE.Group();
-    const h = new THREE.Mesh(GEO.shipHull, mat(hull));
-    h.position.y = 0.05;
-    const mast = new THREE.Mesh(GEO.shipMast, mat('#4a3324'));
-    mast.position.y = 0.22;
-    const s = new THREE.Mesh(GEO.sail, mat(sail, { side: THREE.DoubleSide, flatShading: false }));
-    s.position.set(0.0, 0.25, 0);
-    g.add(h, mast, s);
-    g.scale.setScalar(scale);
-    g.traverse((o) => (o.castShadow = true));
-    return g;
-  }
-
   private buildPirate() {
-    const b = this.boat('#1d1a22', '#2a2026', 1.5);
-    const flag = new THREE.Mesh(GEO.flag, mat('#d9473b'));
-    flag.position.set(0, 0.62, 0);
-    b.add(flag);
+    const b = corsairMesh();
+    b.scale.setScalar(1.5);
+    b.rotation.y = -0.6;
     this.pirate.add(b);
     this.pirate.visible = false;
   }
@@ -1093,25 +1050,26 @@ export class BoardView {
     for (const v of [va, vb]) {
       const mx = (v.x + p.x) / 2;
       const mz = (v.y + p.y) / 2;
-      const plank = new THREE.Mesh(GEO.plank, mat('#9a6b43'));
-      plank.position.set(mx, 0.08, mz);
+      const plank = pierMesh(Math.hypot(p.x - v.x, p.y - v.y));
+      plank.position.set(mx, 0.09, mz);
       plank.rotation.y = -Math.atan2(p.y - v.y, p.x - v.x);
-      plank.scale.x = Math.hypot(p.x - v.x, p.y - v.y) / 0.42;
-      plank.castShadow = true;
       this.world.add(plank);
-      this.boats.push(plank as unknown as THREE.Group);
+      this.boats.push(plank);
       for (const k of [0.35, 0.75]) {
-        const pile = new THREE.Mesh(GEO.pile, mat('#6b4630', { flatShading: false }));
-        pile.position.set(v.x + (p.x - v.x) * k, 0.02, v.y + (p.y - v.y) * k);
-        pile.castShadow = true;
+        // De part et d'autre des planches, pas au milieu du passage.
+        const side = k < 0.5 ? 0.075 : -0.075;
+        const pile = bollardMesh();
+        pile.position.set(v.x + (p.x - v.x) * k + Math.sin(plank.rotation.y) * side, 0.02, v.y + (p.y - v.y) * k + Math.cos(plank.rotation.y) * side);
         this.world.add(pile);
-        this.boats.push(pile as unknown as THREE.Group);
+        this.boats.push(pile);
       }
     }
 
     const sail = p.kind === 'any' ? '#f7f3ea' : RESOURCE_COLOR[p.kind as Resource];
-    const ship = this.boat(sail, '#8a5a36', 1.75);
-    ship.rotation.y = 0.5;
+    const ship = traderMesh(sail);
+    ship.scale.setScalar(1.6);
+    // Toutes les barques prennent le même vent : leur voile, qui dit la ressource, fait face au joueur.
+    ship.rotation.y = p.angle - Math.PI / 2 - 0.6;
     group.add(ship);
     group.position.set(p.x, 0.02, p.y);
     group.rotation.y = -p.angle + Math.PI / 2;
@@ -1154,10 +1112,15 @@ export class BoardView {
       if (this.pieceKeys.has(key)) continue;
       const spot = this.edgeSpot(Number(eid), true);
       const color = this.colors[owner];
-      // Coque aux couleurs du joueur, voile claire : lisible de loin.
-      const boat = this.boat('#fbf7ee', color, 1.55);
+      // Coque et bande de voile aux couleurs du joueur, cernées comme les autres pièces.
+      const boat = new THREE.Group();
+      // Le navire remonte ou descend l'arête : on choisit le sens et le brassage qui tournent la voile vers le joueur.
+      const rot = Math.sin(spot.rot) > 0.01 ? spot.rot - Math.PI : spot.rot;
+      boat.add(shipMesh(color, Math.cos(rot) < -0.1 ? 0.8 : Math.cos(rot) > 0.1 ? -0.8 : -0.45));
+      outline(boat, color);
+      boat.scale.setScalar(1.4);
       boat.position.set(spot.x, spot.y, spot.z);
-      boat.rotation.y = spot.rot;
+      boat.rotation.y = rot;
       this.addPiece(key, boat);
     }
     for (const [vid, b] of Object.entries(view.buildings)) {
