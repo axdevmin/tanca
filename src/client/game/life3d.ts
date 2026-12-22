@@ -1,9 +1,8 @@
-// Ce qui vit autour de l'île sans rien dire du jeu : ombres de nuages et mouettes ; et les dés qu'on lance.
+// Ce qui vit autour de l'île sans rien dire du jeu : ombres de nuages et mouettes.
 
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { SEA_GLSL } from '../seaGlsl';
-import { Kit, lifted } from './pieces3d';
+import { Kit } from './pieces3d';
 
 /** Ombres de nuages qui glissent sur l'eau et les terres : une seule nappe, qui assombrit ce qu'elle couvre. */
 export function cloudShadows(time: { value: number }) {
@@ -80,41 +79,3 @@ export class Gulls {
     }
   }
 }
-
-/** Faces d'un dé : direction de la normale quand la valeur est sur le dessus. */
-const UP: Record<number, THREE.Euler> = {
-  1: new THREE.Euler(0, 0, 0),
-  6: new THREE.Euler(Math.PI, 0, 0),
-  2: new THREE.Euler(-Math.PI / 2, 0, 0),
-  5: new THREE.Euler(Math.PI / 2, 0, 0),
-  3: new THREE.Euler(0, 0, Math.PI / 2),
-  4: new THREE.Euler(0, 0, -Math.PI / 2),
-};
-const SPOTS: Record<number, [number, number][]> = {
-  1: [[0, 0]],
-  2: [[-1, -1], [1, 1]],
-  3: [[-1, -1], [0, 0], [1, 1]],
-  4: [[-1, -1], [1, 1], [-1, 1], [1, -1]],
-  5: [[-1, -1], [1, 1], [-1, 1], [1, -1], [0, 0]],
-  6: [[-1, -1], [1, 1], [-1, 1], [1, -1], [-1, 0], [1, 0]],
-};
-
-export function dieMesh(red: boolean) {
-  const k = new Kit().add(new RoundedBoxGeometry(1, 1, 1, 5, 0.17), red ? '#d8412c' : '#fffdf6');
-  const ink = red ? '#fffdf6' : '#17343c';
-  for (const v of [1, 2, 3, 4, 5, 6]) {
-    // La face qui porte `v` est celle que UP[v] amène en haut.
-    const back = new THREE.Quaternion().setFromEuler(UP[v]).invert();
-    for (const [x, y] of SPOTS[v]) {
-      const g = new THREE.CylinderGeometry(v === 1 ? 0.13 : 0.095, v === 1 ? 0.13 : 0.095, 0.02, 18).translate(x * 0.25, 0.496, y * 0.25).applyQuaternion(back);
-      k.add(g, ink);
-    }
-  }
-  const m = new THREE.Mesh(k.merge(), lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32 })));
-  m.castShadow = true;
-  m.raycast = () => {};
-  return m;
-}
-
-/** Orientation finale d'un dé qui montre `value`, un peu de travers. */
-export const dieRest = (value: number, twist: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), twist).multiply(new THREE.Quaternion().setFromEuler(UP[value]));

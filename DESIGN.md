@@ -1,10 +1,10 @@
 # Design de Tanca : « Grand large »
 
-L'île est en pleine mer, et la mer remplit l'écran, du jeu jusqu'au hall. L'interface est posée dessus, en plaques blanches qui flottent. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
+L'île est en pleine mer, et la mer remplit l'écran, du jeu jusqu'au hall. L'interface est posée dessus, en plaques qui flottent : le menu est en bois, les cartes et les fenêtres sont claires. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
 
 ## Règles
 
-- **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : en-tête de partie à ton tour, étiquette du hall, action principale. Rien d'autre ne l'utilise.
+- **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : contour et nom de l'en-tête à ton tour, étiquette du hall, action principale. Rien d'autre ne l'utilise.
 - **Le rouge (`--accent`) alerte** : erreur, joueur proche de la victoire, message non lu. Un choix sélectionné est bleu lagon (`--pick`).
 - Le hall montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et une île générique la remplace tant qu'il n'y en a pas.
 - Une partie tient sur un écran de téléphone : en-tête, scores, plateau, main, trois actions. Le reste (journal, discussion, réglages) est dans le volet ouvert par le menu ou les scores.
@@ -31,6 +31,10 @@ Polices hébergées sur place : **Nunito** pour l'interface, **Fredoka** pour le
 ## Épaisseur
 
 L'interface est faite des mêmes objets que le plateau : boutons, cartes et panneaux ont un ourlet plus sombre en bas et une ombre portée sur l'eau (`--thick`, `--slab`, `--afloat`), et s'enfoncent quand on appuie. Une carte de ressource est une petite tuile : dessus clair, socle à la couleur de la ressource. Un élément inactif est à plat, sans épaisseur.
+
+## Bois
+
+Barre du haut, outils, boutons d'action, menu Construire et volet partagent une même règle dans `styles.css`, qui redonne leur valeur « sur bois » aux jetons. La texture `art/bois.webp` sort de `scripts/bois.html`. Un dessin ou un coût posé sur le bois a toujours une pastille crème dessous.
 
 ## Illustrations
 
@@ -69,7 +73,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 - Les maisons du décor ont des murs crème ; celles des joueurs sont entièrement à leur couleur.
 - La mer est peinte par le GPU (`seaGlsl.ts`) à partir d'une carte de distance à la côte (`mapCoast`) ; le même code peint le fond du hall (`Sea.tsx`).
 - Autour de l'île (`life3d.ts`), des ombres de nuages et cinq mouettes. Elles restent au large et ne cachent jamais un numéro.
-- Le lancer est le grand moment animé : les dés roulent sur l'île, puis le numéro sorti saute et les ressources volent jusqu'à la main. Rien ne dévoile le résultat avant. Tout cela est coupé si le système demande moins d'animation.
+- Au lancer, les dés tournent dans leur plaque, puis le numéro sorti saute et les ressources volent jusqu'à la main. Pas de dés sur le plateau : essayés, jugés inutiles. Tout cela est coupé si le système demande moins d'animation.
 - La caméra cadre les terres (`resetCamera`) et tourne d'un quart de tour quand une carte en largeur s'affiche sur un écran en hauteur.
 
 ## Logo

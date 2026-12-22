@@ -9,7 +9,7 @@ import { fogMesh, knightMesh, landmarkMesh, merchantMesh, prowlerMesh, rampartMe
 import { BUILDING_SCALE, buildingMesh, FLUES, lifted, ROAD_GAP, roadMesh } from './pieces3d';
 import { Smoke } from './smoke3d';
 import { SEA_GLSL } from '../seaGlsl';
-import { cloudShadows, dieMesh, dieRest, Gulls } from './life3d';
+import { cloudShadows, Gulls } from './life3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
 import { Rng } from '../../shared/board';
@@ -467,7 +467,6 @@ export class BoardView {
   };
   private calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private gulls = new Gulls();
-  private dice: THREE.Mesh[] = [];
   private pirate = new THREE.Group();
   private pirateTile = -1;
   private boats: THREE.Object3D[] = [];
@@ -1485,8 +1484,8 @@ export class BoardView {
   // ───────────────────── Événements animés ─────────────────────
 
   playEvents(events: GameEvent[], view: GameView) {
-    // Rien ne dévoile le résultat avant que les dés soient posés.
-    const wait = !this.calm && events.some((e) => e.type === 'roll') ? 1110 : 0;
+    // Rien ne dévoile le résultat avant que les dés de l'interface s'arrêtent.
+    const wait = !this.calm && events.some((e) => e.type === 'roll') ? 600 : 0;
     for (const ev of events) {
       if (ev.type === 'produce') {
         for (const tid of ev.tiles) this.tween(1, () => {}, () => this.pulseTile(tid), wait);
@@ -1503,50 +1502,9 @@ export class BoardView {
         }
       } else if (ev.type === 'roll') {
         const sum = ev.dice[0] + ev.dice[1];
-        const land = () => {
-          for (const t of view.board.tiles) if (t.number === sum) this.bounceToken(t.id);
-        };
-        if (this.calm) land();
-        else this.throwDice(ev.dice, !!view.ck, land);
+        for (const t of view.board.tiles) if (t.number === sum) this.tween(1, () => {}, () => this.bounceToken(t.id), wait);
       }
     }
-  }
-
-  /** Les dés traversent l'île en rebondissant, montrent leur valeur, puis s'effacent. */
-  private throwDice(values: [number, number], ck: boolean, landed: () => void) {
-    for (const d of this.dice) d.removeFromParent();
-    const size = 0.62 + Math.min(0.3, this.controls.getDistance() * 0.012);
-    const face = this.controls.getAzimuthalAngle();
-    const [right, near] = [new THREE.Vector3(Math.cos(face), 0, -Math.sin(face)), new THREE.Vector3(Math.sin(face), 0, Math.cos(face))];
-    const spin = new THREE.Quaternion();
-    this.dice = values.map((v, i) => {
-      const m = dieMesh(ck && i === 0);
-      const to = this.controls.target.clone().addScaledVector(right, (i - 0.5) * size * 1.7).addScaledVector(near, i * 0.25);
-      const from = to.clone().addScaledVector(right, -5 - i).addScaledVector(near, 3.5);
-      const rest = dieRest(v, face + (i ? 0.35 : -0.25));
-      const axis = right.clone().multiplyScalar(-0.6).addScaledVector(near, -1).normalize();
-      const floor = TOP + 0.12 + size / 2;
-      m.scale.setScalar(size);
-      m.visible = false;
-      this.fx.add(m);
-      this.tween(
-        1000 + i * 110,
-        (k) => {
-          m.visible = true;
-          const e = 1 - (1 - k) ** 2.4;
-          m.position.lerpVectors(from, to, e);
-          // Trois rebonds, de plus en plus courts.
-          m.position.y = floor + Math.abs(Math.cos(Math.PI * 3 * Math.min(1, k * 1.02) ** 0.8)) * (1 - k) ** 1.6 * 2.6;
-          m.quaternion.copy(spin.setFromAxisAngle(axis, (1 - e) * 13)).multiply(rest);
-        },
-        () => {
-          m.position.copy(to).setY(floor);
-          if (i === 1) landed();
-          this.tween(260, (k) => m.scale.setScalar(size * (1 - easeInOut(k))), () => m.removeFromParent(), 900);
-        },
-      );
-      return m;
-    });
   }
 
   private pulseTile(id: number) {
@@ -1600,7 +1558,7 @@ export class BoardView {
 
   /** Une vue de l'île seule, sans l'interface, pour le hall. Rien tant que la vue est déplacée ou animée. */
   snapshot(): string | null {
-    if (this.moved || this.tweens.length || this.dice.some((d) => d.parent) || !this.board) return null;
+    if (this.moved || this.tweens.length || !this.board) return null;
     this.markers.visible = false;
     // Un pas en arrière : de l'eau autour, et de la place pour l'étiquette « À toi de jouer ».
     this.camera.zoom = 0.8;

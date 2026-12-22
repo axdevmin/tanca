@@ -251,12 +251,12 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     for (const ev of payload.events) {
       if (ev.type === 'roll') {
         setRolling(true);
-        setTimeout(() => setRolling(false), calm ? 600 : 1150);
+        setTimeout(() => setRolling(false), 600);
       }
       if (ev.type === 'produce' && me !== null && ev.gains[me]) {
         const gains = ev.gains[me];
         // Après un lancer, on attend que les dés soient posés.
-        const wait = calm || !payload.events.some((e) => e.type === 'roll') ? 0 : 1150;
+        const wait = calm || !payload.events.some((e) => e.type === 'roll') ? 0 : 600;
         setTimeout(() => {
           setBumped(new Set(Object.keys(gains)));
           setTimeout(() => setBumped(new Set()), 1200);
@@ -706,7 +706,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                     </div>
                     {(active || !seat?.bot) && (
                       <div className="meta">
-                        <span style={active ? { color: 'var(--accent)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
+                        <span style={active ? { color: 'var(--turn)' } : undefined}>{active ? 'joue maintenant' : `a joué ${ago(p.lastActionAt, now)}`}</span>
                       </div>
                     )}
                     <div className="meta">
