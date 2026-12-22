@@ -14,7 +14,7 @@ import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boat
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
 import { Rng } from '../../shared/board';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
-import { RESOURCE_COLOR, RESOURCE_LABEL, rollChance, TERRAIN_RESOURCE, TRACKS } from '../../shared/types';
+import { RESOURCE_COLOR, RESOURCE_LABEL, TERRAIN_RESOURCE, TRACKS } from '../../shared/types';
 
 export type Mode =
   | { kind: 'none' }
@@ -430,10 +430,15 @@ function tokenTexture(n: number) {
   g.fillStyle = hot ? '#a5342a' : '#33281f';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = '600 146px "Fredoka", sans-serif';
-  g.fillText(String(n), 128, 98);
-  g.font = '600 62px "Fredoka", sans-serif';
-  g.fillText(`${rollChance(n)}\u202f%`, 128, 199);
+  g.font = '600 150px "Fredoka", sans-serif';
+  g.fillText(String(n), 128, 112);
+  // Des points comme sur les vrais jetons ; le pourcentage s'affiche en touchant la case.
+  const pips = 6 - Math.abs(7 - n);
+  for (let i = 0; i < pips; i++) {
+    g.beginPath();
+    g.arc(128 + (i - (pips - 1) / 2) * 22, 196, 8, 0, Math.PI * 2);
+    g.fill();
+  }
   t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;

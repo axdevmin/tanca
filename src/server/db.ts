@@ -23,6 +23,8 @@ export interface RoomRow {
   ck: number;
   status: 'waiting' | 'playing' | 'ended';
   state: string | null;
+  /** Échéance pour laquelle le rappel est déjà parti. */
+  reminded_for: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -148,6 +150,11 @@ export class Store {
       if (!rooms.includes('owner_hash')) this.db.exec(`ALTER TABLE rooms ADD COLUMN owner_hash TEXT`);
       this.db.exec('PRAGMA user_version = 7');
     }
+    if (version < 8) {
+      const rooms = (this.db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map((c) => c.name);
+      if (!rooms.includes('reminded_for')) this.db.exec(`ALTER TABLE rooms ADD COLUMN reminded_for INTEGER`);
+      this.db.exec('PRAGMA user_version = 8');
+    }
   }
 
   addPush(roomId: string, seat: number, sub: PushSub) {
@@ -177,7 +184,7 @@ export class Store {
     this.db.prepare(`DELETE FROM push_subs WHERE room_id = ? AND seat = ?`).run(roomId, seat);
   }
 
-  createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
+  createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at' | 'reminded_for'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
     this.db
       .prepare(
         `INSERT INTO rooms (id, name, password_hash, owner_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, status, state, created_at, updated_at)
@@ -247,6 +254,10 @@ export class Store {
 
   saveState(id: string, state: GameState, status: RoomRow['status']) {
     this.db.prepare(`UPDATE rooms SET state = ?, status = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(state), status, Date.now(), id);
+  }
+
+  setReminded(id: string, deadline: number) {
+    this.db.prepare(`UPDATE rooms SET reminded_for = ? WHERE id = ?`).run(deadline, id);
   }
 
   seats(roomId: string): SeatRow[] {

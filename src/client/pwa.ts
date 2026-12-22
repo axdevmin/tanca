@@ -156,7 +156,7 @@ export async function togglePush(room: { id: string; name: string }): Promise<st
     }
   }
   if ((await Notification.requestPermission()) !== 'granted') return 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.';
-  return (await subscribe(room.id)) ? `Notifications activées : tu seras prévenu quand ce sera ton tour dans « ${room.name} ».` : 'Impossible d’activer les notifications pour le moment. Réessaie.';
+  return (await subscribe(room.id)) ? `Notifications activées : dans « ${room.name} », on te préviendra pour ton tour, une offre d’échange ou un délai qui se termine.` : 'Impossible d’activer les notifications pour le moment. Réessaie.';
 }
 
 /** Se redessine quand un réglage de notification change. */

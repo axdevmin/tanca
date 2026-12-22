@@ -33,7 +33,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(title, {
       body: data.body || "C'est à toi de jouer.",
       tag: data.tag || 'tanca',
-      renotify: true,
+      renotify: !data.quiet,
       icon: '/icon-192.png',
       badge: '/badge-96.png',
       data: { url: data.url || '/' },

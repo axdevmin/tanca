@@ -12,6 +12,7 @@ import { Store, type RoomRow } from './db';
 import { hashPassword, hmac, loadSecret, newToken, parseCookies, RateLimiter, safeEqual, sha256, verifyPassword } from './security';
 import { actionSchema, claimSchema, createRoomSchema, editPlayingSchema, editWaitingSchema, passwordSchema, pushEndpointSchema, pushSubSchema } from './schemas';
 import { endpointAllowed, Push } from './push';
+import { remindAt, reminderText, tradeNotices } from './notices';
 import { applyAction, autoPlay, createGame, GameError, publicPoints, setPaused, totalPoints, viewFor, waitingOn } from '../shared/engine';
 import { BOT_MAX_ACTIONS_PER_TURN, botDelay, botMove, type BotLevel } from '../shared/bots';
 import { Rng } from '../shared/board';
@@ -139,6 +140,7 @@ function commit(roomId: string, state: GameState, events: GameEvent[]) {
   const prev = cache.get(roomId) ?? null;
   cache.set(roomId, state);
   notifyTurn(roomId, prev, state);
+  notifyTrade(roomId, prev, state, events);
   store.saveState(roomId, state, state.phase === 'ended' ? 'ended' : 'playing');
   broadcastState(roomId, state, events);
   schedule(roomId);
@@ -151,19 +153,70 @@ function seatOnScreen(roomId: string, seat: number): boolean {
   return socketsOf(roomId).some((s) => s.data.seat === seat && s.data.visible);
 }
 
+/** Siège d'un joueur humain ; null pour un bot. */
+function humanSeat(roomId: string, s: GameState, p: number): number | null {
+  const row = store.seats(roomId).find((x) => x.idx === s.players[p].seat);
+  return row && !row.bot ? row.idx : null;
+}
+
+/** Une notification par partie : la plus récente remplace l'ancienne. */
+function tell(room: RoomRow, s: GameState, p: number, body: string, opts: { quiet?: boolean; ttl?: number } = {}) {
+  const seat = humanSeat(room.id, s, p);
+  if (seat === null || seatOnScreen(room.id, seat)) return;
+  void push.send(room.id, seat, { title: room.name, body, url: `/r/${room.id}`, tag: `tanca-${room.id}`, quiet: opts.quiet }, opts.ttl).catch(() => {});
+}
+
+const lastOffer = new Map<string, number>();
+const OFFER_PAUSE = 5 * 60_000;
+
+function notifyTrade(roomId: string, prev: GameState | null, next: GameState, events: GameEvent[]) {
+  const list = tradeNotices(prev, next, events);
+  const room = list.length ? store.getRoom(roomId) : undefined;
+  if (!room) return;
+  const now = Date.now();
+  for (const n of list) {
+    const key = `${roomId}:${n.player}`;
+    const quiet = n.offer && now - (lastOffer.get(key) ?? 0) < OFFER_PAUSE;
+    if (n.offer && !quiet) lastOffer.set(key, now);
+    // Passé la fin du tour, l'offre n'existe plus.
+    tell(room, next, n.player, n.body, { quiet, ttl: (next.deadline - now) / 1000 });
+  }
+}
+
+// Rappel avant la fin du délai, une fois par échéance (retenue en base, pour survivre à un redémarrage).
+const reminders = new Map<string, NodeJS.Timeout>();
+
+function armReminder(roomId: string, retry = 0) {
+  clearTimeout(reminders.get(roomId));
+  reminders.delete(roomId);
+  const room = store.getRoom(roomId);
+  const s = room && loadState(room);
+  if (!room || !s || s.phase === 'ended' || s.paused || room.reminded_for === s.deadline) return;
+  const at = remindAt(s, room.mode);
+  if (at === null || !waitingOn(s).some((p) => humanSeat(roomId, s, p) !== null)) return;
+  reminders.set(roomId, setTimeout(() => remind(roomId), Math.min(Math.max(retry, at - Date.now()), 2 ** 31 - 1)));
+}
+
+function remind(roomId: string) {
+  const room = store.getRoom(roomId);
+  const s = room && loadState(room);
+  if (!room || !s || s.phase === 'ended' || s.paused) return;
+  const left = s.deadline - Date.now();
+  if (left <= 0) return;
+  const away = waitingOn(s).filter((p) => {
+    const seat = humanSeat(roomId, s, p);
+    return seat !== null && !seatOnScreen(roomId, seat);
+  });
+  // Il regarde la partie : on revient voir dans une minute, au cas où il la quitterait sans jouer.
+  if (!away.length) return armReminder(roomId, 60_000);
+  store.setReminded(roomId, s.deadline);
+  for (const p of away) tell(room, s, p, reminderText(left, p === s.current), { ttl: left / 1000 });
+}
+
 function notifyTurn(roomId: string, prev: GameState | null, next: GameState) {
   const room = store.getRoom(roomId);
   if (!room) return;
-  const seats = store.seats(roomId);
-  const human = (p: number) => {
-    const row = seats.find((x) => x.idx === next.players[p].seat);
-    return row && !row.bot ? row.idx : null;
-  };
-  const send = (p: number, body: string) => {
-    const seat = human(p);
-    if (seat === null || seatOnScreen(roomId, seat)) return;
-    void push.send(roomId, seat, { title: room.name, body, url: `/r/${roomId}`, tag: `tanca-${roomId}` }).catch(() => {});
-  };
+  const send = (p: number, body: string) => tell(room, next, p, body);
 
   if (next.phase === 'ended') {
     if (prev?.phase === 'ended') return;
@@ -225,6 +278,7 @@ function schedule(roomId: string) {
   timers.delete(roomId);
   const room = store.getRoom(roomId);
   const s = room && loadState(room);
+  armReminder(roomId);
   if (!room || !s || s.phase === 'ended' || s.paused) return;
   const next = nextBotAction(roomId, s);
   const wait = next ? botDelay(next.action) : Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1);
@@ -523,6 +577,8 @@ app.delete('/api/rooms/:id', (req, res) => {
   if (!room) return;
   clearTimeout(timers.get(room.id));
   timers.delete(room.id);
+  clearTimeout(reminders.get(room.id));
+  reminders.delete(room.id);
   store.deleteRoom(room.id);
   cache.delete(room.id);
   for (const s of socketsOf(room.id)) s.disconnect(true);

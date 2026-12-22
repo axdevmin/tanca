@@ -11,6 +11,8 @@ export interface PushMessage {
   body: string;
   url: string;
   tag: string;
+  /** Remplace la notification affichée sans refaire sonner. */
+  quiet?: boolean;
 }
 
 /** Services de push connus : on n'envoie jamais ailleurs (pas de requête vers une adresse arbitraire). */
@@ -62,17 +64,18 @@ export class Push {
     }
   }
 
-  async send(roomId: string, seat: number, msg: PushMessage) {
+  /** `ttl` : secondes pendant lesquelles le message garde un sens si le téléphone est éteint. */
+  async send(roomId: string, seat: number, msg: PushMessage, ttl = 12 * 3600) {
     const subs = this.store.pushSubs(roomId, seat);
     if (!subs.length) return;
     const payload = JSON.stringify(msg);
-    await Promise.all(subs.map((sub) => this.sendOne(roomId, sub, payload)));
+    await Promise.all(subs.map((sub) => this.sendOne(roomId, sub, payload, Math.max(30, Math.min(12 * 3600, Math.round(ttl))))));
   }
 
-  private async sendOne(roomId: string, sub: PushSub, payload: string) {
+  private async sendOne(roomId: string, sub: PushSub, payload: string, ttl: number) {
     try {
       await webpush.sendNotification(sub, payload, {
-        TTL: 12 * 3600,
+        TTL: ttl,
         urgency: 'high',
         topic: roomId.replace(/[^A-Za-z0-9]/g, '').slice(0, 32),
         vapidDetails: { subject: this.subject ?? 'mailto:tanca@localhost', publicKey: this.publicKey, privateKey: this.privateKey },
