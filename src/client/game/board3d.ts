@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fogMesh, knightMesh, landmarkMesh, merchantMesh, prowlerMesh, rampartMesh } from './pawns3d';
-import { BUILDING_SCALE, buildingMesh, FLUES, lifted, roadMesh } from './pieces3d';
+import { BUILDING_SCALE, buildingMesh, FLUES, lifted, ROAD_GAP, roadMesh } from './pieces3d';
 import { Smoke } from './smoke3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
@@ -1134,18 +1134,22 @@ export class BoardView {
     const seen = new Set<string>();
 
     for (const [eid, owner] of Object.entries(view.roads)) {
-      const key = `r${eid}:${owner}`;
+      const e = board.edges[Number(eid)];
+      const [ga, gb] = [this.roadGap(view, e.a), this.roadGap(view, e.b)];
+      const base = `r${eid}:${owner}`;
+      const key = `${base}:${ga}:${gb}`;
       seen.add(key);
       if (this.pieceKeys.has(key)) continue;
-      const e = board.edges[Number(eid)];
       const a = board.vertices[e.a];
       const b = board.vertices[e.b];
-      const m = roadMesh(this.colors[owner]);
-      m.position.set((a.x + b.x) / 2, TOP + 0.05, (a.y + b.y) / 2);
+      const m = roadMesh(this.colors[owner], 1 - ga - gb);
+      const mid = (1 + ga - gb) / 2;
+      m.position.set(a.x + (b.x - a.x) * mid, TOP + 0.05, a.y + (b.y - a.y) * mid);
       m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
       // Dessinée avant les bâtiments : leur liseré se détache sur elle.
       outline(m, this.colors[owner], 0.4);
-      this.addPiece(key, m);
+      // Une route qui se raccourcit devant une nouvelle construction ne retombe pas du ciel.
+      this.addPiece(key, m, [...this.pieceKeys.keys()].some((k) => k.startsWith(`${base}:`)));
     }
     for (const [eid, owner] of Object.entries(view.ships ?? {})) {
       const key = `s${eid}:${owner}`;
@@ -1337,11 +1341,18 @@ export class BoardView {
     }
   }
 
-  private addPiece(key: string, obj: THREE.Object3D) {
+  /** Recul d'une route au sommet `v`, selon ce qui s'y dresse. */
+  private roadGap(view: GameView, v: number) {
+    const b = view.buildings[v];
+    if (b) return b.kind === 'city' && view.ck?.walls.includes(v) ? ROAD_GAP.wall : ROAD_GAP[b.kind];
+    return view.ck?.knights[v] ? ROAD_GAP.knight : ROAD_GAP.free;
+  }
+
+  private addPiece(key: string, obj: THREE.Object3D, still = false) {
     this.pieceKeys.set(key, obj);
     this.pieces.add(obj);
     const y = obj.position.y;
-    const fresh = this.boardKeyAge() > 1.5;
+    const fresh = !still && this.boardKeyAge() > 1.5;
     if (!fresh) return;
     obj.position.y = y + 1.6;
     this.tween(600, (k) => {

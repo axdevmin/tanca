@@ -1,5 +1,7 @@
 # Tanca
 
+![L'île de Tanca](src/client/public/art/ile.webp)
+
 Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différé, chacun joue son coup quand il veut, dans un délai fixé par le salon (24 h par défaut) : on ferme l'onglet, on revient le lendemain. En direct, chaque tour est chronométré (1 à 5 min) et passe au joueur suivant à la fin du temps.
 
 - Site protégé par un mot de passe unique, puis **salons** ouverts à tous ou protégés par leur propre mot de passe (marqués d'un cadenas dans le hall). Un salon ouvert ne s'administre que depuis l'appareil qui l'a créé.
@@ -16,6 +18,7 @@ Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différ�
 - **Délai dépassé** : le serveur joue à la place du retardataire (lance les dés, défausse au hasard, déplace la brume) et passe la main.
 - **Administrer un salon** (bouton à côté de chaque salon, ou dans la salle d'attente), depuis l'appareil qui l'a créé ou avec son mot de passe : tout se règle avant le départ, y compris les sièges ; ensuite, seulement le nom, le mot de passe et le temps par tour. Le même écran supprime le salon, définitivement.
 - **Pause** des parties en direct : n'importe quel joueur assis met en pause ou relance ; le chrono et les bots s'arrêtent, le temps restant du tour est conservé.
+- **Pendant ton absence** : après plus de 10 minutes sans ouvrir la partie, un résumé montre ce qui a changé dans sa main, les points, ce qui nous concerne et les coups des autres.
 - Discussion par salon, journal de partie, statistiques de dés, notifications navigateur.
 
 ## Pile technique
@@ -29,14 +32,26 @@ Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différ�
 | Données | SQLite intégré à Node (`node:sqlite`) | Aucune dépendance native : l'image se construit en amd64 comme en arm64. |
 | Règles | `src/shared/engine.ts`, pur et testé | La même logique sert au serveur (autorité) et au client (où proposer de construire). |
 
-L'identité visuelle et ses règles sont décrites dans [DESIGN.md](DESIGN.md).
+L'identité visuelle et ses règles sont décrites dans [DESIGN.md](DESIGN.md), l'intention du produit dans [PRODUCT.md](PRODUCT.md).
+
+### Où trouver quoi
+
+| Dossier | Contenu |
+| --- | --- |
+| `src/shared/` | Règles du jeu, extensions, bots, résumé d'absence : code pur, sans réseau ni affichage. |
+| `src/server/` | API, temps réel, délais, base de données, notifications. |
+| `src/client/` | Interface React ; `game/` contient le plateau et ses modèles 3D, tous écrits en code. |
+| `scripts/` | Rendu des illustrations de l'interface à partir de ces modèles. |
+| `tests/` | Tests des règles et du serveur. |
+
+Le moteur décrit le plateau comme un graphe (cases, sommets, arêtes, ports) généré à la création de la partie.
 
 ## Développement
 
 ```bash
 npm install
 npm run dev        # serveur sur :3000 et client Vite sur :5173
-npm test           # tests du moteur de règles
+npm test           # tests
 npm run typecheck
 ```
 
@@ -70,11 +85,6 @@ Le workflow `.github/workflows/ci-cd.yml` vérifie chaque push et chaque PR (typ
 
 Secrets GitHub attendus : `C3PO_HOST`, `C3PO_SSH_KEY` (environnement `production`), et facultativement `RENDER_DEPLOY_HOOK_URL`. Le job de production ne tourne que si la variable de dépôt `DEPLOY_PROD` vaut `true`.
 
-## Feuille de route
+## Licence
 
-Le moteur décrit le plateau comme un graphe (cases, sommets, arêtes, ports) généré à la création : les extensions s'y brancheront sans toucher au rendu.
-
-1. Variante 5-6 joueurs (plateau élargi, phase de construction spéciale).
-2. Marins : cases mer, bateaux, îles, or.
-3. Villes et Chevaliers : marchandises, améliorations, barbares.
-4. Notifications hors ligne (web push ou webhook Discord).
+La licence du projet n'est pas encore choisie (MIT ou AGPL). Tant qu'aucun fichier `LICENSE` n'est présent, le code est consultable mais pas réutilisable. L'origine et la licence de chaque ressource sont dans [CREDITS.md](CREDITS.md) ; tout y est compatible avec un code ouvert et un usage commercial.

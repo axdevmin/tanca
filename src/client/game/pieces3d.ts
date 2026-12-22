@@ -169,19 +169,19 @@ export const FLUES = { settlement: [0.073, 0.42, -0.064], city: [0.173, 0.45, -0
 
 /**
  * Tronçon de route, dans l'axe des x : traverses à la couleur du joueur, chacune d'un ton un peu différent,
- * entre deux longerons plus sombres. Un côté de case mesure 1 : la route va jusqu'au pied des bâtiments.
+ * entre deux longerons plus sombres.
  */
-const ROAD = 0.82;
-function roadPiece(color: string) {
+function roadPiece(color: string, length: number) {
   const k = new Kit();
   const slab = (x: number, y: number, z: number) => new RoundedBoxGeometry(x, y, z, 1, 0.014);
   const tone = [1, 0.88, 1.06, 0.93, 1.02, 0.86, 1.04, 0.92, 1];
-  const n = tone.length;
-  const step = ROAD / n;
-  tone.forEach((t, i) => k.add(slab(step * 0.93, 0.085, 0.158 + (i % 3) * 0.007), shade(color, t), (i + 0.5) * step - ROAD / 2, 0.012 + ((i * 5) % 3) * 0.004, 0, 0, (((i * 7) % 5) - 2) * 0.018));
+  const n = Math.max(4, Math.round(length / 0.09));
+  const step = length / n;
+  for (let i = 0; i < n; i++)
+    k.add(slab(step * 0.93, 0.08, 0.138 + (i % 3) * 0.006), shade(color, tone[i % tone.length]), (i + 0.5) * step - length / 2, 0.012 + ((i * 5) % 3) * 0.004, 0, 0, (((i * 7) % 5) - 2) * 0.018);
   const rail = lightness(color) > 0.6 ? new THREE.Color('#c9ab78') : shade(color, 0.6);
-  for (const z of [-0.062, 0.062]) k.add(slab(ROAD, 0.03, 0.022), rail, 0, 0.064, z);
-  k.add(new THREE.BoxGeometry(ROAD - 0.02, 0.07, 0.14), rail, 0, -0.012, 0);
+  for (const z of [-0.054, 0.054]) k.add(slab(length, 0.03, 0.02), rail, 0, 0.064, z);
+  k.add(new THREE.BoxGeometry(length - 0.02, 0.07, 0.12), rail, 0, -0.012, 0);
   return k.merge();
 }
 
@@ -194,10 +194,16 @@ export function modelMesh(g: THREE.BufferGeometry, piece = true) {
   return m;
 }
 
-export function roadMesh(color: string) {
-  const key = `road${color}`;
+/**
+ * Place qu'une route laisse à ce qui occupe son bout, depuis le sommet. Un côté de case mesure 1 :
+ * la route s’arrête un peu avant la construction, pour ne pas passer sous son toit, et rejoint presque la suivante quand le sommet est libre.
+ */
+export const ROAD_GAP = { free: 0.1, settlement: 0.28, city: 0.31, wall: 0.4, knight: 0.25 } as const;
+
+export function roadMesh(color: string, length = 0.7) {
+  const key = `road${color}${length.toFixed(3)}`;
   let g = cache.get(key);
-  if (!g) cache.set(key, (g = roadPiece(color)));
+  if (!g) cache.set(key, (g = roadPiece(color, length)));
   return modelMesh(g);
 }
 

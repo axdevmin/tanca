@@ -8,7 +8,9 @@ Règle du projet : tout ce qui est livré doit permettre à la fois un code ouve
 | Illustrations `public/art/` | Rendues avec ces modèles (`scripts/illustrations.ts`) | Celle du projet |
 | Police Fredoka | The Fredoka Project Authors | SIL OFL 1.1 (`src/client/fonts/OFL-fredoka.txt`) |
 | Police Nunito | The Nunito Project Authors | SIL OFL 1.1 (`src/client/fonts/OFL-nunito.txt`) |
-| Logo et mot-symbole `public/brand/`, icônes | Fournis par le propriétaire du projet | **À confirmer : auteur et droits** |
+| Logo et mot-symbole `public/brand/`, icônes | Image générée avec ChatGPT par l'auteur du projet | Celle du projet (voir la note) |
+
+Note sur le logo : une image produite par une IA peut ne pas être protégée par le droit d'auteur. Son usage, même commercial, n'est pas gêné ; en revanche, il pourrait être difficile d'empêcher quelqu'un de la copier.
 
 ## Bibliothèques
 
