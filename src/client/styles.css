@@ -120,6 +120,13 @@ p { margin: 0; text-wrap: pretty; }
 .btn.icon.sm { width: 40px; }
 .btn.lg { min-height: 46px; padding: 0 20px; }
 .btn.block { width: 100%; }
+/* Deux boutons soudés en une barre. */
+.joined { display: flex; }
+.joined > .btn { white-space: nowrap; }
+.joined > .btn.icon { width: 54px; }
+.joined > .btn:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.joined > .btn + .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 2px; padding-inline: 12px; }
+.side-links { flex: none; padding: 12px 18px 17px; border-top: 1px solid var(--border); }
 
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field label, .field .legend { font-weight: 600; font-size: 15px; }
@@ -189,6 +196,10 @@ p { margin: 0; text-wrap: pretty; }
 .tray::before { content: ''; background: linear-gradient(90deg, #5d3619, #8a5730 50%, #4d2b12); translate: 0 11px; }
 .tray i { background: linear-gradient(160deg, #f0c78e, #cf9759 55%, #b57e45); }
 .tray img { inset: 3.4%; width: 93.2%; height: 93.2%; object-fit: cover; background: var(--sea-deep); }
+/* Partie en pause : l'île s'assombrit sous un gros signe pause, au milieu de ce que la fiche laisse voir. */
+.tray.paused img { filter: brightness(.62) saturate(.7); }
+.tray .halt { position: absolute; left: 50%; top: 41%; translate: -50% -50%; width: 66px; height: 66px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); color: var(--text); box-shadow: inset 0 -4px 0 rgba(9, 63, 78, .14), 0 6px 12px -2px rgba(4, 30, 40, .55); }
+.tray .halt svg { stroke-width: 3.4; }
 /* En attendant la vraie île, on ne montre pas une autre carte. */
 .tray img.soon { filter: blur(14px); }
 .on-table:not(.none):hover .tray { translate: 0 -5px; }

@@ -314,7 +314,8 @@ function MiniChat({ chat, say }: { chat: ChatMessage[]; say: (t: string) => Prom
   );
 }
 
-export function ShareButton({ roomId }: { roomId: string }) {
+/** `small` : juste l'icône, qui devient une coche une fois le lien copié. */
+export function ShareButton({ roomId, small }: { roomId: string; small?: boolean }) {
   const [done, setDone] = useState('');
   const url = `${location.origin}/r/${roomId}`;
   // Sur téléphone, la feuille de partage mène droit à la messagerie.
@@ -330,9 +331,19 @@ export function ShareButton({ roomId }: { roomId: string }) {
       if ((e as Error).name !== 'AbortError') window.prompt('Copie ce lien :', url);
     }
   };
+  const label = done || (canShare ? 'Envoyer le lien' : 'Copier le lien du salon');
+  if (small)
+    return (
+      <button className="btn icon" onClick={() => void go()} aria-label={label} title={label}>
+        <Icon name={done ? 'check' : 'link'} />
+        <span className="sr-only" role="status">
+          {done}
+        </span>
+      </button>
+    );
   return (
     <button className="btn" onClick={() => void go()}>
-      <Icon name="link" size={18} /> {done || (canShare ? 'Envoyer le lien' : 'Copier le lien du salon')}
+      <Icon name="link" size={18} /> {label}
     </button>
   );
 }

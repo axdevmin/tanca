@@ -187,10 +187,15 @@ const SeatDots = ({ r }: { r: RoomSummary }) => (
 );
 
 /** Une partie posée sur la table : un plateau hexagonal bordé de bois, avec l'île telle qu'elle est maintenant. */
-const Tray = ({ shot, soon }: { shot?: string | null; soon?: boolean }) => (
-  <div className="tray">
+const Tray = ({ shot, soon, paused }: { shot?: string | null; soon?: boolean; paused?: boolean }) => (
+  <div className={`tray ${paused ? 'paused' : ''}`}>
     <i />
     <img src={shot || '/art/ile.webp'} alt="" className={!shot && soon ? 'soon' : undefined} />
+    {paused && (
+      <span className="halt">
+        <Icon name="pause" size={34} />
+      </span>
+    )}
   </div>
 );
 
@@ -243,7 +248,7 @@ function GameOnTable({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummar
   const [busy, setBusy] = useState(false);
   return (
     <article className={`on-table ${mine ? 'mine' : ''}`} onClick={onOpen}>
-      <Tray shot={shot} soon={!waiting} />
+      <Tray shot={shot} soon={!waiting} paused={r.paused} />
       <div className="slip">
         {mine && <strong className="call">À toi de jouer</strong>}
         <div className="slip-head">

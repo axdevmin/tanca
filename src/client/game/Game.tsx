@@ -741,9 +741,12 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
 
         <Feed view={view} chat={chat} say={say} />
 
-        <div className="side-section" style={{ borderBottom: 0, borderTop: '1px solid var(--border)', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <ShareButton roomId={room.id} />
-          {myCred && <ResumeLink roomId={room.id} />}
+        <div className="side-links">
+          {/* Le lien pour inviter, et celui pour continuer ailleurs : une seule barre. */}
+          <div className="joined">
+            <ShareButton roomId={room.id} small={!!myCred} />
+            {myCred && <ResumeLink roomId={room.id} />}
+          </div>
         </div>
       </aside>
 
@@ -931,8 +934,8 @@ function ResumeLink({ roomId }: { roomId: string }) {
   const url = `${location.origin}/r/${roomId}#seat=${c.seat}.${c.token}.${encodeURIComponent(c.name)}`;
   return (
     <>
-      <button className="btn ghost" onClick={() => setOpen(true)}>
-        Jouer sur un autre appareil
+      <button className="btn grow" onClick={() => setOpen(true)}>
+        <Icon name="devices" size={20} /> Jouer sur un autre appareil
       </button>
       {open && (
         <Modal title="Lien de reprise" onClose={() => setOpen(false)}>
