@@ -162,23 +162,26 @@ export function lifted<M extends THREE.Material>(m: M): M {
 
 const MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
 const PIECE = lifted(MATERIAL.clone());
+/** Taille des bâtiments sur le plateau : bien visibles, sans que leur toit avale les routes. */
+export const BUILDING_SCALE = { settlement: 1.08, city: 0.98 } as const;
 /** Sorties de cheminée, d'où monte la fumée. */
 export const FLUES = { settlement: [0.073, 0.42, -0.064], city: [0.173, 0.45, -0.03] } as const;
 
 /**
  * Tronçon de route, dans l'axe des x : traverses à la couleur du joueur, chacune d'un ton un peu différent,
- * entre deux longerons plus sombres.
+ * entre deux longerons plus sombres. Un côté de case mesure 1 : la route va jusqu'au pied des bâtiments.
  */
+const ROAD = 0.82;
 function roadPiece(color: string) {
   const k = new Kit();
   const slab = (x: number, y: number, z: number) => new RoundedBoxGeometry(x, y, z, 1, 0.014);
-  const tone = [1, 0.88, 1.06, 0.93, 1.02, 0.86, 1];
+  const tone = [1, 0.88, 1.06, 0.93, 1.02, 0.86, 1.04, 0.92, 1];
   const n = tone.length;
-  const step = 0.6 / n;
-  tone.forEach((t, i) => k.add(slab(step * 0.93, 0.085, 0.158 + (i % 3) * 0.007), shade(color, t), (i + 0.5) * step - 0.3, 0.012 + ((i * 5) % 3) * 0.004, 0, 0, (((i * 7) % 5) - 2) * 0.018));
+  const step = ROAD / n;
+  tone.forEach((t, i) => k.add(slab(step * 0.93, 0.085, 0.158 + (i % 3) * 0.007), shade(color, t), (i + 0.5) * step - ROAD / 2, 0.012 + ((i * 5) % 3) * 0.004, 0, 0, (((i * 7) % 5) - 2) * 0.018));
   const rail = lightness(color) > 0.6 ? new THREE.Color('#c9ab78') : shade(color, 0.6);
-  for (const z of [-0.062, 0.062]) k.add(slab(0.6, 0.03, 0.022), rail, 0, 0.064, z);
-  k.add(new THREE.BoxGeometry(0.58, 0.07, 0.14), rail, 0, -0.012, 0);
+  for (const z of [-0.062, 0.062]) k.add(slab(ROAD, 0.03, 0.022), rail, 0, 0.064, z);
+  k.add(new THREE.BoxGeometry(ROAD - 0.02, 0.07, 0.14), rail, 0, -0.012, 0);
   return k.merge();
 }
 

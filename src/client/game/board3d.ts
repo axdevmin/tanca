@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fogMesh, knightMesh, landmarkMesh, merchantMesh, prowlerMesh, rampartMesh } from './pawns3d';
-import { buildingMesh, FLUES, lifted, roadMesh } from './pieces3d';
+import { BUILDING_SCALE, buildingMesh, FLUES, lifted, roadMesh } from './pieces3d';
 import { Smoke } from './smoke3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
@@ -157,7 +157,7 @@ const RIMS = {
   light: lifted(new THREE.MeshBasicMaterial({ color: '#fff3d6', side: THREE.BackSide, depthWrite: false })),
   dark: lifted(new THREE.MeshBasicMaterial({ color: '#3a2417', side: THREE.BackSide, depthWrite: false })),
 };
-function outline(obj: THREE.Object3D, color: string) {
+function outline(obj: THREE.Object3D, color: string, order = 1) {
   const { r, g, b } = new THREE.Color(color);
   const rim = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? RIMS.dark : RIMS.light;
   const meshes: THREE.Mesh[] = [];
@@ -165,8 +165,8 @@ function outline(obj: THREE.Object3D, color: string) {
   // Le contour passe avant la pièce, sans profondeur : seule la silhouette reste cernée.
   for (const m of meshes) {
     const hull = new THREE.Mesh(hullOf(m.geometry), rim);
-    hull.renderOrder = 1;
-    m.renderOrder = 2;
+    hull.renderOrder = order;
+    m.renderOrder = order + 0.5;
     m.add(hull);
   }
 }
@@ -1143,7 +1143,8 @@ export class BoardView {
       const m = roadMesh(this.colors[owner]);
       m.position.set((a.x + b.x) / 2, TOP + 0.05, (a.y + b.y) / 2);
       m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
-      outline(m, this.colors[owner]);
+      // Dessinée avant les bâtiments : leur liseré se détache sur elle.
+      outline(m, this.colors[owner], 0.4);
       this.addPiece(key, m);
     }
     for (const [eid, owner] of Object.entries(view.ships ?? {})) {
@@ -1173,7 +1174,7 @@ export class BoardView {
       outline(g, this.colors[b.owner]);
       // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
       g.rotation.y = b.kind === 'settlement' ? -0.55 : 0;
-      g.scale.setScalar(b.kind === 'settlement' ? 1.3 : 1.12);
+      g.scale.setScalar(BUILDING_SCALE[b.kind]);
       g.position.set(v.x, TOP, v.y);
       this.addPiece(key, g);
     }
@@ -1232,7 +1233,7 @@ export class BoardView {
     for (const [vid, b] of Object.entries(view.buildings)) {
       const v = view.board.vertices[Number(vid)];
       const home = b.kind === 'settlement';
-      flues.push(new THREE.Vector3(...FLUES[b.kind]).multiplyScalar(home ? 1.3 : 1.12).applyAxisAngle(new THREE.Vector3(0, 1, 0), home ? -0.55 : 0).add(new THREE.Vector3(v.x, TOP, v.y)));
+      flues.push(new THREE.Vector3(...FLUES[b.kind]).multiplyScalar(BUILDING_SCALE[b.kind]).applyAxisAngle(new THREE.Vector3(0, 1, 0), home ? -0.55 : 0).add(new THREE.Vector3(v.x, TOP, v.y)));
     }
     this.smoke.setFlues(flues);
   }
@@ -1287,7 +1288,7 @@ export class BoardView {
         () => {
           const g = new THREE.Group();
           g.add(rampartMesh(color));
-          g.scale.setScalar(1.4);
+          g.scale.setScalar(1.22);
           return g;
         },
         v.x,
@@ -1306,7 +1307,7 @@ export class BoardView {
           const tower = landmarkMesh(t);
           tower.position.set(0.1, 0, -0.17);
           g.add(tower);
-          g.scale.setScalar(1.15);
+          g.scale.setScalar(1.02);
           return g;
         },
         v.x,
