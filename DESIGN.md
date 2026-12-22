@@ -91,3 +91,6 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 
 - Quatre éléments, bien espacés : la maison rouge, deux sapins, un champ de blé, un navire. Ne pas en ajouter : le logo doit se lire à 28 px.
 - Cadre de bois et liseré clair. Le mot prend la couleur du texte.
+
+## Sons
+Tous fabriqués par `src/client/sound.ts` (aucun fichier audio, donc aucune licence). Au fond : la mer, quelques mouettes et un kalimba doux qui se tait régulièrement. Par-dessus : du bois pour les constructions et les dés, des notes de kalimba pour les gains (une par carte) et « à toi », du métal pour pièces et chevaliers, des sons graves pour la brume et les Barbares. Les coups des autres sont plus discrets. Coupé par défaut ; le haut-parleur de l'en-tête l'allume, et l'appareil s'en souvient.

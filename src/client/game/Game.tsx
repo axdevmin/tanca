@@ -12,6 +12,7 @@ import { BoardView, sourceOf, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
 import { keepShot } from '../shots';
+import { changesFor, cuesFor, enterGame, setSound, sing, soundOn } from '../sound';
 import { Journal } from './Journal';
 import { AbsenceDialog, useRecap } from './Absence';
 import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
@@ -259,6 +260,19 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
       }
     }
   };
+  // ───── Sons ─────
+  const [sound, setSoundState] = useState(soundOn);
+  const toggleSound = () => {
+    setSound(!sound);
+    setSoundState(!sound);
+  };
+  useEffect(enterGame, []);
+  const heard = useRef(view);
+  useEffect(() => {
+    if (heard.current !== view) sing([...cuesFor(payload.events, me, calm), ...changesFor(heard.current, view)]);
+    heard.current = view;
+  }, [payload]);
+
   useEffect(() => {
     for (const ev of payload.events) {
       if (ev.type === 'roll') {
@@ -289,6 +303,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     if (myCall && !prevCall.current && document.hidden && pushSupport() === 'no' && 'Notification' in window && Notification.permission === 'granted') {
       void localNotify(room.name, "C'est à toi de jouer.", room.id);
     }
+    if (myCall && !prevCall.current) sing([{ effect: 'turn', at: 0.5, level: 0.9 }]);
     prevCall.current = myCall;
   }, [myCall, room.name]);
 
@@ -423,7 +438,9 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   const local = pushSupport() === 'no' && 'Notification' in window && Notification.permission === 'default';
   const bell = me !== null && view.phase !== 'ended' && (pushSupport() !== 'no' || local);
   const told = pushOn(room.id);
+  const speaker = { icon: sound ? 'sound' : 'soundOff', label: sound ? 'Couper le son' : 'Activer le son', go: toggleSound };
   const quick = [
+    speaker,
     ...(live && me !== null && view.phase !== 'ended' ? [{ icon: paused ? 'play' : 'pause', label: paused ? 'Reprendre' : 'Mettre en pause', go: togglePause }] : []),
     { icon: 'stats', label: 'Statistiques', go: () => (setDetails(false), setPanel(panel === 'stats' ? null : 'stats')) },
     { icon: 'rules', label: 'Règles', go: () => setModal('rules') },
@@ -477,6 +494,10 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             </button>
           ))}
         </div>
+        {/* Sur un téléphone très étroit, il n'est que dans le volet. */}
+        <button className="btn ghost icon narrow-only speaker" onClick={speaker.go} aria-label={speaker.label}>
+          <Icon name={speaker.icon} />
+        </button>
         <button ref={opener} className="btn ghost icon narrow-only" style={{ position: 'relative' }} onClick={() => setDetails(true)} aria-label="Joueurs, journal et discussion" aria-expanded={details}>
           <Icon name="menu" size={22} />
           {chat.length > seenChat && <span className="badge">{chat.length - seenChat}</span>}
@@ -690,7 +711,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         </div>
         <div className="side-section narrow-only" style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {quick.map((q) => (
-            <button key={q.icon} className="btn sm" onClick={() => void q.go()}>
+            <button key={q.icon} className={`btn sm ${q === speaker ? 'speaker-alt' : ''}`} onClick={() => void q.go()}>
               <Icon name={q.icon} size={18} /> {q.label}
             </button>
           ))}
