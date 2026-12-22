@@ -120,14 +120,6 @@ p { margin: 0; text-wrap: pretty; }
 .btn.icon.sm { width: 40px; }
 .btn.lg { min-height: 46px; padding: 0 20px; }
 .btn.block { width: 100%; }
-/* Deux boutons soudés en une barre. */
-.joined { display: flex; }
-.joined > .btn { white-space: nowrap; }
-.joined svg { flex: none; }
-.joined > .btn.icon { width: 54px; }
-.joined > .btn:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.joined > .btn + .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 2px; padding-inline: 12px; }
-.side-links { flex: none; padding: 12px 18px 17px; border-top: 1px solid var(--border); }
 
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field label, .field .legend { font-weight: 600; font-size: 15px; }
@@ -402,7 +394,8 @@ p { margin: 0; text-wrap: pretty; }
 .side-head { display: none; }
 .side-section { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
 .side-section h2 { font-size: 19px; }
-.about { gap: 1px; padding-top: 16px; }
+.about { flex-direction: row; align-items: center; gap: 7px; padding-top: 16px; }
+.about > .grow { min-width: 0; margin-right: 5px; }
 .about h2 { font-size: 22px; }
 .about .muted { font-size: 15px; }
 /* Un joueur : nom et points, puis ses chiffres, puis ses titres s'il en a. */
@@ -531,7 +524,6 @@ dialog.modal h2 { font-size: 24px; }
   .lobby .wide { grid-column: 1 / -1; }
 }
 @media (max-width: 1240px) and (min-width: 901px) {
-  .joined > .btn:not(.icon) svg { display: none; }
   .g-hand .hand-res { flex-wrap: wrap; }
   .g-hand .hand-res.ck { flex: 1 1 100%; }
 }
@@ -614,12 +606,13 @@ dialog.modal h2 { font-size: 24px; }
 @media (min-width: 901px) {
   .g-side { background: rgba(248, 253, 252, .8); --text-2: #2f4f58; --text-3: #34545d; --border: rgba(12, 82, 102, .2); }
   .side-section { border: 0; }
-  .about { padding: 15px 20px 11px; }
+  .about { padding: 14px 14px 12px 20px; }
+  .about .btn { background: var(--surface); }
+  .side-feed > .feed { border-radius: 0 0 24px 24px; }
   .crew { margin: 0 10px; padding: 10px 8px; border-radius: 18px; background: var(--surface); box-shadow: 0 2px 7px -2px rgba(4, 44, 56, .28); }
   .players { margin: 0; gap: 1px; }
   .barbs { padding: 13px 20px 9px; }
   .g-side .tabs { border: 0; padding-block: 8px 4px; }
-  .side-links { border: 0; padding: 8px 14px 15px; }
   .barb-track span { background: rgba(12, 82, 102, .17); }
   .side-feed .tab.on { background: var(--surface); }
   .side-feed > .feed { border-top: 1px solid var(--border); padding-inline: 20px; }

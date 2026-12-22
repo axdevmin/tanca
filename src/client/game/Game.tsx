@@ -696,10 +696,14 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
           ))}
         </div>
         <div className="side-section about">
-          <h2 className="wide-only clip">{room.name}</h2>
-          <span className="muted">
-            {turnText} · {turnLabel(room)} · {room.vp} points
-          </span>
+          <div className="grow">
+            <h2 className="wide-only clip">{room.name}</h2>
+            <span className="muted">
+              {turnText} · {turnLabel(room).replace('un tour toutes les ', '').replace(' par tour', '')} / tour · {room.vp} pts
+            </span>
+          </div>
+          <ShareButton roomId={room.id} small />
+          {myCred && <ResumeLink roomId={room.id} />}
         </div>
 
         <div className="side-section crew">
@@ -742,14 +746,6 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         {view.ck && <BarbarianTrack view={view} />}
 
         <Feed view={view} me={me} chat={chat} say={say} />
-
-        <div className="side-links">
-          {/* Le lien pour inviter, et celui pour continuer ailleurs : une seule barre. */}
-          <div className="joined">
-            <ShareButton roomId={room.id} small={!!myCred} />
-            {myCred && <ResumeLink roomId={room.id} />}
-          </div>
-        </div>
       </aside>
 
       <CkDialogs view={view} run={run} />
@@ -931,8 +927,8 @@ function ResumeLink({ roomId }: { roomId: string }) {
   const url = `${location.origin}/r/${roomId}#seat=${c.seat}.${c.token}.${encodeURIComponent(c.name)}`;
   return (
     <>
-      <button className="btn grow" onClick={() => setOpen(true)}>
-        <Icon name="devices" size={20} /> Jouer sur un autre appareil
+      <button className="btn icon" onClick={() => setOpen(true)} aria-label="Jouer sur un autre appareil" title="Jouer sur un autre appareil">
+        <Icon name="devices" />
       </button>
       {open && (
         <Modal title="Lien de reprise" onClose={() => setOpen(false)}>
