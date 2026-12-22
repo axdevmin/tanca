@@ -76,6 +76,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 - Rien ne monte devant le numéro : rayon libre d'environ 0,45 autour du centre.
 - Les maisons du décor ont des murs crème ; celles des joueurs sont entièrement à leur couleur.
 - La mer est peinte par le GPU (`seaGlsl.ts`) à partir d'une carte de distance à la côte (`mapCoast`).
+- Gains : chaque étiquette « +1 Blé » se pose au-dessus de celles déjà affichées (`floatText`), jamais dessus ; les ressources qui volent vers la main s'ouvrent en éventail.
 - Un port : deux pontons, un petit quai, et le bateau amarré derrière. `berth` calcule la distance selon l'orientation de la coque, qui ne touche jamais le quai.
 - Autour de l'île (`life3d.ts`), des ombres de nuages et cinq mouettes. Elles restent au large et ne cachent jamais un numéro.
 - Au lancer, les dés tournent dans leur plaque, puis le numéro sorti saute et les ressources volent jusqu'à la main. Pas de dés sur le plateau : essayés, jugés inutiles. Tout cela est coupé si le système demande moins d'animation.

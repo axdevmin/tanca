@@ -8,7 +8,7 @@ import { ago, creds, navigate, remaining, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
-import { BoardView, type Mode } from './board3d';
+import { BoardView, sourceOf, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
 import { keepShot } from '../shots';
@@ -226,8 +226,15 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   /** Les ressources gagnées volent de leur case jusqu'à la main. */
   const flyHome = (gains: Partial<Record<string, number>>, tiles: number[]) => {
     let i = 0;
+    // Les cartes d'une même case s'ouvrent en éventail, sous les étiquettes, au lieu de s'empiler.
+    const total: Record<number, number> = {};
     for (const [res, n] of Object.entries(gains)) {
-      const from = tiles.find((t) => TERRAIN_RESOURCE[view.board.tiles[t].terrain] === res && view.board.tiles[t].vertices.some((v) => view.buildings[v]?.owner === me)) ?? tiles[0];
+      const t = sourceOf(view, tiles, me!, res);
+      if (t !== undefined) total[t] = (total[t] ?? 0) + Math.min(n ?? 0, 4);
+    }
+    const placed: Record<number, number> = {};
+    for (const [res, n] of Object.entries(gains)) {
+      const from = sourceOf(view, tiles, me!, res);
       const card = document.querySelector(`.res-card.${res}`)?.getBoundingClientRect();
       if (from === undefined || !card || !boardView.current) continue;
       const a = boardView.current.screenOf(from);
@@ -235,12 +242,14 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
       for (let k = 0; k < Math.min(n ?? 0, 4); k++, i++) {
         const img = Object.assign(new Image(), { src: `/art/${res}.webp`, alt: '', className: 'flying' });
         document.body.append(img);
+        const rank = (placed[from] = (placed[from] ?? -1) + 1);
+        const fan = (rank - (total[from] - 1) / 2) * 46;
         const at = (x: number, y: number, s: number) => `translate(${x}px, ${y}px) scale(${s})`;
         img
           .animate(
             [
               { transform: at(a.x, a.y, 0.2), opacity: 0 },
-              { transform: at(a.x, a.y - 46, 1.25), opacity: 1, offset: 0.3, easing: 'cubic-bezier(.6, 0, .8, .6)' },
+              { transform: at(a.x + fan, a.y + 34, 1.15), opacity: 1, offset: 0.3, easing: 'cubic-bezier(.6, 0, .8, .6)' },
               { transform: at(b.x, b.y, 0.7), opacity: 1 },
             ],
             { duration: 820, delay: i * 90, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'both' },

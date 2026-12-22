@@ -14,7 +14,7 @@ import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boat
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
 import { Rng } from '../../shared/board';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
-import { RESOURCE_COLOR, RESOURCE_LABEL, TRACKS } from '../../shared/types';
+import { RESOURCE_COLOR, RESOURCE_LABEL, TERRAIN_RESOURCE, TRACKS } from '../../shared/types';
 
 export type Mode =
   | { kind: 'none' }
@@ -458,6 +458,13 @@ interface TileObj {
   flues: THREE.Vector3[];
   hover: number;
   liftTarget: number;
+}
+
+/** La case d'où vient un gain : une case de ce joueur, du bon terrain s'il y en a une. */
+export function sourceOf(view: GameView, tiles: number[], player: number, card: string): number | undefined {
+  const from = { paper: 'wood', cloth: 'sheep', coin: 'ore' }[card] ?? card;
+  const own = tiles.filter((t) => view.board.tiles[t].vertices.some((v) => view.buildings[v]?.owner === player));
+  return own.find((t) => TERRAIN_RESOURCE[view.board.tiles[t].terrain] === from) ?? own[0] ?? tiles[0];
 }
 
 /** Cap des barques des ports : le même vent pour toutes. */
@@ -1527,15 +1534,12 @@ export class BoardView {
     for (const ev of events) {
       if (ev.type === 'produce') {
         for (const tid of ev.tiles) this.tween(1, () => {}, () => this.pulseTile(tid), wait);
-        let i = 0;
         for (const [p, gains] of Object.entries(ev.gains)) {
           for (const [res, n] of Object.entries(gains)) {
-            if (!n) continue;
-            // On cherche une case de ce joueur qui a produit cette ressource.
-            const tid = ev.tiles.find((t) => view.board.tiles[t].vertices.some((v) => view.buildings[v]?.owner === Number(p))) ?? ev.tiles[0];
+            const tid = n ? sourceOf(view, ev.tiles, Number(p), res) : undefined;
             if (tid === undefined) continue;
             const t = view.board.tiles[tid];
-            this.floatText(`+${n} ${RESOURCE_LABEL[res as Resource]}`, view.players[Number(p)].color, t.x, t.y, wait + i++ * 140);
+            this.floatText(`+${n} ${RESOURCE_LABEL[res as Resource]}`, view.players[Number(p)].color, t.x, t.y, wait);
           }
         }
       } else if (ev.type === 'roll') {
@@ -1565,18 +1569,43 @@ export class BoardView {
     });
   }
 
+  /** Étiquettes de gains à l'écran, avec leur place dans le plan de la caméra. */
+  private floats = new Set<{ x: number; y: number; w: number; h: number; rise: number }>();
+
   private floatText(text: string, color: string, x: number, z: number, delay: number) {
     const sp = textSprite(text, '#33281f', { bg: '#fbf0d8', size: 0.34, dot: color });
     sp.position.set(x, TOP + 0.6, z);
     sp.material.opacity = 0;
+    sp.material.depthTest = false;
+    sp.renderOrder = 6;
     this.fx.add(sp);
+    let spot: { x: number; y: number; w: number; h: number; rise: number } | null = null;
     this.tween(
       1800,
       (k) => {
+        if (!spot) {
+          // Au moins 22 px de haut, même sur un téléphone.
+          const px = this.el.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / this.camera.position.distanceTo(sp.position);
+          sp.scale.multiplyScalar(THREE.MathUtils.clamp(22 / (sp.scale.y * px), 1, 2.2));
+          const [right, up] = [new THREE.Vector3(), new THREE.Vector3()];
+          this.camera.matrixWorld.extractBasis(right, up, new THREE.Vector3());
+          spot = { x: sp.position.dot(right), y: sp.position.dot(up), w: sp.scale.x, h: sp.scale.y, rise: 0 };
+          // Tant qu'une autre étiquette occupe la place, on monte juste au-dessus d'elle.
+          const y0 = spot.y;
+          for (let tries = 0; tries < 24; tries++) {
+            const hit = [...this.floats].find((f) => Math.abs(f.x - spot!.x) < ((f.w + spot!.w) / 2) * 1.03 && Math.abs(f.y + f.rise - spot!.y) < ((f.h + spot!.h) / 2) * 1.08);
+            if (!hit) break;
+            spot.y = hit.y + hit.rise + ((hit.h + spot.h) / 2) * 1.1;
+          }
+          sp.center.y = 0.5 - (spot.y - y0) / spot.h;
+          this.floats.add(spot);
+        }
+        spot.rise = k * 0.9 * this.camera.matrixWorld.elements[5];
         sp.position.y = TOP + 0.6 + k * 0.9;
         sp.material.opacity = k < 0.15 ? k / 0.15 : k > 0.75 ? (1 - k) / 0.25 : 1;
       },
       () => {
+        if (spot) this.floats.delete(spot);
         this.fx.remove(sp);
         sp.material.map?.dispose();
         sp.material.dispose();
