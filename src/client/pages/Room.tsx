@@ -1,3 +1,4 @@
+import { Sea } from '../Sea';
 import { syncPush } from '../pwa';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { io, type Socket } from 'socket.io-client';
@@ -103,6 +104,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   if (denied === 'missing') {
     return (
       <div className="center-screen">
+        <Sea />
         <div className="gate">
           <h1>Salon introuvable</h1>
           <p>Il a été supprimé, ou le lien est incomplet.</p>
@@ -117,6 +119,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   if (!room)
     return (
       <div className="center-screen">
+        <Sea />
         <div className="gate" style={{ textAlign: 'center' }}>
           <Logo size={130} />
           <p role="status">{unreachable ? 'Tanca ne répond pas. On réessaie tout seul, garde cette page ouverte.' : 'Connexion au salon…'}</p>
@@ -177,6 +180,7 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
 
   return (
     <div className="page">
+      <Sea />
       <header className="topnav">
         <button className="btn ghost" style={{ marginLeft: -14 }} onClick={() => navigate('/')}>
           <Icon name="back" size={18} /> Hall

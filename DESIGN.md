@@ -1,11 +1,12 @@
-# Design de Tanca : « Parchemin »
+# Design de Tanca : « Grand large »
 
-Le papier, le bois et le rouge des toits. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
+L'île est en pleine mer, et la mer remplit l'écran, du jeu jusqu'au hall. L'interface est posée dessus, en plaques blanches qui flottent. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
 
 ## Règles
 
-- **Le bois sombre (`--wood`) veut dire « c'est à toi »** : en-tête de partie, cartes du hall. Rien d'autre ne l'utilise en grand.
-- **Le rouge (`--accent`) porte l'action principale**, une par écran : Jouer mon tour, Fin du tour, Créer.
+- **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : en-tête de partie à ton tour, étiquette du hall, action principale. Rien d'autre ne l'utilise.
+- **Le rouge (`--accent`) alerte** : erreur, joueur proche de la victoire, message non lu. Un choix sélectionné est bleu lagon (`--pick`).
+- Le hall montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et une île générique la remplace tant qu'il n'y en a pas.
 - Une partie tient sur un écran de téléphone : en-tête, scores, plateau, main, trois actions. Le reste (journal, discussion, réglages) est dans le volet ouvert par le menu ou les scores.
 - Fenêtres, menu Construire et panneaux montent du bas sur téléphone, flottent sur grand écran.
 - Un bouton désactivé dit pourquoi quand la raison n'est pas évidente (« Il manque 1 blé »).
@@ -18,17 +19,18 @@ Tous dans `:root` de `src/client/styles.css`.
 
 | Rôle | Valeur |
 | --- | --- |
-| Fond, surface, champ | `#e2d2b8`, `#f3e8d4`, `#fbf4e6` |
-| Encre, encre discrète | `#33281f`, `#624f3c` |
-| Bois, texte sur bois | `#5b4030`, `#fbf1df` |
-| Action | `#a5342a` |
+| Mer, surface, champ | `#10748a`, `#f8fdfc`, `#ffffff` |
+| Encre, encre discrète | `#12323c`, `#3f626b` |
+| Texte sur l'eau | `#ffffff`, `#dcf3f4` |
+| À toi, action, texte dessus | `#ffc83d`, `#3b2503` |
+| Choix, alerte | `#0d7c93`, `#c03a1e` |
 | Cartes | `--r-wood`, `--r-brick`, `--r-sheep`, `--r-wheat`, `--r-ore`, `--r-paper`, `--r-cloth`, `--r-coin` |
 
 Polices hébergées sur place : **Nunito** pour l'interface, **Fredoka** pour les titres et les chiffres, rondes comme les tuiles. Rayons : 14 px (boutons, champs), 20 px (surfaces), 26 px (fenêtres). Mouvements de 150 à 300 ms, coupés si le système demande moins d'animation.
 
 ## Épaisseur
 
-L'interface est faite des mêmes objets que le plateau : boutons, cartes et panneaux ont un ourlet sombre en bas et une lueur en haut (`--thick`, `--slab`), et s'enfoncent quand on appuie. Une carte de ressource est une petite tuile : dessus clair, socle à la couleur de la ressource. Un élément inactif est à plat, sans épaisseur.
+L'interface est faite des mêmes objets que le plateau : boutons, cartes et panneaux ont un ourlet plus sombre en bas et une ombre portée sur l'eau (`--thick`, `--slab`, `--afloat`), et s'enfoncent quand on appuie. Une carte de ressource est une petite tuile : dessus clair, socle à la couleur de la ressource. Un élément inactif est à plat, sans épaisseur.
 
 ## Illustrations
 
@@ -57,15 +59,17 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 
 ## Plateau
 
-`src/client/game/board3d.ts`. Une maquette cosy vue en biais, au soleil de fin de journée.
+`src/client/game/board3d.ts`. Une île cosy vue en biais, en plein jour : soleil chaud, ombres bleutées par le ciel.
 
-- Tuiles épaisses aux bords ronds, posées sur un socle de terre et une plage ; l'ensemble est serti dans un cadre de pierre hexagonal.
+- Tuiles épaisses aux bords ronds, posées sur un socle de terre et une plage, en pleine mer. Ni table ni cadre : le plateau 3D couvre tout l'écran, sous l'interface, et l'île se cadre dans la place libre (`resize`).
 - Décors ronds et lisses, sauf la roche, à facettes. Ils sont fusionnés en un maillage par case (`bake`) : ajouter un détail ne coûte pas un appel de dessin.
 - Le rôdeur se tient sur le jeton qu'il bloque, derrière le chiffre, quel que soit l'angle. Quand tu dois le déplacer, il flotte, les cases possibles sont entourées à ta couleur et un pion fantôme se montre là où il irait.
 - Dès qu'un endroit est à choisir, le plateau porte une consigne (`board-call`) : quoi faire, et quoi toucher. Ronds pour un sommet libre, traits pour une route, contours pour une case, flèches pour une pièce déjà posée. Ces repères passent devant tout, et la pièce apparaît en transparence à l'endroit visé.
 - Rien ne monte devant le numéro : rayon libre d'environ 0,45 autour du centre.
 - Les maisons du décor ont des murs crème ; celles des joueurs sont entièrement à leur couleur.
-- La mer est peinte par le GPU à partir d'une carte de distance à la côte (`mapCoast`).
+- La mer est peinte par le GPU (`seaGlsl.ts`) à partir d'une carte de distance à la côte (`mapCoast`) ; le même code peint le fond du hall (`Sea.tsx`).
+- Autour de l'île (`life3d.ts`), des ombres de nuages et cinq mouettes. Elles restent au large et ne cachent jamais un numéro.
+- Le lancer est le grand moment animé : les dés roulent sur l'île, puis le numéro sorti saute et les ressources volent jusqu'à la main. Rien ne dévoile le résultat avant. Tout cela est coupé si le système demande moins d'animation.
 - La caméra cadre les terres (`resetCamera`) et tourne d'un quart de tour quand une carte en largeur s'affiche sur un écran en hauteur.
 
 ## Logo

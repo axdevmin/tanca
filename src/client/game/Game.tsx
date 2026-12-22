@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { COSTS, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
 import { isLand, isSea } from '../../shared/scenarios';
-import { de, CARDS, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, type Action, type GameView, type ResMap } from '../../shared/types';
+import { de, CARDS, RESOURCE_LABEL, RESOURCES, TERRAIN_LABEL, TERRAIN_RESOURCE, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, navigate, remaining, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
@@ -11,6 +11,7 @@ import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkPlayerMeta, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
+import { keepShot } from '../shots';
 import { AbsenceDialog, useRecap } from './Absence';
 import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
 
@@ -143,6 +144,12 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     const bv = boardView.current!;
     bv.sync(view);
     bv.playEvents(payload.events, view);
+    // Une fois les animations finies, on garde la vue pour le hall.
+    const t = setTimeout(() => {
+      const url = me !== null && !document.hidden ? bv.snapshot() : null;
+      if (url) keepShot(room.id, url);
+    }, 3400);
+    return () => clearTimeout(t);
   }, [payload]);
 
   useEffect(() => {
@@ -213,16 +220,48 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   };
 
   // ───── Animations d'interface liées aux événements ─────
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Les ressources gagnées volent de leur case jusqu'à la main. */
+  const flyHome = (gains: Partial<Record<string, number>>, tiles: number[]) => {
+    let i = 0;
+    for (const [res, n] of Object.entries(gains)) {
+      const from = tiles.find((t) => TERRAIN_RESOURCE[view.board.tiles[t].terrain] === res && view.board.tiles[t].vertices.some((v) => view.buildings[v]?.owner === me)) ?? tiles[0];
+      const card = document.querySelector(`.res-card.${res}`)?.getBoundingClientRect();
+      if (from === undefined || !card || !boardView.current) continue;
+      const a = boardView.current.screenOf(from);
+      const b = { x: card.left + card.width / 2, y: card.top + card.height / 2 };
+      for (let k = 0; k < Math.min(n ?? 0, 4); k++, i++) {
+        const img = Object.assign(new Image(), { src: `/art/${res}.webp`, alt: '', className: 'flying' });
+        document.body.append(img);
+        const at = (x: number, y: number, s: number) => `translate(${x}px, ${y}px) scale(${s})`;
+        img
+          .animate(
+            [
+              { transform: at(a.x, a.y, 0.2), opacity: 0 },
+              { transform: at(a.x, a.y - 46, 1.25), opacity: 1, offset: 0.3, easing: 'cubic-bezier(.6, 0, .8, .6)' },
+              { transform: at(b.x, b.y, 0.7), opacity: 1 },
+            ],
+            { duration: 820, delay: i * 90, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'both' },
+          )
+          .finished.finally(() => img.remove());
+      }
+    }
+  };
   useEffect(() => {
     for (const ev of payload.events) {
       if (ev.type === 'roll') {
         setRolling(true);
-        setTimeout(() => setRolling(false), 600);
+        setTimeout(() => setRolling(false), calm ? 600 : 1150);
       }
       if (ev.type === 'produce' && me !== null && ev.gains[me]) {
-        const keys = new Set(Object.keys(ev.gains[me]));
-        setBumped(keys);
-        setTimeout(() => setBumped(new Set()), 1200);
+        const gains = ev.gains[me];
+        // Après un lancer, on attend que les dés soient posés.
+        const wait = calm || !payload.events.some((e) => e.type === 'roll') ? 0 : 1150;
+        setTimeout(() => {
+          setBumped(new Set(Object.keys(gains)));
+          setTimeout(() => setBumped(new Set()), 1200);
+        }, wait + (calm ? 0 : 650));
+        if (!calm) setTimeout(() => flyHome(gains, ev.tiles), wait);
       }
       if (ev.type === 'robber' && ev.victim === me && me !== null) notify(`${view.players[ev.player].name} t'a volé une carte.`);
     }
@@ -351,8 +390,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   useEffect(() => {
     // La barre du téléphone suit l'en-tête.
     const meta = document.querySelector('meta[name="theme-color"]');
-    meta?.setAttribute('content', myCall && !view.paused ? '#5b4030' : '#f3e8d4');
-    return () => meta?.setAttribute('content', '#e2d2b8');
+    meta?.setAttribute('content', '#10748a');
+    return () => meta?.setAttribute('content', '#10748a');
   }, [myCall, view.paused]);
   const ckItems = view.ck && me !== null ? knightItems(view, me, hand, run, setPick) : [];
 
@@ -494,7 +533,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             {tile.id === view.robber && <span className="muted"> · sous la brume</span>}
           </div>
         )}
-        {lastMove && !paused && !view.trade && !moved && (
+        {lastMove && !paused && !view.trade && !moved && !rolling && (
           <button className="floating board-note" onClick={() => setDetails(true)}>
             <span>{lastMove.text}</span>
           </button>
@@ -567,6 +606,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             <>
               <div className="menu-wrap">
                 <button className="btn lg" disabled={!canBuild} onClick={() => setMenu(!menu)} aria-expanded={menu}>
+                  <Art name="settlement" />
                   Construire
                 </button>
                 {menu && <button className="menu-back" onClick={() => setMenu(false)} aria-label="Fermer le menu" tabIndex={-1} />}
@@ -901,7 +941,7 @@ function ResumeLink({ roomId }: { roomId: string }) {
 }
 
 function Victory({ view, onClose }: { view: GameView; onClose: () => void }) {
-  const ranking = view.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.points - a.points);
+  const ranking = view.players.map((p, i) => ({ ...p, i })).sort((a, b) => Number(b.i === view.winner) - Number(a.i === view.winner) || b.points - a.points);
   return (
     <Modal onClose={onClose}>
       <div className="col winner" style={{ gap: 14 }}>

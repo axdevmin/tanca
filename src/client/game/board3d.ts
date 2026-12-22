@@ -8,6 +8,8 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { fogMesh, knightMesh, landmarkMesh, merchantMesh, prowlerMesh, rampartMesh } from './pawns3d';
 import { BUILDING_SCALE, buildingMesh, FLUES, lifted, ROAD_GAP, roadMesh } from './pieces3d';
 import { Smoke } from './smoke3d';
+import { SEA_GLSL } from '../seaGlsl';
+import { cloudShadows, dieMesh, dieRest, Gulls } from './life3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
 import { Rng } from '../../shared/board';
@@ -316,30 +318,6 @@ function groundTexture(terrain: Terrain) {
   return t;
 }
 
-/** Pierre taillée du cadre : gris chaud, moucheté. */
-function stoneTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d')!;
-  const rng = new Rng(77);
-  g.fillStyle = '#a79c8a';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 420; i++) {
-    g.globalAlpha = 0.16 + rng.next() * 0.2;
-    g.fillStyle = rng.pick(['#8a7f6f', '#c0b5a2', '#978b79', '#74695b']);
-    g.beginPath();
-    g.ellipse(rng.next() * 256, rng.next() * 256, 2 + rng.next() * 15, 1 + rng.next() * 6, rng.next() * 3, 0, Math.PI * 2);
-    g.fill();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(0.5, 0.5);
-  t.anisotropy = 4;
-  return t;
-}
-
-const SEA_R = 6.5;
 const SEA_FAR = 3;
 const SEA_TEX = 256;
 
@@ -483,12 +461,13 @@ export class BoardView {
   private sea!: THREE.Mesh;
   private seaUniforms = {
     uTime: { value: 0 },
-    uScale: { value: 1 },
+    uSpan: { value: 20 },
+    uCentre: { value: new THREE.Vector2() },
     uCoast: { value: new THREE.DataTexture(new Uint16Array(SEA_TEX * SEA_TEX), SEA_TEX, SEA_TEX, THREE.RedFormat, THREE.HalfFloatType) },
   };
   private calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  private seaGroup = new THREE.Group();
-  private seaScale = 1;
+  private gulls = new Gulls();
+  private dice: THREE.Mesh[] = [];
   private pirate = new THREE.Group();
   private pirateTile = -1;
   private boats: THREE.Object3D[] = [];
@@ -532,7 +511,8 @@ export class BoardView {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.setClearColor('#6b4a33');
+    this.renderer.setClearColor('#5fb6c4');
+    this.scene.fog = new THREE.Fog('#5fb6c4', 60, 160);
     el.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.touchAction = 'none';
@@ -570,6 +550,7 @@ export class BoardView {
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(el);
+    if (el.parentElement) this.ro.observe(el.parentElement);
     this.resize();
     this.loop();
   }
@@ -591,7 +572,8 @@ export class BoardView {
     const xs = land.length ? land.map((t) => t.x) : [-3.5, 3.5];
     const zs = land.length ? land.map((t) => t.y) : [-3.5, 3.5];
     const [x0, x1, z0, z1] = [Math.min(...xs) - 1.3, Math.max(...xs) + 1.3, Math.min(...zs) - 1.3, Math.max(...zs) + 1.3];
-    const narrow = this.camera.aspect < 0.9;
+    const free = this.free;
+    const narrow = free.aspect < 0.9;
     const side = narrow && x1 - x0 > (z1 - z0) * 1.15;
     const tilt = narrow ? 0.52 : 0.7;
     const dir = new THREE.Vector3(side ? Math.sin(tilt) : 0, Math.cos(tilt), side ? 0 : Math.sin(tilt));
@@ -612,14 +594,14 @@ export class BoardView {
         probe.position.copy(target).addScaledVector(dir, d);
         probe.lookAt(target);
         probe.updateMatrixWorld();
-        if (points.every((q) => (v.copy(q).project(probe), Math.abs(v.x) < 0.97 && Math.abs(v.y) < 0.93))) far = d;
+        if (points.every((q) => (v.copy(q).project(probe), Math.abs(v.x - free.cx) < 0.97 * free.w && Math.abs(v.y - free.cy) < 0.93 * free.h))) far = d;
         else near = d;
       }
       probe.position.copy(target).addScaledVector(dir, far);
       probe.lookAt(target);
       probe.updateMatrixWorld();
       const ys = points.map((q) => v.copy(q).project(probe).y);
-      const off = ((Math.min(...ys) + Math.max(...ys)) / 2) * far * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      const off = ((Math.min(...ys) + Math.max(...ys)) / 2 - free.cy) * far * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
       target.x -= side ? off : 0;
       target.z -= side ? 0 : off;
     }
@@ -643,12 +625,12 @@ export class BoardView {
   // ───────────────────── Décor ─────────────────────
 
   private buildEnvironment() {
-    const hemi = new THREE.HemisphereLight('#fff1dc', '#a77e5c', 1.75);
-    this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight('#ffe2b4', 2.35);
+    // Plein jour : un soleil franc, et le bleu du ciel dans les ombres.
+    this.scene.add(new THREE.HemisphereLight('#e9f6ff', '#b99a72', 1.7));
+    const sun = new THREE.DirectionalLight('#fff0d2', 2.75);
     sun.position.set(-8, 12, 5);
     sun.shadow.radius = 4;
-    sun.shadow.intensity = 0.72;
+    sun.shadow.intensity = 0.66;
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
@@ -658,97 +640,32 @@ export class BoardView {
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun);
 
-    // La table en bois.
-    const table = new THREE.Group();
-    const planks = ['#6f4b32', '#69462f', '#755036', '#64422c'];
-    for (let i = -16; i < 16; i++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(60, 0.2, 0.96), mat(planks[(i + 16) % 4], { roughness: 1 }));
-      m.position.set(0, -0.6, i);
-      m.receiveShadow = true;
-      table.add(m);
-    }
-    this.scene.add(table);
-
-    // La mer : un hexagone plat, comme l'emblème, dont tout le relief est peint par le GPU, à partir
-    // d'une carte de distance à la côte (voir mapCoast).
-    const R = SEA_R;
-    const g = new THREE.CircleGeometry(R + 0.05, 6, Math.PI / 6);
-    g.rotateX(-Math.PI / 2);
+    // La mer, jusqu'à l'horizon : tout son relief est peint par le GPU, à partir d'une carte de
+    // distance à la côte (voir mapCoast).
     const coast = this.seaUniforms.uCoast.value;
     coast.magFilter = coast.minFilter = THREE.LinearFilter;
-    this.sea = new THREE.Mesh(g, this.seaMaterial());
+    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(320, 320).rotateX(-Math.PI / 2), this.seaMaterial());
     this.sea.position.y = -0.06;
     this.sea.receiveShadow = true;
-    this.seaGroup.add(this.sea);
-    this.scene.add(this.seaGroup);
-
-    // Le cadre de pierre du logo.
-    const hex = (r: number) => Array.from({ length: 6 }, (_, k) => new THREE.Vector2(Math.cos(Math.PI / 6 + (k * Math.PI) / 3) * r, Math.sin(Math.PI / 6 + (k * Math.PI) / 3) * r));
-    const ring = (outer: number, inner: number, depth: number, bevel: number) => {
-      const shape = new THREE.Shape(hex(outer));
-      shape.holes.push(new THREE.Path(hex(inner).reverse()));
-      const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
-      geo.rotateX(-Math.PI / 2);
-      return geo;
-    };
-    const stone = new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 0.95, flatShading: true });
-    const frame = new THREE.Mesh(ring(R + 0.42, R + 0.08, 0.5, 0.08), stone);
-    frame.position.y = -0.42;
-    const step = new THREE.Mesh(ring(R + 0.62, R + 0.4, 0.26, 0.06), mat('#756a5c'));
-    step.position.y = -0.46;
-    for (const m of [frame, step]) {
-      m.castShadow = m.receiveShadow = true;
-      this.seaGroup.add(m);
-    }
+    this.scene.add(this.sea, cloudShadows(this.seaUniforms.uTime), this.gulls.group);
+    this.gulls.update(0);
   }
 
   /** Lagon turquoise, large profond, houle, reflets et vagues qui viennent mourir sur le sable. */
   private seaMaterial() {
-    const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.44, metalness: 0 });
+    const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.52, metalness: 0 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.seaUniforms);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vSea;\nuniform float uScale;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position.xz * uScale;');
+        .replace('#include <common>', '#include <common>\nvarying vec2 vSea;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position.xz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-          varying vec2 vSea;
-          uniform float uTime;
-          uniform float uScale;
-          uniform sampler2D uCoast;
-          float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-          float vnoise(vec2 p) {
-            vec2 i = floor(p), f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
-          }
-          float swell(vec2 p) {
-            return vnoise(p * 1.5 + vec2(uTime * 0.16, uTime * 0.09)) + 0.5 * vnoise(p * 3.4 - vec2(uTime * 0.14, uTime * 0.2));
-          }`,
-        )
-        .replace(
-          '#include <color_fragment>',
-          `float coast = texture2D(uCoast, vSea / (${(SEA_R * 2).toFixed(1)} * uScale) + 0.5).r;
-          float drift = vnoise(vSea * 1.3 + uTime * 0.07);
-          vec3 water = mix(vec3(0.17, 0.66, 0.64), vec3(0.035, 0.33, 0.46), smoothstep(0.02, 0.8, coast + (drift - 0.5) * 0.3));
-          water = mix(water, vec3(0.012, 0.15, 0.27), smoothstep(0.7, 2.5, coast + (drift - 0.5) * 0.5));
-          // Filets de lumière, plus vifs là où l'on voit le fond.
-          float web = 1.0 - abs(vnoise(vSea * 3.1 + uTime * 0.17) - vnoise(vSea * 3.1 + 7.3 - uTime * 0.13));
-          water += vec3(0.35, 0.5, 0.42) * smoothstep(0.93, 1.0, web) * mix(0.3, 0.05, smoothstep(0.0, 1.3, coast));
-          // Écume : un ourlet sur le sable, puis des vagues qui s'en approchent et se défont.
-          float ragged = vnoise(vSea * 5.0 + 3.0);
-          float hem = 1.0 - smoothstep(0.1, 0.15, coast - 0.05 * sin(uTime * 0.9 + ragged * 5.0));
-          float crest = smoothstep(0.88, 0.98, sin(coast * 15.0 + uTime * 0.75 + drift * 3.0));
-          float wave = crest * smoothstep(0.38, 0.62, ragged) * (1.0 - smoothstep(0.25, 0.95, coast));
-          water = mix(water, vec3(0.9, 0.96, 0.93), max(hem * 0.88, wave * 0.6));
-          diffuseColor.rgb = water;`,
-        )
+        .replace('#include <common>', `#include <common>\nvarying vec2 vSea;\nuniform float uTime;\nuniform float uSpan;\nuniform vec2 uCentre;\nuniform sampler2D uCoast;\n${SEA_GLSL}`)
+        .replace('#include <color_fragment>', 'diffuseColor.rgb = seaColor(vSea, texture2D(uCoast, (vSea - uCentre) / uSpan + 0.5).r, uTime);')
         .replace(
           '#include <normal_fragment_maps>',
-          `float s0 = swell(vSea);
-          vec3 up = normalize(vec3(s0 - swell(vSea + vec2(0.05, 0.0)), 0.26, s0 - swell(vSea + vec2(0.0, 0.05))));
+          `float s0 = swell(vSea, uTime);
+          vec3 up = normalize(vec3(s0 - swell(vSea + vec2(0.05, 0.0), uTime), 0.42, s0 - swell(vSea + vec2(0.0, 0.05), uTime)));
           normal = normalize((viewMatrix * vec4(up, 0.0)).xyz);`,
         );
     };
@@ -757,15 +674,20 @@ export class BoardView {
 
   /** Distance de chaque point de la mer à la terre la plus proche. */
   private mapCoast(board: Board) {
-    const { uCoast, uScale } = this.seaUniforms;
-    uScale.value = this.seaScale;
+    const { uCoast, uSpan, uCentre } = this.seaUniforms;
     const land = board.tiles.filter((t) => t.terrain !== 'sea');
+    const [xs, zs] = [land.map((t) => t.x), land.map((t) => t.y)];
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+    uCentre.value.set(cx, cz);
+    this.gulls.span = { x: (x1 - x0) / 2 + 1, z: (z1 - z0) / 2 + 1, cx, cz };
     const data = uCoast.value.image.data as Uint16Array;
-    const span = SEA_R * 2 * this.seaScale;
+    // Au-delà des bords, le large.
+    const span = (uSpan.value = Math.max(x1 - x0, z1 - z0) + 2 * (SEA_FAR + 1.3));
     for (let j = 0; j < SEA_TEX; j++) {
       for (let i = 0; i < SEA_TEX; i++) {
-        const x = ((i + 0.5) / SEA_TEX - 0.5) * span;
-        const z = ((j + 0.5) / SEA_TEX - 0.5) * span;
+        const x = ((i + 0.5) / SEA_TEX - 0.5) * span + cx;
+        const z = ((j + 0.5) / SEA_TEX - 0.5) * span + cz;
         let d = SEA_FAR;
         for (const t of land) {
           // Distance exacte à un hexagone dont deux sommets sont sur l'axe des x.
@@ -863,11 +785,6 @@ export class BoardView {
     }
     this.boardKey = key;
     this.board = board;
-    // Mer et caméra s'adaptent à la taille de l'île.
-    // Largeur utile de l'hexagone de mer : les terres gardent la place de leurs ports.
-    const need = Math.max(...board.tiles.map((t) => Math.max(Math.abs(t.x), Math.abs(t.x) * 0.5 + Math.abs(t.y) * 0.866) + (t.terrain === 'sea' ? 1.1 : 2.1)));
-    this.seaScale = need / (SEA_R * 0.866);
-    this.seaGroup.scale.set(this.seaScale, 1, this.seaScale);
     this.resetCamera(false);
     this.mapCoast(board);
     for (const t of this.tiles) this.world.remove(t.group);
@@ -1568,9 +1485,11 @@ export class BoardView {
   // ───────────────────── Événements animés ─────────────────────
 
   playEvents(events: GameEvent[], view: GameView) {
+    // Rien ne dévoile le résultat avant que les dés soient posés.
+    const wait = !this.calm && events.some((e) => e.type === 'roll') ? 1110 : 0;
     for (const ev of events) {
       if (ev.type === 'produce') {
-        for (const tid of ev.tiles) this.pulseTile(tid);
+        for (const tid of ev.tiles) this.tween(1, () => {}, () => this.pulseTile(tid), wait);
         let i = 0;
         for (const [p, gains] of Object.entries(ev.gains)) {
           for (const [res, n] of Object.entries(gains)) {
@@ -1579,14 +1498,55 @@ export class BoardView {
             const tid = ev.tiles.find((t) => view.board.tiles[t].vertices.some((v) => view.buildings[v]?.owner === Number(p))) ?? ev.tiles[0];
             if (tid === undefined) continue;
             const t = view.board.tiles[tid];
-            this.floatText(`+${n} ${RESOURCE_LABEL[res as Resource]}`, view.players[Number(p)].color, t.x, t.y, i++ * 140);
+            this.floatText(`+${n} ${RESOURCE_LABEL[res as Resource]}`, view.players[Number(p)].color, t.x, t.y, wait + i++ * 140);
           }
         }
       } else if (ev.type === 'roll') {
         const sum = ev.dice[0] + ev.dice[1];
-        for (const t of view.board.tiles) if (t.number === sum) this.bounceToken(t.id);
+        const land = () => {
+          for (const t of view.board.tiles) if (t.number === sum) this.bounceToken(t.id);
+        };
+        if (this.calm) land();
+        else this.throwDice(ev.dice, !!view.ck, land);
       }
     }
+  }
+
+  /** Les dés traversent l'île en rebondissant, montrent leur valeur, puis s'effacent. */
+  private throwDice(values: [number, number], ck: boolean, landed: () => void) {
+    for (const d of this.dice) d.removeFromParent();
+    const size = 0.62 + Math.min(0.3, this.controls.getDistance() * 0.012);
+    const face = this.controls.getAzimuthalAngle();
+    const [right, near] = [new THREE.Vector3(Math.cos(face), 0, -Math.sin(face)), new THREE.Vector3(Math.sin(face), 0, Math.cos(face))];
+    const spin = new THREE.Quaternion();
+    this.dice = values.map((v, i) => {
+      const m = dieMesh(ck && i === 0);
+      const to = this.controls.target.clone().addScaledVector(right, (i - 0.5) * size * 1.7).addScaledVector(near, i * 0.25);
+      const from = to.clone().addScaledVector(right, -5 - i).addScaledVector(near, 3.5);
+      const rest = dieRest(v, face + (i ? 0.35 : -0.25));
+      const axis = right.clone().multiplyScalar(-0.6).addScaledVector(near, -1).normalize();
+      const floor = TOP + 0.12 + size / 2;
+      m.scale.setScalar(size);
+      m.visible = false;
+      this.fx.add(m);
+      this.tween(
+        1000 + i * 110,
+        (k) => {
+          m.visible = true;
+          const e = 1 - (1 - k) ** 2.4;
+          m.position.lerpVectors(from, to, e);
+          // Trois rebonds, de plus en plus courts.
+          m.position.y = floor + Math.abs(Math.cos(Math.PI * 3 * Math.min(1, k * 1.02) ** 0.8)) * (1 - k) ** 1.6 * 2.6;
+          m.quaternion.copy(spin.setFromAxisAngle(axis, (1 - e) * 13)).multiply(rest);
+        },
+        () => {
+          m.position.copy(to).setY(floor);
+          if (i === 1) landed();
+          this.tween(260, (k) => m.scale.setScalar(size * (1 - easeInOut(k))), () => m.removeFromParent(), 900);
+        },
+      );
+      return m;
+    });
   }
 
   private pulseTile(id: number) {
@@ -1635,6 +1595,42 @@ export class BoardView {
     this.tweens.push({ t0: performance.now() + delay, dur, update, done });
   }
 
+  /** Part de l'écran laissée libre par l'interface (centre et demi-tailles, de -1 à 1) : la mer va jusqu'aux bords, l'île reste au clair. */
+  private free = { cx: 0, cy: 0, w: 1, h: 1, aspect: 1 };
+
+  /** Une vue de l'île seule, sans l'interface, pour le hall. Rien tant que la vue est déplacée ou animée. */
+  snapshot(): string | null {
+    if (this.moved || this.tweens.length || this.dice.some((d) => d.parent) || !this.board) return null;
+    this.markers.visible = false;
+    // Un pas en arrière : de l'eau autour, et de la place pour l'étiquette « À toi de jouer ».
+    this.camera.zoom = 0.8;
+    this.camera.updateProjectionMatrix();
+    this.renderer.render(this.scene, this.camera);
+    this.camera.zoom = 1;
+    this.camera.updateProjectionMatrix();
+    this.markers.visible = true;
+    const src = this.renderer.domElement;
+    const { cx, cy, w, h } = this.free;
+    const [bw, bh] = [w * src.width, h * src.height];
+    const side = Math.min(bw, bh * 1.45);
+    const c = document.createElement('canvas');
+    c.width = 640;
+    c.height = 440;
+    const sh = (side * c.height) / c.width;
+    const left = THREE.MathUtils.clamp(((cx + 1) / 2) * src.width - side / 2, 0, src.width - side);
+    const top = THREE.MathUtils.clamp(((1 - cy) / 2) * src.height - sh * 0.56, 0, Math.max(0, src.height - sh));
+    c.getContext('2d')!.drawImage(src, left, top, side, sh, 0, 0, c.width, c.height);
+    return c.toDataURL('image/webp', 0.8);
+  }
+
+  /** Où se trouve une case à l'écran, en pixels de page. */
+  screenOf(tile: number) {
+    const t = this.board!.tiles[tile];
+    const v = new THREE.Vector3(t.x, TOP + 0.3, t.y).project(this.camera);
+    const r = this.el.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
+
   private resize() {
     const w = this.el.clientWidth;
     const h = this.el.clientHeight;
@@ -1643,8 +1639,14 @@ export class BoardView {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.camera.aspect = w / h;
+    const all = this.el.getBoundingClientRect();
+    const box = this.el.parentElement?.getBoundingClientRect() ?? all;
+    const [fx, fy] = [box.left + box.width / 2 - all.left, box.top + box.height / 2 - all.top];
+    this.free = { cx: (fx / w) * 2 - 1, cy: 1 - (fy / h) * 2, w: box.width / w, h: box.height / h, aspect: box.width / Math.max(1, box.height) };
+    this.camera.setViewOffset(w, h, w / 2 - fx, h / 2 - fy, w, h);
     // Sur un écran étroit, on recule pour voir toute l'île.
-    this.camera.fov = w / h < 0.9 ? 30 : 22;
+    const fov = this.free.aspect < 0.9 ? 30 : 22;
+    this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) / this.free.h));
     this.camera.updateProjectionMatrix();
     if (!this.moved) this.resetCamera(false);
   }
@@ -1767,7 +1769,10 @@ export class BoardView {
     }
 
     // Vagues et bateaux.
-    if (!this.calm) this.seaUniforms.uTime.value = t;
+    if (!this.calm) {
+      this.seaUniforms.uTime.value = t;
+      this.gulls.update(t);
+    }
     for (const b of this.boats) {
       if (b.userData.phase === undefined) continue;
       b.position.y = 0.02 + Math.sin(t * 1.4 + b.userData.phase) * 0.025;

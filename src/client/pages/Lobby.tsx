@@ -5,6 +5,7 @@ import type { RoomSummary } from '../../shared/api';
 import { ago, api, creds, listRooms, owners, navigate, remaining } from '../api';
 import { AdminRoom } from './AdminRoom';
 import { DEFAULT_SETTINGS, RoomFields, settingsBody, type RoomSettings } from './RoomForm';
+import { boardShot } from '../shots';
 import { Icon, Logo, Modal, Wordmark } from '../ui';
 
 export function Lobby() {
@@ -96,7 +97,7 @@ export function Lobby() {
               rows(running)
             ) : (
               <div className="empty">
-                <img src="/art/ile.webp" alt="" width={220} height={183} style={{ alignSelf: 'center' }} />
+                <img className="view" src="/art/ile.webp" alt="" />
                 <span>Aucune partie en cours. Crée un salon, choisis les sièges et complète la table avec des bots si tu veux jouer tout de suite.</span>
                                   <button className="btn" onClick={() => setCreating(true)}>
                     Créer un salon
@@ -149,19 +150,24 @@ const SeatDots = ({ r }: { r: RoomSummary }) => (
   </span>
 );
 
+const When = ({ r }: { r: RoomSummary }) => (
+  <div className="when">
+    <strong>À toi de jouer</strong>
+    {r.deadline && <span>{remaining(r.deadline - Date.now())} restantes</span>}
+  </div>
+);
+
 function TurnCard({ r, onOpen, small }: { r: RoomSummary; onOpen: () => void; small: boolean }) {
   return (
-    <article className={`turn-card ${small ? 'small' : 'big'}`}>
-      {!small && <img className="isle" src="/art/ile.webp" alt="" />}
-      <div className="when">
-        <strong>À toi de jouer</strong>
-        {r.deadline && <span>{remaining(r.deadline - Date.now())} restantes</span>}
-      </div>
-      <h2>{r.name}</h2>
-      <p>{[r.turnNumber ? `Tour ${r.turnNumber}` : 'Mise en place', extensionOf(r), r.mode === 'live' ? 'en direct' : null].filter(Boolean).join(' · ')}</p>
-      <div className="foot">
+    <article className={`turn-card ${small ? 'small' : 'big'}`} onClick={onOpen}>
+      <img className="view" src={boardShot(r.id) ?? '/art/ile.webp'} alt="" />
+      {!small && <When r={r} />}
+      <div className="body">
+        <h2>{r.name}</h2>
+        {small && <When r={r} />}
+        <p>{[r.turnNumber ? `Tour ${r.turnNumber}` : 'Mise en place', extensionOf(r), r.mode === 'live' ? 'en direct' : null].filter(Boolean).join(' · ')}</p>
         <SeatDots r={r} />
-        <button className={`btn ${small ? 'cream' : 'primary'}`} onClick={onOpen}>
+        <button className="btn primary" onClick={(e) => (e.stopPropagation(), onOpen())}>
           {small ? 'Jouer' : 'Jouer mon tour'}
         </button>
       </div>

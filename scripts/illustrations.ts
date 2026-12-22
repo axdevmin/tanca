@@ -152,30 +152,20 @@ function draw() {
   return out;
 }
 
-/** L'île entière dans son cadre de pierre, sans la table. */
+/** L'île en pleine mer, cadrée comme les vues du hall. */
 async function drawIsland() {
+  const box = document.createElement('div');
   const el = document.createElement('div');
-  el.style.cssText = 'width:900px;height:700px';
-  document.body.append(el);
+  // Le plateau occupe le centre ; la mer déborde, comme dans le jeu.
+  box.style.cssText = 'position:fixed;left:150px;top:120px;width:1160px;height:800px';
+  el.style.cssText = 'position:fixed;inset:0;width:1460px;height:1040px';
+  box.append(el);
+  document.body.append(box);
   const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} });
   const s = createGame([0, 1, 2].map((i) => ({ seat: i, name: `J${i}`, color: ['#f58b35', '#3d8fe6', '#dc4a4a'][i] })), 12, Date.now(), {});
   view.sync(viewFor(s, null));
   await new Promise((f) => setTimeout(f, 3000));
-  const inner = view as unknown as { scene: THREE.Scene; robber: THREE.Group; boats: THREE.Group[] };
-  inner.robber.visible = false;
-  inner.scene.traverse((o) => {
-    if (o instanceof THREE.Sprite) o.visible = false;
-  });
-  inner.scene.children.filter((c) => c instanceof THREE.Group && c.children.length === 32 && c.children.every((m) => m.position.y === -0.6)).forEach((t) => (t.visible = false));
-  const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-  r.shadowMap.enabled = true;
-  r.setClearAlpha(0);
-  r.setSize(720, 600, false);
-  const cam = new THREE.PerspectiveCamera(16, 1.2, 0.1, 200);
-  cam.position.set(0, 35, 35);
-  cam.lookAt(0, -0.3, 0.2);
-  r.render(inner.scene, cam);
-  return r.domElement.toDataURL('image/webp', 0.86);
+  return view.snapshot()!;
 }
 
 Object.assign(window, { draw, drawIsland });
