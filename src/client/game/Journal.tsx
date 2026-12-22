@@ -2,7 +2,8 @@ import { Fragment, type ReactNode } from 'react';
 import { CARDS, PLAYER_COLORS, RESOURCE_LABEL, type GameView, type LogEntry } from '../../shared/types';
 
 /** Couleur d'un nom sur fond clair : la teinte du joueur, assez foncée pour se lire. Le blanc se lit dans un cadre. */
-const INK: Record<string, string> = { [PLAYER_COLORS[1]]: '#1668c0', [PLAYER_COLORS[5]]: '#bb2b72' };
+/** Couleurs des joueurs, foncées pour rester lisibles en texte sur le volet transparent. */
+const INK: Record<string, string> = { [PLAYER_COLORS[0]]: '#7429c2', [PLAYER_COLORS[1]]: '#0f56a6', [PLAYER_COLORS[3]]: '#b3192a', [PLAYER_COLORS[5]]: '#a82468' };
 const WHITE = PLAYER_COLORS[2];
 
 const cardOf = Object.fromEntries(CARDS.map((c) => [RESOURCE_LABEL[c].toLowerCase(), c]));
