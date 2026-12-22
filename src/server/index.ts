@@ -3,6 +3,9 @@ import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { brotliCompress, constants, gzip as gzipCb } from 'node:zlib';
 import { randomInt } from 'node:crypto';
 import { Server, type Socket } from 'socket.io';
 import { Store, type RoomRow } from './db';
@@ -527,6 +530,9 @@ app.delete('/api/rooms/:id', (req, res) => {
   io.emit('lobby');
 });
 
+const brotli = promisify(brotliCompress);
+const gzip = promisify(gzipCb);
+
 // Fichiers du client.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = [path.resolve(here, '../client'), path.resolve('dist/client')].find((d) => existsSync(path.join(d, 'index.html')));
@@ -537,6 +543,28 @@ if (clientDir) {
     if (req.path === '/manifest.webmanifest') res.type('application/manifest+json');
     next();
   });
+  // Code et styles : compressés une fois, puis gardés en mémoire. Leur nom change à chaque version.
+  const packed = new Map<string, Promise<Buffer>>();
+  app.get(/^\/assets\/[\w.-]+\.(js|css)$/, async (req, res, next) => {
+    const file = path.join(clientDir, req.path);
+    const coding = req.acceptsEncodings('br', 'gzip');
+    if (!coding || coding === 'identity' || !existsSync(file)) return next();
+    const key = `${coding} ${req.path}`;
+    const body = packed.get(key) ?? readFile(file).then((b) => (coding === 'br' ? brotli(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }) : gzip(b)));
+    packed.set(key, body);
+    try {
+      res.setHeader('Content-Encoding', coding);
+      res.vary('Accept-Encoding');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.type(path.extname(file)).send(await body);
+    } catch (e) {
+      packed.delete(key);
+      res.removeHeader('Content-Encoding');
+      res.removeHeader('Cache-Control');
+      next(e);
+    }
+  });
+  app.use('/assets', express.static(path.join(clientDir, 'assets'), { index: false, maxAge: '1y', immutable: true }));
   app.use(express.static(clientDir, { index: false, maxAge: '1h' }));
   app.get(/^\/(?!api|socket\.io).*/, (_req, res) => res.sendFile(path.join(clientDir, 'index.html')));
 }

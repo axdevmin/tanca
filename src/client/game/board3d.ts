@@ -588,11 +588,42 @@ export class BoardView {
     this.loop();
   }
 
+  /**
+   * Les formes et matières partagées entre plateaux gardent un lien vers chaque moteur qui les a
+   * dessinées : sans ce passage, un plateau fermé resterait en mémoire. Un autre plateau ouvert
+   * les renvoie simplement à la carte graphique à l'image suivante.
+   */
+  private release() {
+    const seen = new Set<{ dispose(): void }>();
+    const free = (x: unknown) => {
+      if (x && typeof (x as { dispose?: unknown }).dispose === 'function' && !seen.has(x as { dispose(): void })) {
+        seen.add(x as { dispose(): void });
+        (x as { dispose(): void }).dispose();
+      }
+    };
+    const material = (m: THREE.Material) => {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) free(v);
+      if (m instanceof THREE.ShaderMaterial) for (const u of Object.values(m.uniforms)) if (u.value instanceof THREE.Texture) free(u.value);
+      free(m);
+    };
+    this.scene.traverse((o) => {
+      const d = o as THREE.Mesh;
+      if (d.geometry) free(d.geometry);
+      for (const m of [d.material, d.customDepthMaterial].flat()) if (m) material(m);
+      if (o instanceof THREE.InstancedMesh || o instanceof THREE.Light) free(o);
+    });
+    for (const g of [...HULLS.keys(), ...HULLS.values()]) free(g);
+    for (const m of [BAKED, ...matCache.values()]) material(m);
+    free(this.scene.environment);
+    free(this.scene.background);
+  }
+
   /** `free` : rend tout de suite la carte graphique, pour une vue qui n'a servi qu'un instant. */
   dispose(free = false) {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.controls.dispose();
+    this.release();
     this.renderer.dispose();
     if (free) this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
