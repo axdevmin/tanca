@@ -1559,24 +1559,34 @@ export class BoardView {
   /** Une vue de l'île seule, sans l'interface, pour le hall. Rien tant que la vue est déplacée ou animée. */
   snapshot(): string | null {
     if (this.moved || this.tweens.length || !this.board) return null;
+    const src = this.renderer.domElement;
+    const { cx, cy } = this.free;
+    // Rayon, en pixels, du plus petit hexagone (côté plat en haut) qui contient toutes les terres et les ports.
+    const v = new THREE.Vector3();
+    const reach = (x: number, z: number) => {
+      v.set(x, TOP, z).project(this.camera);
+      const px = (Math.abs(v.x - cx) * src.width) / 2;
+      const py = (Math.abs(v.y - cy) * src.height) / 2;
+      return Math.max(px + py / Math.sqrt(3), (py * 2) / Math.sqrt(3));
+    };
+    const spots = [...this.board.tiles.filter((t) => t.terrain !== 'sea').flatMap((t) => [-0.9, 0.9].flatMap((dx) => [-0.6, 0.6].map((dz) => reach(t.x + dx, t.y + dz)))), ...this.board.ports.map((q) => reach(q.x, q.y))];
+    const want = 2 * Math.max(...spots) * 1.12;
+    // On recule si l'écran est trop étroit pour tout prendre.
+    const zoom = Math.min(1, src.width / want, (src.height * 1.1547) / want);
     this.markers.visible = false;
-    // Un pas en arrière : de l'eau autour, et de la place pour l'étiquette « À toi de jouer ».
-    this.camera.zoom = 0.8;
+    this.camera.zoom = zoom;
     this.camera.updateProjectionMatrix();
     this.renderer.render(this.scene, this.camera);
     this.camera.zoom = 1;
     this.camera.updateProjectionMatrix();
     this.markers.visible = true;
-    const src = this.renderer.domElement;
-    const { cx, cy, w, h } = this.free;
-    const [bw, bh] = [w * src.width, h * src.height];
-    const side = Math.min(bw, bh * 1.45);
     const c = document.createElement('canvas');
     c.width = 640;
-    c.height = 440;
-    const sh = (side * c.height) / c.width;
-    const left = THREE.MathUtils.clamp(((cx + 1) / 2) * src.width - side / 2, 0, src.width - side);
-    const top = THREE.MathUtils.clamp(((1 - cy) / 2) * src.height - sh * 0.56, 0, Math.max(0, src.height - sh));
+    c.height = 554;
+    const side = want * zoom;
+    const sh = side / 1.1547;
+    const left = THREE.MathUtils.clamp(((cx + 1) / 2) * src.width - side / 2, 0, Math.max(0, src.width - side));
+    const top = THREE.MathUtils.clamp(((1 - cy) / 2) * src.height - sh / 2, 0, Math.max(0, src.height - sh));
     c.getContext('2d')!.drawImage(src, left, top, side, sh, 0, 0, c.width, c.height);
     return c.toDataURL('image/webp', 0.8);
   }
