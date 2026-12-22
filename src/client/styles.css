@@ -425,8 +425,31 @@ p { margin: 0; text-wrap: pretty; }
 .tab.on { background: var(--button); color: var(--text); }
 .tab .badge { position: static; display: inline-grid; margin-left: 6px; }
 .feed { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
-.feed .entry { font-size: 15.5px; line-height: 1.35; }
-.feed .entry.private { color: var(--accent-hover); font-weight: 600; }
+.feed.log { gap: 7px; }
+.feed .entry { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 9px; align-items: start; font-size: 15px; line-height: 1.45; color: var(--text-2); }
+.feed .entry .name { font-weight: 700; }
+.feed .entry .name.white { padding: 0 5px 1px; border-radius: 6px; background: #fff; color: var(--text); box-shadow: inset 0 0 0 1px #9fb8bd; }
+/* Les dessins de pièces sont rouges : en gris, on ne les prend pas pour celles du joueur rouge. */
+.feed .pic.plain img { filter: grayscale(1) brightness(1.12); opacity: .85; }
+.feed .pic img { display: block; width: 26px; height: 26px; margin-top: -2px; object-fit: contain; }
+/* Une ressource reçue ou échangée : son image et son nom, d'un bloc. */
+.got { vertical-align: middle; margin-block: 1px; display: inline-flex; align-items: center; gap: 3px; padding: 0 8px 1px 4px; border-radius: 8px; background: var(--button); color: var(--text); font-weight: 700; white-space: nowrap; line-height: 1.5; }
+.got img { width: 19px; height: 19px; object-fit: contain; }
+.feed .sum { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: #fff8e4; color: #33281f; box-shadow: inset 0 0 0 1.5px #c9ab78; font: 600 16px/1 var(--display); }
+.feed .sum.hot { color: #a5342a; }
+.feed .sum.seven { background: #3b3444; color: #fff; box-shadow: none; }
+.gains { display: flex; flex-direction: column; gap: 3px; padding-top: 1px; }
+.gains > .mine { margin: -1px -8px; padding: 1px 8px 2px; border-radius: 9px; background: #fff1c9; color: var(--text); }
+.gains .mine .got { background: #fff; }
+.gains .none { color: var(--text-3); }
+.feed .entry.big { margin-inline: -8px; padding: 6px 8px 7px; border-radius: 11px; background: var(--hover); color: var(--text); }
+.feed .plus { color: var(--success); font-weight: 700; white-space: nowrap; }
+/* Chaque tour ouvre un nouveau paragraphe. */
+.feed .entry.turn-line { display: flex; gap: 10px; align-items: center; margin-top: 7px; font-size: 14px; color: var(--text-3); }
+.feed .entry.turn-line time { display: flex; flex: 1; align-items: center; gap: 10px; }
+.feed .entry.turn-line time::before { content: ''; flex: 1; height: 1px; background: var(--border); }
+.feed .entry.private { color: var(--text); font-weight: 600; }
+.feed.log > .time { margin: 4px 0 -4px; }
 .feed .time { color: var(--text-3); font-size: 14px; font-weight: 400; margin-right: 7px; }
 .msg { display: flex; flex-direction: column; gap: 1px; }
 .msg .who { font-size: 15px; font-weight: 700; display: flex; gap: 7px; align-items: center; }

@@ -12,6 +12,7 @@ import { BoardView, sourceOf, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
 import { keepShot } from '../shots';
+import { Journal } from './Journal';
 import { AbsenceDialog, useRecap } from './Absence';
 import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
 
@@ -748,7 +749,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
 
         {view.ck && <BarbarianTrack view={view} />}
 
-        <Feed view={view} chat={chat} say={say} />
+        <Feed view={view} me={me} chat={chat} say={say} />
 
         <div className="side-links">
           {/* Le lien pour inviter, et celui pour continuer ailleurs : une seule barre. */}
@@ -866,7 +867,7 @@ function Dice({ dice, rolling, red }: { dice: [number, number] | null; rolling: 
   );
 }
 
-function Feed({ view, chat, say }: { view: GameView; chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {
+function Feed({ view, me, chat, say }: { view: GameView; me: number | null; chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {
   const [tab, setTab] = useState<'log' | 'chat'>('log');
   const [text, setText] = useState('');
   const seen = useRef(chat.length);
@@ -899,14 +900,9 @@ function Feed({ view, chat, say }: { view: GameView; chat: ChatMessage[]; say: (
           {unread > 0 && <span className="badge">{unread}</span>}
         </button>
       </div>
-      <div className="feed" ref={feed}>
+      <div className={`feed ${tab === 'log' ? 'log' : ''}`} ref={feed}>
         {tab === 'log'
-          ? view.log.map((l, i) => (
-              <div key={i} className={`entry ${l.to ? 'private' : ''}`}>
-                <span className="time">{hhmm(l.at)}</span>
-                {l.text}
-              </div>
-            ))
+          ? <Journal view={view} me={me} />
           : chat.map((m) => (
               <div key={m.id} className="msg">
                 <span className="who">

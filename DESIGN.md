@@ -61,6 +61,8 @@ Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons o
 
 Sur ordinateur, il prend 27 % de la largeur (340 à 392 px). Un joueur tient en deux lignes : nom, niveaux et points, puis ses cartes ; ses titres s'ajoutent dessous seulement s'il en a.
 
+Le journal (`Journal.tsx`) ouvre un paragraphe par tour, avec l'heure. Les noms prennent la couleur du joueur, assombrie pour rester lisible (le blanc a un cadre) ; les ressources ont leur image ; un lancer montre son nombre, un gain par ligne et le tien surligné ; points, vols et attaques sont sur fond teinté.
+
 ## Densité
 
 Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes fines, main en une seule rangée. Les noms des ressources y sont lus par les lecteurs d'écran et écrits dans les fenêtres. Un bouton n'apparaît que s'il sert (« Recentrer » une fois la vue déplacée), et les dés disparaissent tant que le tour n'est pas lancé.
