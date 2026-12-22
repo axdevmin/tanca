@@ -1068,17 +1068,14 @@ export class BoardView {
         break;
       }
       case 'gold': {
-        // Une rivière d'or qui serpente et quelques pépites.
-        const river = new THREE.Mesh(decor('goldRiver'), mat(WHITE));
-        river.position.y = y0;
-        // Le jeton reste lisible : la rivière longe l'un des six bords.
-        river.rotation.y = (rng.int ? rng.int(6) : 0) * (Math.PI / 3);
-        parent.add(river);
-        for (const [x, z] of spots(6, 0.45, 0.72)) {
-          const n = add(decor('rock'), '#f1c232', x, y0 + 0.04, z, 0.7 + rng.next() * 0.4, 0.7, 0.8, rng.next() * 3);
-          (n.material as THREE.MeshStandardMaterial).metalness = 0.6;
-        }
-        for (const [x, z] of spots(3, 0.5, 0.72)) add(decor('tuft'), '#83ad50', x, y0 - 0.005, z, 1, 1, 1, rng.next() * 3);
+        // La rivière contourne le jeton par la gauche ; à droite, le campement du chercheur d'or.
+        add(decor('goldRiver'), WHITE, 0, y0, 0);
+        add(decor('barrow'), WHITE, 0.53, y0, 0.2, 1.15, 1.15, 1.15, 2.6);
+        for (const [x, z, s] of [[0.36, 0.42, 1.1], [0.44, 0.47, 0.8], [0.38, 0.52, 0.7], [-0.68, 0.12, 0.8], [-0.36, 0.6, 0.95], [-0.14, 0.36, 0.7], [0.05, 0.53, 0.75], [-0.44, 0.33, 0.6]]) add(decor('nugget'), WHITE, x, y0 + 0.014, z, s, s, s, rng.next() * 3);
+        for (const [x, z, s] of [[0.36, -0.56, 0.86], [0.53, -0.38, 0.72], [0.18, -0.66, 0.66], [0.66, -0.14, 0.56], [-0.62, -0.32, 0.6]]) add(pineTree(rng.pick(['#437f42', '#558d45', '#3d783a'])), WHITE, x, y0, z, s, s, s, rng.next() * 3);
+        for (const [x, z, s] of [[-0.64, 0.24, 0.7], [0.3, 0.66, 0.6], [-0.16, 0.66, 0.6]]) add(decor('rock'), '#a59a8f', x, y0 + 0.018, z, s, s * 0.8, s, rng.next() * 3);
+        for (const [x, z] of [[0.62, 0.02], [0.5, -0.12], [0.02, 0.68], [-0.7, -0.08], [0.46, -0.24]]) add(decor('tuft'), '#83ad50', x, y0 - 0.005, z, 1, 1, 1, rng.next() * 3);
+        for (const [x, z] of [[0.42, -0.2], [0.58, -0.02], [-0.5, 0.52], [0.44, 0.06]]) add(decor('flower'), rng.pick(['#fff6dc', '#f7d35e']), x, y0 + 0.018, z);
         break;
       }
       case 'fog': {

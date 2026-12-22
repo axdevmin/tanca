@@ -369,25 +369,79 @@ function tent() {
   return k.merge();
 }
 
-/** Rivière d'or : un ruban sinueux, plus clair en son milieu. */
+/** Pépite : un éclat d'or à facettes. */
+function nugget() {
+  const g = facet(puff(0.04, 23, 0));
+  return new Kit().add(g, fade('#d18f1c', '#ffe27a', -0.025, 0.035)).merge();
+}
+
+/** Rivière d'or : elle jaillit d'un rocher veiné, contourne le jeton et s'étale en bassin devant lui. */
 function goldRiver() {
   const k = new Kit();
-  const mid = (x: number) => 0.47 + Math.sin((x / 0.16) * 0.9) * 0.1;
-  const ribbon = (w: number, y: number) => {
-    const pts: THREE.Vector2[] = [];
-    const n = 28;
-    for (let i = 0; i <= n; i++) pts.push(new THREE.Vector2(-0.55 + (1.1 * i) / n, -(mid(-0.55 + (1.1 * i) / n) - w / 2)));
-    for (let i = n; i >= 0; i--) pts.push(new THREE.Vector2(-0.55 + (1.1 * i) / n, -(mid(-0.55 + (1.1 * i) / n) + w / 2)));
-    return new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: y, bevelEnabled: false }).rotateX(-Math.PI / 2);
+  const path = new THREE.CatmullRomCurve3([[-0.3, -0.4], [-0.45, -0.24], [-0.56, -0.02], [-0.47, 0.24], [-0.27, 0.42], [-0.02, 0.5], [0.2, 0.53]].map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  // Demi-largeur du lit, de la source au bassin.
+  const half = (t: number) => 0.048 + Math.sin(t * 15) * 0.007 + t * 0.012 + Math.exp(-(((t - 0.93) / 0.075) ** 2)) * 0.07;
+  const bed = (extra: number, y: number, t0 = 0, t1 = 1, shift = 0) => {
+    const [left, right]: THREE.Vector2[][] = [[], []];
+    const n = Math.max(6, Math.round(44 * (t1 - t0)));
+    for (let i = 0; i <= n; i++) {
+      const t = t0 + ((t1 - t0) * i) / n;
+      const c = path.getPoint(t);
+      const d = path.getTangent(t);
+      // Les reflets s'effilent à leurs deux bouts.
+      const w = shift || t1 - t0 < 1 ? extra * Math.sin((Math.PI * i) / n) : half(t) + extra;
+      const o = shift * half(t);
+      left.push(new THREE.Vector2(c.x - d.z * (o + w), -(c.z + d.x * (o + w))));
+      right.push(new THREE.Vector2(c.x - d.z * (o - w), -(c.z + d.x * (o - w))));
+    }
+    // Bout du bassin arrondi.
+    const end = path.getPoint(t1);
+    const round = t1 === 1 && t0 === 0 ? Array.from({ length: 9 }, (_, i) => new THREE.Vector2(end.x + Math.sin(((i + 1) / 10) * Math.PI) * (half(1) + extra) * 0.8, -(end.z + Math.cos(((i + 1) / 10) * Math.PI) * (half(1) + extra)))) : [];
+    return new THREE.ExtrudeGeometry(new THREE.Shape([...left, ...round, ...right.reverse()]), { depth: y, bevelEnabled: false }).rotateX(-Math.PI / 2);
   };
-  k.add(ribbon(0.15, 0.008), '#c79a4a');
-  k.add(ribbon(0.105, 0.014), '#f0b935');
-  k.add(ribbon(0.035, 0.017), '#ffdf7a');
+  k.add(bed(0.036, 0.007), '#dcc68c');
+  k.add(bed(0.012, 0.011), '#b9812f');
+  k.add(bed(0, 0.014), '#f2b42c');
+  for (const [a, b, o] of [[0.1, 0.26, 0.35], [0.2, 0.4, -0.4], [0.36, 0.55, 0.3], [0.5, 0.7, -0.35], [0.66, 0.84, 0.35], [0.84, 0.97, -0.45], [0.86, 0.98, 0.4]]) k.add(bed(0.009, 0.0165, a, b, o), '#fff0a6');
+
+  // Le rocher de la source, en deux gradins, et ses veines.
+  const crag = (r: number, h: number, seed: number, c: string, x: number, y: number, z: number) => {
+    const g = facet(turned([[r * 1.1, 0], [r * 1.02, h * 0.45], [r * 0.86, h * 0.92], [r * 0.5, h], [0, h * 1.04]], 11, (a) => [1 + Math.sin(a * 3 + seed) * 0.13 + Math.sin(a * 5 + seed * 2) * 0.07, 0]));
+    k.add(g, fade(shade(c, 0.8), new THREE.Color(c).lerp(new THREE.Color('#fff3dc'), 0.3), 0, h), x, y, z);
+  };
+  crag(0.2, 0.16, 1.2, '#9c8f84', -0.3, 0, -0.56);
+  crag(0.13, 0.15, 3.1, '#a89b8f', -0.34, 0.14, -0.6);
+  crag(0.11, 0.12, 5.2, '#93877d', -0.08, 0, -0.62);
+  // La cascade : elle saute les gradins et tombe dans le lit.
+  const fall = new THREE.CatmullRomCurve3([[0.272, -0.565], [0.235, -0.475], [0.165, -0.42], [0.075, -0.365], [0.012, -0.345]].map(([y, z]) => new THREE.Vector3(-0.32, y, z)));
+  // Une nappe large et pleine, avec deux filets plus clairs.
+  k.add(new THREE.TubeGeometry(fall, 16, 0.024, 10).translate(0.32, 0, 0).scale(2.1, 1, 1).translate(-0.32, 0, 0), fade('#eda826', '#f9c640', 0.02, 0.27));
+  for (const dx of [-0.022, 0.017]) k.add(new THREE.TubeGeometry(fall, 16, 0.008, 6).translate(dx, 0.014, 0.012), '#fff0a6');
+  for (const [x, z, r] of [[-0.37, -0.33, 0.026], [-0.31, -0.31, 0.03], [-0.26, -0.34, 0.022]]) k.add(new THREE.SphereGeometry(r, 9, 6), '#fff3bd', x, 0.016, z);
+  const chip = facet(puff(0.028, 5, 0));
+  for (const [x, y, z, s] of [[-0.16, 0.1, -0.44, 1], [-0.47, 0.09, -0.46, 1.1], [-0.42, 0.22, -0.5, 0.9], [-0.06, 0.09, -0.53, 1], [-0.24, 0.23, -0.51, 0.8]]) k.add(chip.clone().scale(s, s, s), '#ffce45', x, y, z);
+  return k.merge();
+}
+
+/** Brouette de chercheur d'or, chargée à ras bord. */
+function barrow() {
+  const k = new Kit();
+  k.add(box(0.15, 0.012, 0.11, 0.004), '#8f6440', 0, 0.062, 0);
+  for (const z of [-0.056, 0.056]) {
+    k.add(box(0.165, 0.055, 0.011, 0.004), '#a97a4e', 0, 0.088, z);
+    k.add(box(0.27, 0.013, 0.013, 0.004), TIMBER, -0.045, 0.054, z);
+    k.add(box(0.013, 0.055, 0.013, 0.003), TIMBER, -0.06, 0.027, z);
+  }
+  for (const x of [-0.077, 0.077]) k.add(box(0.011, 0.055, 0.11, 0.004), '#b98a5e', x, 0.088, 0);
+  k.add(new THREE.CylinderGeometry(0.04, 0.04, 0.018, 14), '#5f4330', 0.115, 0.04, 0, Math.PI / 2);
+  k.add(new THREE.CylinderGeometry(0.014, 0.014, 0.026, 8), '#c9a06c', 0.115, 0.04, 0, Math.PI / 2);
+  const lump = facet(puff(0.034, 8, 0));
+  for (const [x, y, z, s] of [[-0.042, 0.112, -0.02, 1], [0.03, 0.112, 0.022, 1.05], [0.036, 0.11, -0.028, 0.9], [-0.036, 0.11, 0.03, 0.9], [0, 0.138, 0, 1.1]]) k.add(lump.clone().scale(s, s, s), fade('#dd9c22', '#ffe27a', -0.02, 0.03), x, y, z, 0, x * 40);
   return k.merge();
 }
 
 const cache = new Map<string, THREE.BufferGeometry>();
-const MODELS = { tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, millSails, kiln, quarry, bricks, rock, tent, goldRiver, bush };
+const MODELS = { tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, millSails, kiln, quarry, bricks, rock, tent, goldRiver, nugget, barrow, bush };
 
 const once = (key: string, build: () => THREE.BufferGeometry) => {
   let g = cache.get(key);
