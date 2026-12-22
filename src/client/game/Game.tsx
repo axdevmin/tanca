@@ -362,6 +362,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     return { title: status, hint: mode.kind === 'vertex' && mode.high ? 'Touche une flèche.' : 'Touche un des ronds.' };
   }, [mode, me, boardPick, status, view.pirate]);
 
+  const building = myTurn && view.phase === 'main' && view.rolled;
+  const cardCount = (view.ck ? meP?.progressCount : meP?.devCount) ?? 0;
   const canBuild = myTurn && view.phase === 'main' && view.rolled && !view.pending;
   const pieces = meP;
   const cityCost = view.ck?.turn.medicine && !afford(hand, COSTS.city) ? CK_COSTS.medicineCity : COSTS.city;
@@ -508,21 +510,6 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             </div>
           </div>
         )}
-        {me !== null && (
-        <div className="floating tools">
-          {me !== null && (
-            <button className={`tool ${panel === 'cards' ? 'on' : ''}`} onClick={() => setPanel(panel === 'cards' ? null : 'cards')} aria-label={view.ck ? 'Cartes progrès' : 'Cartes développement'} title="Cartes">
-              <Art name="card" />
-              {(view.ck ? meP!.progressCount : meP!.devCount) > 0 && <span className="badge">{view.ck ? meP!.progressCount : meP!.devCount}</span>}
-            </button>
-          )}
-          {me !== null && view.ck && (
-            <button className={`tool ${panel === 'city' ? 'on' : ''}`} onClick={() => setPanel(panel === 'city' ? null : 'city')} aria-label="Améliorations de ville" title="Améliorations">
-              <Art name="city" />
-            </button>
-          )}
-        </div>
-        )}
         {call && !aim && !victims && !paused && (
           <div className={`floating board-call ${view.ck ? 'low' : ''}`} role="status" style={{ '--c': meP!.color } as CSSProperties}>
             <strong>{call.title}</strong>
@@ -605,7 +592,20 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             </button>
           </div>
         )}
-        <div className="hand-actions" hidden={!!aim}>
+        <div className={`hand-actions ${building ? 'building' : ''}`} hidden={!!aim}>
+          {me !== null && (
+            <button className={`btn lg kit ${panel === 'cards' ? 'on' : ''}`} onClick={() => setPanel(panel === 'cards' ? null : 'cards')} aria-expanded={panel === 'cards'} aria-label={`${view.ck ? 'Cartes progrès' : 'Cartes développement'} : ${cardCount}`} title={view.ck ? 'Cartes progrès' : 'Cartes développement'}>
+              <Art name="card" />
+              <span className="lbl">Cartes</span>
+              {cardCount > 0 && <span className="badge">{cardCount}</span>}
+            </button>
+          )}
+          {me !== null && view.ck && (
+            <button className={`btn lg kit city ${panel === 'city' ? 'on' : ''}`} onClick={() => setPanel(panel === 'city' ? null : 'city')} aria-expanded={panel === 'city'} aria-label="Améliorations de ville" title="Améliorations de ville">
+              <Art name="city" />
+              <span className="lbl">Villes</span>
+            </button>
+          )}
           {view.phase === 'ended' && !result && (
             <button className="btn primary lg" onClick={() => setResult(true)}>
               Voir le résultat
@@ -616,7 +616,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
               {view.fateCount !== null && view.fateCount !== undefined ? 'Tirer une carte' : 'Lancer les dés'}
             </button>
           )}
-          {myTurn && view.phase === 'main' && view.rolled && (
+          {building && (
             <>
               <div className="menu-wrap">
                 <button className="btn lg" disabled={!canBuild} onClick={() => setMenu(!menu)} aria-expanded={menu}>

@@ -8,6 +8,7 @@ En jeu, l'île est en pleine mer, la mer remplit l'écran et l'interface flotte 
 - **Le rouge (`--accent`) alerte** : erreur, joueur proche de la victoire, message non lu. Un choix sélectionné est bleu lagon (`--pick`).
 - Le hall montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et une île générique la remplace tant qu'il n'y en a pas.
 - Une partie tient sur un écran de téléphone : en-tête, scores, plateau, main, trois actions. Le reste (journal, discussion, réglages) est dans le volet ouvert par le menu ou les scores.
+- Les cartes du joueur (développement ou progrès) sont à côté de Construire, visibles aussi hors de son tour. Rien d'autre que des informations ne flotte sur le plateau. Quatre boutons au plus sur téléphone : en Cités et Remparts, les villes passent alors par le menu Construire.
 - Fenêtres, menu Construire et panneaux montent du bas sur téléphone, flottent sur grand écran.
 - Un bouton désactivé dit pourquoi quand la raison n'est pas évidente (« Il manque 1 blé »).
 - Texte : 14 px au minimum, contraste d'au moins 4,5:1. Cibles tactiles : 40 px au minimum.
