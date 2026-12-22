@@ -80,7 +80,7 @@ p { margin: 0; text-wrap: pretty; }
 /* ───────── Marque ───────── */
 
 .logo { display: block; object-fit: contain; flex: none; }
-.wordmark { display: block; aspect-ratio: 324 / 80; background: currentColor; -webkit-mask: url(/brand/mot.webp) center / contain no-repeat; mask: url(/brand/mot.webp) center / contain no-repeat; }
+.wordmark { display: block; aspect-ratio: 3.769; background: currentColor; -webkit-mask: url(/brand/mot.webp) center / contain no-repeat; mask: url(/brand/mot.webp) center / contain no-repeat; }
 .brand { display: flex; align-items: center; gap: 12px; margin: 0; }
 
 /* ───────── Contrôles ───────── */

@@ -1,6 +1,6 @@
 # Design de Tanca : « Parchemin »
 
-Le papier, le bois et le rouge des toits, tirés du logo. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
+Le papier, le bois et le rouge des toits. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
 
 ## Règles
 
@@ -59,7 +59,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 
 `src/client/game/board3d.ts`. Une maquette cosy vue en biais, au soleil de fin de journée.
 
-- Tuiles épaisses aux bords ronds, posées sur un socle de terre et une plage ; l'ensemble est serti dans le cadre de pierre hexagonal du logo.
+- Tuiles épaisses aux bords ronds, posées sur un socle de terre et une plage ; l'ensemble est serti dans un cadre de pierre hexagonal.
 - Décors ronds et lisses, sauf la roche, à facettes. Ils sont fusionnés en un maillage par case (`bake`) : ajouter un détail ne coûte pas un appel de dessin.
 - Rien ne monte devant le numéro : rayon libre d'environ 0,45 autour du centre.
 - Les maisons du décor ont des murs crème ; celles des joueurs sont entièrement à leur couleur.
@@ -68,4 +68,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 
 ## Logo
 
-`Logo` et `Wordmark` dans `src/client/ui.tsx`, images dans `src/client/public/brand/`. Elles viennent d'un original de 454 × 486 px : une version plus grande donnerait des icônes plus nettes.
+`Logo` et `Wordmark` dans `src/client/ui.tsx`, images dans `src/client/public/brand/`. Le médaillon est composé avec les modèles du plateau et le mot est écrit en Fredoka : tout sort de `scripts/logo.ts` (images, favicon, icônes de l'application), à n'importe quelle taille.
+
+- Quatre éléments, bien espacés : la maison rouge, deux sapins, un champ de blé, un navire. Ne pas en ajouter : le logo doit se lire à 28 px.
+- Cadre de bois et liseré clair. Le mot prend la couleur du texte.

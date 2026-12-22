@@ -47,7 +47,7 @@ export function Icon({ name, size = 20 }: { name: keyof typeof PATHS | string; s
 
 /** L'emblème du logo ; `size` est sa hauteur. */
 export function Logo({ size = 44 }: { size?: number }) {
-  return <img className="logo" src="/brand/tanca.webp" width={Math.round(size * 0.937)} height={size} alt="" />;
+  return <img className="logo" src="/brand/tanca.webp" width={Math.round(size * 0.839)} height={size} alt="" />;
 }
 
 /** Le mot « Tanca » du logo, à la couleur du texte. */

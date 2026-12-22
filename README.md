@@ -41,7 +41,7 @@ L'identité visuelle et ses règles sont décrites dans [DESIGN.md](DESIGN.md), 
 | `src/shared/` | Règles du jeu, extensions, bots, résumé d'absence : code pur, sans réseau ni affichage. |
 | `src/server/` | API, temps réel, délais, base de données, notifications. |
 | `src/client/` | Interface React ; `game/` contient le plateau et ses modèles 3D, tous écrits en code. |
-| `scripts/` | Rendu des illustrations de l'interface à partir de ces modèles. |
+| `scripts/` | Rendu des illustrations et du logo à partir de ces modèles. |
 | `tests/` | Tests des règles et du serveur. |
 
 Le moteur décrit le plateau comme un graphe (cases, sommets, arêtes, ports) généré à la création de la partie.
@@ -87,4 +87,10 @@ Secrets GitHub attendus : `C3PO_HOST`, `C3PO_SSH_KEY` (environnement `production
 
 ## Licence
 
-La licence du projet n'est pas encore choisie (MIT ou AGPL). Tant qu'aucun fichier `LICENSE` n'est présent, le code est consultable mais pas réutilisable. L'origine et la licence de chaque ressource sont dans [CREDITS.md](CREDITS.md) ; tout y est compatible avec un code ouvert et un usage commercial.
+Tanca est un logiciel libre, sous licence [GNU AGPL v3](LICENSE) (`AGPL-3.0-only`). © 2026 Axel.
+
+- Chacun peut l'utiliser, l'étudier, le modifier et le redistribuer, y compris à des fins commerciales.
+- Qui distribue Tanca ou met en ligne une version modifiée doit en proposer le code source, sous la même licence.
+- L'auteur garde ses droits sur son propre code et peut aussi le proposer sous une autre licence.
+
+Le logo, les illustrations et tous les modèles 3D sont propres à Tanca : ils sont construits par le code du dépôt (`src/client/game/`, `scripts/`), sans image ni modèle extérieur. L'origine et la licence de chaque ressource sont dans [CREDITS.md](CREDITS.md).

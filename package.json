@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Tanca — jeu de colons en ligne, au tour par tour différé",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22.13"
