@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fogMesh, knightMesh, landmarkMesh, merchantMesh, prowlerMesh, rampartMesh } from './pawns3d';
-import { BUILDING_SCALE, buildingMesh, FLUES, lifted, ROAD_GAP, roadMesh } from './pieces3d';
+import { indexed, BUILDING_SCALE, buildingMesh, FLUES, lifted, ROAD_GAP, roadMesh } from './pieces3d';
 import { Smoke } from './smoke3d';
 import { SEA_GLSL } from '../seaGlsl';
 import { cloudShadows, Gulls } from './life3d';
@@ -248,8 +248,9 @@ function bake(group: THREE.Group): THREE.Mesh | null {
     const m = o as THREE.Mesh;
     const material = m.material as THREE.MeshStandardMaterial;
     if (!m.isMesh || m.userData.spin || material.transparent || material.metalness > 0 || material.emissive.getHex()) return;
-    const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    const src = indexed(m.geometry.clone());
     const g = new THREE.BufferGeometry();
+    g.setIndex(src.index);
     g.setAttribute('position', src.getAttribute('position'));
     g.setAttribute('normal', src.getAttribute('normal'));
     g.applyMatrix4(m.matrixWorld);
@@ -320,6 +321,8 @@ function groundTexture(terrain: Terrain) {
 
 const SEA_FAR = 3;
 const SEA_TEX = 256;
+/** Étendue de la mer peinte, en largeurs de carte ; au-delà, un bleu uni. */
+const SEA_BAKE = 1.5;
 
 type Tween = { t0: number; dur: number; update: (k: number) => void; done?: () => void };
 
@@ -505,6 +508,24 @@ export class BoardView {
     uCoast: { value: new THREE.DataTexture(new Uint16Array(SEA_TEX * SEA_TEX), SEA_TEX, SEA_TEX, THREE.RedFormat, THREE.HalfFloatType) },
   };
   private calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /**
+   * Affichage simple : mer peinte une fois pour toutes, ni nuages ni oiseaux ni fumée, moins de
+   * pixels, et surtout rien n'est redessiné tant que rien ne bouge.
+   */
+  private light = false;
+  private sun!: THREE.DirectionalLight;
+  private clouds!: THREE.Mesh;
+  private seas!: { full: THREE.Material; light: THREE.Material };
+  private seaBake: THREE.WebGLRenderTarget | null = null;
+  private uSea = { value: null as THREE.Texture | null };
+  /** Jusqu'à quand dessiner à plein régime. */
+  private busyUntil = 0;
+  private lastDraw = 0;
+  private turningUntil = 0;
+  private pace = { from: 0, last: 0, frames: 0, bad: 0 };
+  private touch = window.matchMedia('(pointer: coarse)').matches;
+  /** Prévenu une fois si l'appareil ne suit pas. */
+  onSlow: (() => void) | null = null;
   private gulls = new Gulls();
   private pirate = new THREE.Group();
   private pirateTile = -1;
@@ -543,6 +564,7 @@ export class BoardView {
   constructor(
     private el: HTMLElement,
     private handlers: BoardHandlers,
+    light = false,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -565,6 +587,8 @@ export class BoardView {
     this.controls.maxPolarAngle = 1.12;
     this.controls.screenSpacePanning = false;
     this.controls.addEventListener('change', () => {
+      this.stir();
+      this.turningUntil = performance.now() + 250;
       // Un simple appui ne compte pas : il faut que la vue ait vraiment bougé.
       if (this.moved || !this.dragFrom || this.camera.position.distanceTo(this.dragFrom) < 0.15) return;
       this.moved = true;
@@ -584,13 +608,69 @@ export class BoardView {
     dom.addEventListener('pointermove', this.onMove);
     dom.addEventListener('pointerdown', this.onDown);
     dom.addEventListener('pointerup', this.onUp);
-    dom.addEventListener('pointerleave', () => this.pointer.set(-9, -9));
+    dom.addEventListener('pointerleave', () => {
+      this.pointer.set(-9, -9);
+      this.stir();
+    });
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(el);
     if (el.parentElement) this.ro.observe(el.parentElement);
     this.resize();
+    this.setLight(light);
     this.loop();
+  }
+
+  /** Quelque chose a bougé : on dessine à plein régime pendant un instant. */
+  private stir(ms = 700) {
+    this.busyUntil = Math.max(this.busyUntil, performance.now() + ms);
+  }
+
+  private setRatio(max: number) {
+    const r = Math.min(window.devicePixelRatio, max);
+    if (r !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(r);
+  }
+
+  setLight(on: boolean) {
+    this.stir();
+    if (on === this.light) return;
+    this.light = on;
+    this.setRatio(on ? 1.5 : 2);
+    this.sun.shadow.mapSize.setScalar(on ? 1024 : 2048);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.clouds.visible = this.gulls.group.visible = this.smoke.points.visible = !on;
+    this.sea.material = on ? this.seas.light : this.seas.full;
+    this.bakeSea();
+    this.pace = { from: 0, last: 0, frames: 0, bad: 0 };
+  }
+
+  /** L'appareil suit-il ? On mesure la cadence une fois le plateau posé, sur deux périodes de suite. */
+  private gauge(now: number) {
+    const p = this.pace;
+    const dt = now - p.last;
+    p.last = now;
+    if (this.light || !this.onSlow) return;
+    // Départ, ou retour d'un onglet caché : on laisse passer l'agitation du début.
+    if (!p.from || dt > 1500) {
+      p.from = now + 3000;
+      p.frames = 0;
+      return;
+    }
+    if (now < p.from) return;
+    p.frames++;
+    const span = now - p.from;
+    if (span < 2500) return;
+    // Un téléphone en économie d'énergie tient 30 images/s (33 ms) : ce n'est pas un appareil lent.
+    const avg = span / p.frames;
+    p.bad = avg > 40 ? p.bad + 1 : 0;
+    p.from = now;
+    p.frames = 0;
+    if (p.bad > 1 || avg > 80) {
+      const tell = this.onSlow;
+      this.onSlow = null;
+      tell();
+    }
   }
 
   /**
@@ -619,6 +699,9 @@ export class BoardView {
     });
     for (const g of [...HULLS.keys(), ...HULLS.values()]) free(g);
     for (const m of [BAKED, ...matCache.values()]) material(m);
+    free(this.seas.full);
+    free(this.seas.light);
+    free(this.seaBake);
     free(this.scene.environment);
     free(this.scene.background);
   }
@@ -636,6 +719,7 @@ export class BoardView {
 
   /** Cadre toutes les terres au plus près ; sur un écran en hauteur, une carte en largeur est vue de côté. */
   resetCamera(animate = true) {
+    this.stir();
     this.moved = false;
     this.dragFrom = null;
     this.onMoved?.(false);
@@ -710,15 +794,18 @@ export class BoardView {
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun);
+    this.sun = sun;
 
     // La mer, jusqu'à l'horizon : tout son relief est peint par le GPU, à partir d'une carte de
     // distance à la côte (voir mapCoast).
     const coast = this.seaUniforms.uCoast.value;
     coast.magFilter = coast.minFilter = THREE.LinearFilter;
     this.sea = new THREE.Mesh(new THREE.PlaneGeometry(320, 320).rotateX(-Math.PI / 2), this.seaMaterial());
+    this.seas = { full: this.sea.material as THREE.Material, light: this.paintedSea() };
+    this.clouds = cloudShadows(this.seaUniforms.uTime);
     this.sea.position.y = -0.06;
     this.sea.receiveShadow = true;
-    this.scene.add(this.sea, cloudShadows(this.seaUniforms.uTime), this.gulls.group);
+    this.scene.add(this.sea, this.clouds, this.gulls.group);
     this.gulls.update(0);
   }
 
@@ -741,6 +828,57 @@ export class BoardView {
         );
     };
     return m;
+  }
+
+  /** La même mer, immobile : une simple image, que le GPU n'a plus qu'à étaler. */
+  private paintedSea() {
+    const m = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, { uSea: this.uSea, uSpan: this.seaUniforms.uSpan, uCentre: this.seaUniforms.uCentre });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position.xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;\nuniform float uSpan;\nuniform vec2 uCentre;\nuniform sampler2D uSea;').replace(
+        '#include <color_fragment>',
+        `vec2 at = (vSea - uCentre) / (uSpan * ${SEA_BAKE.toFixed(2)});
+        vec3 painted = texture2D(uSea, at + 0.5).rgb;
+        diffuseColor.rgb = mix(painted * painted, vec3(0.013, 0.24, 0.333), smoothstep(0.38, 0.5, max(abs(at.x), abs(at.y))));`,
+      );
+    };
+    return m;
+  }
+
+  /** Peint la mer de l'affichage simple, avec sa houle et ses reflets figés. */
+  private bakeSea() {
+    if (!this.light || !this.board) return;
+    this.seaBake ??= new THREE.WebGLRenderTarget(1536, 1536, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.uSea.value = this.seaBake.texture;
+    const quad = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: { uCoast: this.seaUniforms.uCoast, uSpan: this.seaUniforms.uSpan, uCentre: this.seaUniforms.uCentre },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        // La racine garde de la finesse dans les bleus sombres, sur 8 bits.
+        fragmentShader: `varying vec2 vUv; uniform sampler2D uCoast; uniform float uSpan; uniform vec2 uCentre; ${SEA_GLSL}
+          void main() {
+            vec2 at = (vUv - 0.5) * ${SEA_BAKE.toFixed(2)};
+            vec2 p = at * uSpan + uCentre;
+            float s0 = swell(p, 12.0);
+            vec3 up = normalize(vec3(s0 - swell(p + vec2(0.05, 0.0), 12.0), 0.42, s0 - swell(p + vec2(0.0, 0.05), 12.0)));
+            vec3 sun = normalize(vec3(-8.0, 12.0, 5.0));
+            float k = mix(1.0, max(dot(up, sun), 0.0) / sun.y, 0.65);
+            gl_FragColor = vec4(sqrt(clamp(seaColor(p, texture2D(uCoast, at + 0.5).r, 12.0) * k, 0.0, 1.0)), 1.0);
+          }`,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    quad.frustumCulled = false;
+    const scene = new THREE.Scene();
+    scene.add(quad);
+    this.renderer.setRenderTarget(this.seaBake);
+    this.renderer.render(scene, new THREE.Camera());
+    this.renderer.setRenderTarget(null);
+    quad.geometry.dispose();
+    quad.material.dispose();
   }
 
   /** Distance de chaque point de la mer à la terre la plus proche. */
@@ -776,6 +914,7 @@ export class BoardView {
       }
     }
     uCoast.value.needsUpdate = true;
+    this.bakeSea();
   }
 
   private buildPirate() {
@@ -1184,6 +1323,7 @@ export class BoardView {
 
 
   sync(view: GameView) {
+    this.stir();
     this.view = view;
     this.setBoard(view.board);
     this.colors = view.players.map((p) => p.color);
@@ -1294,7 +1434,8 @@ export class BoardView {
       seen.add(key);
       if (this.pieceKeys.has(key)) return;
       const g = make();
-      g.traverse((o) => (o.castShadow = !(o instanceof THREE.Sprite)));
+      // Le contour n'a pas d'ombre à lui : celle de la pièce suffit.
+      g.traverse((o) => (o.castShadow = o instanceof THREE.Mesh && o.material !== RIMS.light && o.material !== RIMS.dark));
       g.position.set(x, TOP, z);
       this.addPiece(key, g);
     };
@@ -1467,11 +1608,13 @@ export class BoardView {
   /** Repère visé, en attente de confirmation. */
   private aim: number | null = null;
   setAim(id: number | null) {
+    this.stir();
     this.aim = id;
   }
 
   /** `color` : repères, choisie pour ressortir ; `piece` : celle des pièces du joueur. */
   setMode(mode: Mode, color = '#ffb938', piece = color) {
+    this.stir();
     this.showGhost(null);
     this.pieceColor = piece;
     this.mode = mode;
@@ -1552,12 +1695,14 @@ export class BoardView {
   }
 
   selectTile(id: number | null) {
+    this.stir();
     this.selectedTile = id;
   }
 
   // ───────────────────── Événements animés ─────────────────────
 
   playEvents(events: GameEvent[], view: GameView) {
+    this.stir();
     // Rien ne dévoile le résultat avant que les dés de l'interface s'arrêtent.
     const wait = !this.calm && events.some((e) => e.type === 'roll') ? 600 : 0;
     for (const ev of events) {
@@ -1696,6 +1841,7 @@ export class BoardView {
   }
 
   private resize() {
+    this.stir();
     const w = this.el.clientWidth;
     const h = this.el.clientHeight;
     if (!w || !h) return;
@@ -1716,6 +1862,7 @@ export class BoardView {
   }
 
   private onMove = (e: PointerEvent) => {
+    this.stir();
     const r = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   };
@@ -1778,7 +1925,14 @@ export class BoardView {
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now();
+    this.gauge(now);
+    // Au repos : une image par seconde en affichage simple (un dessin de port peut arriver en retard),
+    // et 30 par seconde sur un téléphone, où la mer et les oiseaux n'en demandent pas plus.
+    const busy = this.tweens.length > 0 || now < this.busyUntil || !!this.down;
+    if (!busy && now - this.lastDraw < (this.light ? 1000 : this.touch ? 30 : 0)) return;
+    this.lastDraw = now;
     const t = this.clock.getElapsedTime();
+    const still = this.calm || this.light;
 
     // Interpolations en cours.
     this.tweens = this.tweens.filter((tw) => {
@@ -1793,7 +1947,7 @@ export class BoardView {
     });
 
     // Survol.
-    const hit = this.down ? null : this.pick();
+    const hit = this.down ? null : busy ? this.pick() : this.hovered;
     if (hit !== this.hovered) {
       this.hovered = hit;
       this.renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
@@ -1803,11 +1957,11 @@ export class BoardView {
     this.tiles.forEach((obj, i) => {
       // Les numéros restent droits quand on tourne autour du plateau.
       if (obj.token) (obj.token.userData.face as THREE.Mesh).rotation.z = facing;
-      if (obj.mist && !this.calm) {
+      if (obj.mist && !still) {
         obj.mist.position.y = TOP + Math.sin(t * 0.7 + i * 1.3) * 0.02;
         obj.mist.rotation.y = Math.sin(t * 0.22 + i) * 0.09;
       }
-      if (obj.sails && !this.calm) obj.sails.rotation.z = -t * obj.sails.userData.spin;
+      if (obj.sails && !still) obj.sails.rotation.z = -t * obj.sails.userData.spin;
       const robberable = this.mode.kind === 'robber' && this.mode.tiles.includes(i);
       const target = i === this.selectedTile || (robberable && i === this.aim) ? 0.2 : i === hoverTile && (this.mode.kind === 'none' || robberable) ? 0.14 : robberable ? 0.05 : 0;
       obj.hover += (target - obj.hover) * 0.18;
@@ -1817,7 +1971,7 @@ export class BoardView {
     // Marqueurs qui respirent ; la pièce apparaît à l'endroit visé.
     const spotted = this.aim ?? (hit && (hit.userData.kind === 'vertex' || hit.userData.kind === 'edge') ? (hit.userData.id as number) : null);
     this.showGhost(spotted !== null && this.markers.children.length ? { kind: this.mode.kind, id: spotted } : null);
-    const beat = this.calm ? 0 : Math.sin(t * 4);
+    const beat = still ? 0 : Math.sin(t * 4);
     for (const m of this.markers.children) {
       if (m.userData.still) continue;
       const on = m.userData.id === spotted;
@@ -1833,12 +1987,12 @@ export class BoardView {
     }
 
     // Vagues et bateaux.
-    if (!this.calm) {
+    if (!still) {
       this.seaUniforms.uTime.value = t;
       this.gulls.update(t);
     }
     for (const b of this.boats) {
-      if (b.userData.phase === undefined) continue;
+      if (still || b.userData.phase === undefined) continue;
       b.position.y = 0.02 + Math.sin(t * 1.4 + b.userData.phase) * 0.025;
       b.rotation.z = Math.sin(t * 1.1 + b.userData.phase) * 0.05;
     }
@@ -1846,7 +2000,7 @@ export class BoardView {
     // Cases à choisir : leur contour respire, et le pion se montre là où il irait.
     const picking = this.mode.kind === 'robber' ? this.mode : null;
     const eyed = picking ? (this.aim ?? (picking.tiles.includes(hoverTile) ? hoverTile : null)) : null;
-    const breath = this.calm ? 0.9 : 0.82 + Math.sin(t * 3.4) * 0.18;
+    const breath = still ? 0.9 : 0.82 + Math.sin(t * 3.4) * 0.18;
     for (const { id, ring, edge } of this.rings) {
       // La mer compte beaucoup de cases : leur contour reste discret.
       const o = id === eyed ? 1 : (eyed === null ? breath : 0.3) * (this.board!.tiles[id].terrain === 'sea' ? 0.4 : 1);
@@ -1863,7 +2017,7 @@ export class BoardView {
     // Il suit sa case quand elle se soulève, et flotte tant qu'il attend d'être déplacé.
     if (!this.robberFlying && this.robberTile >= 0) {
       const lift = this.tiles[this.robberTile]?.lift.position.y ?? 0;
-      const goal = ON_TOKEN + lift + (picking?.carry ? 0.16 + (this.calm ? 0 : Math.sin(t * 3.4) * 0.06) : 0);
+      const goal = ON_TOKEN + lift + (picking?.carry ? 0.16 + (still ? 0 : Math.sin(t * 3.4) * 0.06) : 0);
       this.robber.position.y += (goal - this.robber.position.y) * 0.18;
     }
 
@@ -1891,7 +2045,10 @@ export class BoardView {
     for (const p of this.pieces.children) if (p.userData.faces) p.rotation.y = facing;
 
     // Les ombres coûtent un second rendu du décor : au repos, une image sur trois suffit.
-    this.renderer.shadowMap.needsUpdate = this.tweens.length > 0 || this.frame++ % 3 === 0;
+    // Pendant qu'on tourne la vue, l'affichage simple baisse la finesse ; elle revient dès qu'on s'arrête.
+    if (this.light) this.setRatio(now < this.turningUntil ? 1 : 1.5);
+    this.frame++;
+    this.renderer.shadowMap.needsUpdate = this.light ? !busy || (this.tweens.length > 0 && this.frame % 2 === 0) : this.tweens.length > 0 || this.frame % 3 === 0;
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   };

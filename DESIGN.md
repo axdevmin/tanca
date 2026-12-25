@@ -94,3 +94,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 
 ## Sons
 Tous fabriqués par `src/client/sound.ts` (aucun fichier audio, donc aucune licence). Au fond : la mer, quelques mouettes et un kalimba doux qui se tait régulièrement. Par-dessus : du bois pour les constructions et les dés, des notes de kalimba pour les gains (une par carte) et « à toi », du métal pour pièces et chevaliers, des sons graves pour la brume et les Barbares. Les coups des autres sont plus discrets. Coupé par défaut ; le haut-parleur de l'en-tête l'allume, et l'appareil s'en souvient.
+
+## Affichage simple
+
+Pour les téléphones qui peinent : même plateau, mêmes couleurs, mais la mer est une image fixe, sans oiseaux, nuages ni fumée, et rien n'est redessiné tant que rien ne bouge (une image par seconde au repos). Il s'active seul quand le plateau descend durablement sous 25 images par seconde ; le bouton « Affichage simple / complet » du menu l'emporte toujours, et le choix est gardé par appareil (`src/client/display.ts`). Un nouveau décor animé doit s'éteindre dans `BoardView.setLight`.

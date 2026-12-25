@@ -1,3 +1,4 @@
+import { simpleDisplay } from './display';
 import { useEffect, useRef, useState } from 'react';
 import type { RoomSummary } from '../shared/api';
 import type { GameView } from '../shared/types';
@@ -20,7 +21,7 @@ async function draw(view: GameView): Promise<string | null> {
   document.body.append(box);
   let board: BoardView | null = null;
   try {
-    board = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} });
+    board = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, simpleDisplay());
     board.sync(view);
     // Les pièces se posent et les dessins des ports se chargent.
     for (let i = 0; i < 12; i++) {

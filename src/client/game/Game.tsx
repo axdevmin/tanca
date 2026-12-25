@@ -11,6 +11,7 @@ import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, sourceOf, type Mode } from './board3d';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
+import { chooseDisplay, reportSlow, simpleDisplay } from '../display';
 import { keepShot } from '../shots';
 import { changesFor, cuesFor, enterGame, setSound, sing, soundOn } from '../sound';
 import { Journal } from './Journal';
@@ -77,6 +78,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   // ───── Plateau 3D ─────
   const boardEl = useRef<HTMLDivElement>(null);
   const boardView = useRef<BoardView | null>(null);
+  const [simple, setSimple] = useState(simpleDisplay);
   const handlers = useRef({ onVertex: (_: number, _t?: boolean) => {}, onEdge: (_: number, _t?: boolean) => {}, onTile: (_: number, _t?: boolean) => {} });
 
   useEffect(() => {
@@ -84,7 +86,13 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
       onVertex: (id, t) => handlers.current.onVertex(id, t),
       onEdge: (id, t) => handlers.current.onEdge(id, t),
       onTile: (id, t) => handlers.current.onTile(id, t),
-    });
+    }, simpleDisplay());
+    bv.onSlow = () => {
+      if (!reportSlow()) return;
+      bv.setLight(true);
+      setSimple(true);
+      notify('Affichage simplifié pour rester fluide. Tu peux revenir en arrière dans le menu.');
+    };
     bv.onSelectTile = setSelectedTile;
     bv.onMoved = setMoved;
     boardView.current = bv;
@@ -438,6 +446,16 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   const local = pushSupport() === 'no' && 'Notification' in window && Notification.permission === 'default';
   const bell = me !== null && view.phase !== 'ended' && (pushSupport() !== 'no' || local);
   const told = pushOn(room.id);
+  const looks = {
+    icon: 'leaf',
+    label: simple ? 'Affichage complet' : 'Affichage simple',
+    go: () => {
+      chooseDisplay(!simple);
+      boardView.current?.setLight(!simple);
+      setSimple(!simple);
+      notify(simple ? 'Affichage complet : mer animée, oiseaux et fumée.' : 'Affichage simple : plus fluide, et la batterie dure plus longtemps.');
+    },
+  };
   const speaker = { icon: sound ? 'sound' : 'soundOff', label: sound ? 'Couper le son' : 'Activer le son', go: toggleSound };
   const quick = [
     speaker,
@@ -457,6 +475,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
           },
         ]
       : []),
+    looks,
   ];
 
   return (

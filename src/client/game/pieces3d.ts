@@ -5,16 +5,29 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const box = (x: number, y: number, z: number, r = 0.012) => new RoundedBoxGeometry(x, y, z, 2, Math.min(r, x / 2.1, y / 2.1, z / 2.1));
+/** Un seul pan d’arrondi : à cette taille, davantage ne se voit pas et triple le poids des maisons. */
+export const box = (x: number, y: number, z: number, r = 0.012) => new RoundedBoxGeometry(x, y, z, 1, Math.min(r, x / 2.1, y / 2.1, z / 2.1));
 
 /** Une couleur unie, ou une couleur calculée en chaque point de la forme (dégradés, neige, strates). */
 export type Paint = THREE.ColorRepresentation | ((x: number, y: number, z: number) => THREE.Color);
+
+/** Donne un index à une forme qui n'en a pas, pour pouvoir la fusionner avec celles qui en ont un. */
+export function indexed(g: THREE.BufferGeometry) {
+  if (!g.index) {
+    const n = g.getAttribute('position').count;
+    const ids = new Uint32Array(n);
+    for (let i = 0; i < n; i++) ids[i] = i;
+    g.setIndex(new THREE.BufferAttribute(ids, 1));
+  }
+  return g;
+}
 
 export class Kit {
   private parts: THREE.BufferGeometry[] = [];
 
   add(geo: THREE.BufferGeometry, color: Paint, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    // L'index est gardé : les sommets partagés ne sont calculés qu'une fois.
+    const g = indexed(geo.clone());
     g.deleteAttribute('uv');
     const n = g.getAttribute('position').count;
     const a = new Float32Array(n * 3);
@@ -35,7 +48,7 @@ export class Kit {
   }
 
   include(g: THREE.BufferGeometry) {
-    this.parts.push(g);
+    this.parts.push(indexed(g));
   }
 }
 

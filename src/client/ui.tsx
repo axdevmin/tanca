@@ -22,6 +22,7 @@ const PATHS: Record<string, ReactNode> = {
   chat: <path d="M4 5h16v11H11l-4 4v-4H4zM8 9h8M8 12h5" />,
   sound: <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />,
   soundOff: <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5" />,
+  leaf: <path d="M5 19C4 10 9 5 20 4.5 20 15 15 20 7 17.5M5 19c2-5 5-8 9-9.5" />,
   bellOff: <path d="M6 16V11a6 6 0 0 1 .9-3.2M10 5.3A6 6 0 0 1 18 11v3.5M16 18H4.5L6 16M10 20.5h4M4 4l16 16" />,
   bell: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4" />,
   chevron: <path d="M7 10l5 5 5-5" />,
