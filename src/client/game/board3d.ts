@@ -16,6 +16,8 @@ import { asteroids, blackHole, deadStar, domeMesh, flame, groundGlow, heavens, l
 import { Rng } from '../../shared/board';
 import { decorate as decorateSpring, gateMesh, homeMesh, loopMesh, Petals, SPA_TINT, SPRING_TINTS, stationMesh as gareMesh, trackMesh, Train, Volcano } from './hanami3d';
 import { cleanMesh, COAL_FLUE, coalMesh, lighthouseMesh, oldPlant } from './energies3d';
+import { archMesh, decorate as decoratePlains, DUST, pennant, PLAINS_TINTS, Tumbleweeds, wagonMesh } from './crossing3d';
+import { eastShore } from '../../shared/crossing';
 import { slopes } from '../../shared/hanami';
 import { SMOG_MAX } from '../../shared/energies';
 import { isSite } from '../../shared/space';
@@ -765,7 +767,7 @@ export class BoardView {
     const side = narrow ? x1 - x0 > (z1 - z0) * 1.15 : (this.space || !!this.view?.hanami) && z1 - z0 > (x1 - x0) * 1.15;
     this.side = side;
     // Hanami, sur téléphone : la carte tient entre la consigne et la dernière nouvelle.
-    if (narrow && this.view?.hanami) {
+    if (narrow && (this.view?.hanami || this.view?.crossing)) {
       const px = 1 / Math.max(1, this.el.clientHeight);
       free.cy -= (92 - 52) * px;
       free.h -= (92 + 52) * px;
@@ -777,6 +779,8 @@ export class BoardView {
       [[1.3, 0], [-1.3, 0], [0.65, 1.1], [-0.65, 1.1], [0.65, -1.1], [-0.65, -1.1]].map(([dx, dz]) => new THREE.Vector3(t.x + dx, TOP, t.y + dz)),
     );
     for (const p of this.board?.ports ?? []) points.push(...(narrow ? [-0.72, 0.72] : [-0.5, 0.5]).map((d) => new THREE.Vector3(berth(p).ship.x + (side ? 0 : d), TOP, berth(p).ship.z + (side ? d : 0))));
+    // Grande traversée : l'arche du Bout du monde est au large.
+    if (this.view?.crossing) for (const d of [-0.5, 0.5]) points.push(new THREE.Vector3(x1 + 0.75, TOP + 0.9, (z0 + z1) / 2 + d));
     // Constellations : on vole aussi dans la bande de vide, elle doit rester à l'écran.
     if (this.space) points.push(...(this.board?.vertices ?? []).map((q) => new THREE.Vector3(q.x, TOP, q.y)));
     // Dichotomie sur la distance, puis recentrage de ce que la perspective décale.
@@ -1126,7 +1130,7 @@ export class BoardView {
     if (this.space) return this.buildPlanet(id, terrain, num, pirates);
     const tile = this.board!.tiles[id];
     const spring = !!this.view?.hanami;
-    const pal = (spring && (tile.spring ? SPA_TINT : SPRING_TINTS[terrain])) || PALETTE[terrain];
+    const pal = (spring && (tile.spring ? SPA_TINT : SPRING_TINTS[terrain])) || (this.view?.crossing && PLAINS_TINTS[terrain]) || PALETTE[terrain];
     const group = new THREE.Group();
     const lift = new THREE.Group();
     group.add(lift);
@@ -1246,6 +1250,7 @@ export class BoardView {
       if (!tile.volcano && !tile.spring) for (const o of parent.children) if (o.castShadow && o.position.y > TOP && o.position.length() > 0.45) o.scale.multiplyScalar(0.84);
       return;
     }
+    if (this.view?.crossing && decoratePlains(this.board!.tiles[id], add, spots, this.side)) return;
     const y0 = TOP + 0.015;
     switch (terrain) {
       case 'forest': {
@@ -1485,6 +1490,7 @@ export class BoardView {
     if (view.space) this.syncFleet(view, seen);
     if (view.hanami) this.syncSpring(view, seen);
     if (view.energy) this.syncEnergy(view, seen);
+    if (view.crossing) this.syncCrossing(view, seen);
     for (const [key, obj] of this.pieceKeys) {
       if (!seen.has(key)) {
         this.pieces.remove(obj);
@@ -1682,6 +1688,155 @@ export class BoardView {
       tag.position.set(this.side ? 0.62 : 0, TOP + 0.16, this.side ? 0 : 0.6);
       obj.lift.add(tag);
     }
+  }
+
+  // ───────────────────── Grande traversée ─────────────────────
+
+  private weeds: Tumbleweeds | null = null;
+  private arch: THREE.Object3D | null = null;
+  private rolling = new Set<number>();
+
+  /** Place d'un convoi : sur l'intersection, ou devant la maison qui l'occupe ; plusieurs convois s'y rangent. */
+  private campOf(view: GameView, p: number) {
+    const all = view.crossing!.convoys;
+    const v = view.board.vertices[all[p].at];
+    const mates = Object.keys(all).map(Number).filter((o) => all[o].at === v.id);
+    const built = !!view.buildings[v.id];
+    if (mates.length < 2 && !built) return new THREE.Vector3(v.x, TOP + 0.03, v.y);
+    const i = mates.indexOf(p) - (mates.length - 1) / 2;
+    const [across, front] = [i * 0.46, built ? 0.4 : 0];
+    return new THREE.Vector3(v.x + (this.side ? front : across), TOP + 0.03, v.y + (this.side ? -across : front));
+  }
+
+  private syncCrossing(view: GameView, seen: Set<string>) {
+    const x = view.crossing!;
+    const { board } = view;
+    for (const p of Object.keys(x.convoys).map(Number)) {
+      const key = `w${p}`;
+      seen.add(key);
+      const at = this.campOf(view, p);
+      const old = this.pieceKeys.get(key);
+      if (old) {
+        if (!this.rolling.has(p)) old.position.copy(at);
+        continue;
+      }
+      const g = new THREE.Group();
+      const m = wagonMesh(this.colors[p]);
+      outline(m, this.colors[p], 1.6);
+      m.rotation.y = this.side ? -1.2 : 0.35;
+      g.add(m);
+      g.scale.setScalar(1.3);
+      g.position.copy(at);
+      this.addPiece(key, g);
+    }
+    // Chaque bourg montre ce qu'il attend, et les fanions de ceux qui l'ont livré.
+    for (const t of board.tiles) {
+      if (!t.town) continue;
+      const list = x.delivered[t.id];
+      const done = view.me !== null && list.includes(view.me);
+      const key = `b${t.id}:${done}:${this.side}`;
+      seen.add(key);
+      if (!this.pieceKeys.has(key)) {
+        const g = new THREE.Group();
+        const tag = textSprite(done ? '✓' : '', done ? '#3f7d35' : '#33281f', { bg: done ? '#dfeed2' : '#fffaf0', size: done ? 0.25 : 0.36, art: t.town.wants });
+        this.keepLegible(tag, done ? 16 : 23);
+        // Au milieu de la place, là où les autres cases ont leur numéro.
+        tag.position.y = 0.2;
+        tag.material.depthTest = false;
+        tag.renderOrder = 0.4;
+        g.add(tag);
+        g.position.set(t.x, TOP, t.y);
+        this.addPiece(key, g, true);
+      }
+      list.forEach((p, i) => {
+        const flag = `f${t.id}:${p}`;
+        seen.add(flag);
+        if (this.pieceKeys.has(flag)) return;
+        const m = pennant(this.colors[p], i === 0);
+        const g = new THREE.Group();
+        g.add(m);
+        g.userData.faces = true;
+        g.scale.setScalar(1.25);
+        const across = -0.3 + i * 0.2;
+        g.position.set(t.x + (this.side ? 0.56 : across), TOP, t.y + (this.side ? -across : 0.56));
+        this.addPiece(flag, g);
+      });
+    }
+    if (!this.arch) {
+      const shore = eastShore(board).map((v) => board.vertices[v]);
+      const z = shore.reduce((n, v) => n + v.y, 0) / shore.length;
+      this.arch = archMesh();
+      this.arch.position.set(Math.max(...shore.map((v) => v.x)) + 0.55, -0.02, z);
+      this.arch.scale.setScalar(1.15);
+      this.weeds = new Tumbleweeds(board.tiles.filter((t) => t.start && (t.terrain === 'pasture' || t.terrain === 'desert')).slice(0, 4));
+      this.weeds.group.visible = !this.light && !this.calm;
+      this.world.add(this.arch, this.weeds.group);
+    }
+    this.arch.rotation.y = Math.PI / 2 + (this.side ? 0 : 0.45);
+    const end = `e${x.east}`;
+    seen.add(end);
+    if (!this.pieceKeys.has(end)) {
+      const g = new THREE.Group();
+      g.position.copy(this.arch.position);
+      if (x.east === null) {
+        const tag = textSprite('2 pts', '#33281f', { bg: '#fffaf0', size: 0.28 });
+        this.keepLegible(tag, 18);
+        tag.position.y = 1.55;
+        g.add(tag);
+      } else {
+        const m = pennant(this.colors[x.east], true);
+        m.scale.setScalar(1.8);
+        m.position.y = 1.1;
+        g.add(m);
+        g.userData.faces = true;
+      }
+      this.addPiece(end, g, true);
+    }
+  }
+
+  /** Le chariot suit la route, cahote un peu et soulève la poussière. */
+  private drive(view: GameView, p: number, path: number[]) {
+    const g = this.pieceKeys.get(`w${p}`);
+    if (!g || path.length < 2) return;
+    const spots = path.map((v) => new THREE.Vector3(view.board.vertices[v].x, TOP + 0.07, view.board.vertices[v].y));
+    spots.push(this.campOf(view, p));
+    const cart = g.children[0];
+    this.rolling.add(p);
+    let puffs = 0;
+    this.tween(
+      this.calm ? 1 : 620 * (path.length - 1) + 200,
+      (k) => {
+        const x = easeInOut(k) * (spots.length - 1);
+        const i = Math.min(spots.length - 2, Math.floor(x));
+        const [a, b] = [spots[i], spots[i + 1]];
+        g.position.lerpVectors(a, b, x - i);
+        if (a.distanceTo(b) > 0.5) cart.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+        cart.position.y = this.calm ? 0 : Math.abs(Math.sin(x * 11)) * 0.016;
+        if (!this.calm && !this.light && k < 0.95 && x * 5 > puffs) {
+          puffs++;
+          this.puff(g.position.x, g.position.z);
+        }
+      },
+      () => {
+        this.rolling.delete(p);
+        cart.position.y = 0;
+      },
+    );
+  }
+
+  private puff(x: number, z: number) {
+    const m = mistPuff(0.5);
+    m.material.color.set(DUST);
+    m.position.set(x, TOP + 0.08, z);
+    this.fx.add(m);
+    this.tween(900, (k) => {
+      m.scale.setScalar(0.12 + k * 0.42);
+      m.position.y = TOP + 0.08 + k * 0.16;
+      m.material.opacity = 0.5 * (1 - k);
+    }, () => {
+      m.removeFromParent();
+      m.material.dispose();
+    });
   }
 
   // ───────────────────── Énergies ─────────────────────
@@ -1946,7 +2101,7 @@ export class BoardView {
     outline(g, color);
     if (this.space) g.add(groundGlow(color));
     // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
-    g.rotation.y = (kind === 'settlement' && !this.space ? -0.55 : 0) + (this.view?.hanami && this.side ? Math.PI / 2 : 0);
+    g.rotation.y = (kind === 'settlement' && !this.space ? -0.55 : 0) + ((this.view?.hanami || this.view?.crossing) && this.side ? Math.PI / 2 : 0);
     g.scale.setScalar((this.view?.hanami ? 1.22 : this.space ? (kind === 'city' ? 1.2 : 1.4) : BUILDING_SCALE[kind]) * (this.space ? 1 : PIECE));
     g.position.set(v.x, TOP, v.y);
     return g;
@@ -2127,6 +2282,18 @@ export class BoardView {
       } else if (ev.type === 'track') {
         const [a, b] = [view.board.tiles[ev.from], view.board.tiles[ev.to]];
         this.ripple((a.x + b.x) / 2, (a.y + b.y) / 2, view.players[ev.player].color);
+      } else if (ev.type === 'convoy') this.drive(view, ev.player, ev.path);
+      else if (ev.type === 'deliver') {
+        const t = view.board.tiles[ev.tile];
+        const go = 700;
+        this.floatText(ev.first ? '+2 points' : '+1 point', view.players[ev.player].color, t.x, t.y, go);
+        this.ripple(t.x, t.y, view.players[ev.player].color);
+      } else if (ev.type === 'toll') {
+        const c = view.board.vertices[view.crossing!.convoys[ev.from].at];
+        this.floatText('Péage : +1 carte', view.players[ev.to].color, c.x, c.y, 200);
+      } else if (ev.type === 'east') {
+        const v = view.board.vertices[ev.at];
+        this.floatText('Bout du monde ! +2 points', view.players[ev.player].color, v.x, v.y, 900);
       } else if (ev.type === 'plant') {
         const v = view.board.vertices[ev.at];
         this.ripple(v.x, v.y, view.players[ev.player].color);
@@ -2340,7 +2507,7 @@ export class BoardView {
     const was = this.side;
     if (!this.moved) this.resetCamera(false);
     // Hanami : le décor se range selon l'endroit d'où on regarde.
-    if (this.side !== was && this.view?.hanami && this.tiles.length) {
+    if (this.side !== was && (this.view?.hanami || this.view?.crossing) && this.tiles.length) {
       this.boardKey = this.weather = '';
       this.sync(this.view);
       this.settle();
@@ -2558,6 +2725,7 @@ export class BoardView {
       l.sprite.scale.set(l.w * k, l.h * k, 1);
     }
     this.smoke.update(t, unit * this.renderer.getPixelRatio());
+    if (!still) this.weeds?.update(t);
     if (this.phare) {
       this.soot.update(t, unit * this.renderer.getPixelRatio());
       this.soot.points.visible = !still && this.soot.lit;

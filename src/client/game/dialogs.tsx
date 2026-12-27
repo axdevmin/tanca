@@ -18,7 +18,8 @@ import {
 import { Cost, Icon, Modal, Stepper, Swatch } from '../ui';
 import { BUSY_LINE, RAIL_MIN, SMOKE_MAX, SPRING_HAND } from '../../shared/hanami';
 import { CLEAR_MIN, POWER_MAX, POWER_PRICE, SMOG_AFTER, SMOG_MAX } from '../../shared/energies';
-import { inEnergies } from '../skin';
+import { CONVOY_FED, CONVOY_LOAD, CONVOY_STEPS, CROSSING_ROADS, EAST_POINTS } from '../../shared/crossing';
+import { inCrossing, inEnergies } from '../skin';
 import { devHelp, devName, inHanami, inSpace, label } from '../skin';
 
 type Act = (a: Action) => Promise<Ack>;
@@ -468,12 +469,26 @@ const ENERGY_RULES: [string, string][] = [
   ['Le 7 et la brume', 'Sur un 7, ceux qui ont plus de 7 cartes en défaussent la moitié. Le joueur déplace la brume, qui bloque une case, et vole une carte à un voisin.'],
 ];
 
+const CROSSING_RULES: [string, string][] = [
+  ['Le but', 'Atteindre 14 points pendant ton tour. Colonie 1, ville 2, bourg livré 2 si tu es le premier, 1 sinon, Bout du monde 2, route la plus longue 2, armée la plus puissante 2, carte point de victoire 1.'],
+  ['Mise en place', 'Tout le monde part de l’ouest. Chacun pose une colonie et une route, puis, dans l’ordre inverse, une seconde colonie et une seconde route. Ton convoi attend devant ta première colonie.'],
+  ['Ton tour', 'Lance les dés : chaque case portant ce numéro produit 1 ressource par colonie voisine et 2 par ville. Ensuite, construis, roule et échange dans l’ordre que tu veux.'],
+  ['Construire', `Route : 1 bois seulement, et tu en as ${CROSSING_ROADS}. Elle part de ton réseau, ou de l’endroit où se trouve ton convoi. Colonie : bois + argile + laine + blé. Ville : 2 blé + 3 minerai. Carte développement : laine + blé + minerai.`],
+  ['Découvrir', 'L’est est sous la brume. La première route qui touche une case la dévoile et rapporte une ressource de cette case.'],
+  ['Le convoi', `Il roule sur les routes, les tiennes et celles des autres : ${CONVOY_STEPS} par tour, en une ou plusieurs fois. Pour 1 blé, ${CONVOY_FED} de plus, une fois par tour.`],
+  ['Charger', `Le convoi porte ${CONVOY_LOAD} ressources de ta main. On le charge dans une de tes colonies ou villes de l’ouest, ou à un relais : une de tes colonies ou villes au bord d’un bourg.`],
+  ['Livrer', 'Chaque bourg attend une ressource précise. Dès que ton convoi le touche avec elle, la livraison est faite. Une seule par bourg et par joueur.'],
+  ['Le péage', 'Rouler sur la route d’un autre joueur lui donne une carte, une seule fois par tour et par joueur. Le jeu prend la ressource que tu as en plus grand nombre.'],
+  ['Le Bout du monde', `Le premier convoi à toucher la côte est gagne ${EAST_POINTS} points.`],
+  ['Le 7 et la brume', 'Sur un 7, ceux qui ont plus de 7 cartes en main en défaussent la moitié ; le chargement du convoi est à l’abri. Le joueur déplace la brume, qui bloque une case, et vole une carte à un voisin.'],
+];
+
 export function RulesDialog({ onClose }: { onClose: () => void }) {
-  if (inSpace() || inHanami() || inEnergies())
+  if (inSpace() || inHanami() || inEnergies() || inCrossing())
     return (
-      <Modal title={inSpace() ? 'Règles de Constellations' : inHanami() ? 'Règles d’Hanami' : 'Règles d’Énergies'} onClose={onClose} wide>
+      <Modal title={inSpace() ? 'Règles de Constellations' : inHanami() ? 'Règles d’Hanami' : inCrossing() ? 'Règles de la Grande traversée' : 'Règles d’Énergies'} onClose={onClose} wide>
         <div className="rules">
-          {(inSpace() ? SPACE_RULES : inHanami() ? HANAMI_RULES : ENERGY_RULES).map(([title, text]) => (
+          {(inSpace() ? SPACE_RULES : inHanami() ? HANAMI_RULES : inCrossing() ? CROSSING_RULES : ENERGY_RULES).map(([title, text]) => (
             <p key={title} style={{ margin: 0 }}>
               <strong>{title}.</strong> {text}
             </p>

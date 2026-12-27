@@ -4,7 +4,7 @@ import type { RoomSummary } from '../shared/api';
 import { ownWorld, SCENARIOS } from '../shared/scenarios';
 import type { ScenarioId } from '../shared/types';
 
-export type ModeKey = 'base' | 'stars' | 'hanami' | 'energies' | 'ck' | 'isles';
+export type ModeKey = 'base' | 'stars' | 'hanami' | 'energies' | 'crossing' | 'ck' | 'isles';
 
 export const ISLES = ['shores', 'fourIslands', 'unknown'] as const satisfies readonly ScenarioId[];
 
@@ -15,6 +15,7 @@ export const MODES: { key: ModeKey; name: string; line: string; max: number; pic
   { key: 'stars', name: 'Constellations', line: 'Tes vaisseaux explorent l’espace et fondent des bases.', max: 4, pick: 'stars' },
   { key: 'hanami', name: 'Hanami', line: 'Un train à construire ensemble, sous un volcan, entre les cerisiers.', max: 4, pick: 'hanami' },
   { key: 'energies', name: 'Énergies', line: 'Charbon, vent ou soleil : fais du courant sans faire monter la mer.', max: 4, pick: 'energies' },
+  { key: 'crossing', name: 'Grande traversée', line: 'Mène ton convoi vers l’est, de bourg en bourg, sur les routes de tous.', max: 4, pick: 'crossing' },
 ];
 
 type Choice = { ck: boolean; scenario: RoomSummary['scenario'] | '' };

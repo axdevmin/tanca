@@ -5,10 +5,10 @@ import type { GameEvent, GameView } from '../shared/types';
 
 export type Effect =
   | 'dice' | 'gain' | 'road' | 'settlement' | 'city' | 'ship' | 'wall' | 'knight' | 'card' | 'coins'
-  | 'robber' | 'reveal' | 'horn' | 'drums' | 'lost' | 'offer' | 'turn' | 'win' | 'end' | 'fly' | 'chase' | 'upgrade' | 'rail' | 'train' | 'smoke' | 'eruption' | 'plant' | 'flood';
+  | 'robber' | 'reveal' | 'horn' | 'drums' | 'lost' | 'offer' | 'turn' | 'win' | 'end' | 'fly' | 'chase' | 'upgrade' | 'rail' | 'train' | 'smoke' | 'eruption' | 'plant' | 'flood' | 'cart' | 'bell' | 'crate';
 
 /** Ambiance : l'espace n'a ni vagues ni oiseaux, Hanami a sa propre musique. */
-export type Mood = 'space' | 'hanami' | 'energies' | null;
+export type Mood = 'space' | 'hanami' | 'energies' | 'crossing' | null;
 
 export interface Cue {
   effect: Effect;
@@ -36,6 +36,11 @@ export function cuesFor(events: GameEvent[], me: number | null, calm = false): C
     else if (e.type === 'fly' || e.type === 'chase' || e.type === 'upgrade') out.push({ effect: e.type, at: e.type === 'chase' ? 0.5 : 0, level });
     else if (e.type === 'track') out.push({ effect: 'rail', at: 0.1, level });
     else if (e.type === 'station') out.push({ effect: 'train', at: 0.45, level: 1 });
+    else if (e.type === 'convoy') out.push({ effect: 'cart', at: 0, level });
+    else if (e.type === 'load') out.push({ effect: 'crate', at: 0, level });
+    else if (e.type === 'deliver') out.push({ effect: 'bell', at: 0.6, level: 1 });
+    else if (e.type === 'toll') out.push({ effect: 'coins', at: 0.15, level });
+    else if (e.type === 'east') out.push({ effect: 'drums', at: 0.9, level: 1 });
     else if (e.type === 'plant') out.push({ effect: 'plant', at: 0.1, level });
     else if (e.type === 'flood') out.push({ effect: 'flood', at: after + 0.3, level: 1 });
     else if (e.type === 'smog' && !events.some((x) => x.type === 'plant' || x.type === 'flood')) out.push({ effect: 'smoke', at: after, level: 0.8 });
@@ -79,6 +84,7 @@ export class Synth {
   private nextGull = 0;
   private spring = false;
   private current = false;
+  private trail = false;
 
   constructor(readonly ctx: BaseAudioContext) {
     const limit = ctx.createDynamicsCompressor();
@@ -218,6 +224,19 @@ export class Synth {
         for (const [d, l] of [[0.1, 0.16], [0.34, 0.5]]) for (const f of [740, 932]) this.tone('triangle', f, t + d, l + 0.2, this.env(t + d, 0.05, 0.03, l, to));
         [74, 79, 81, 86].forEach((m, i) => this.pluck(m, t + 1 + i * 0.13, 0.18, to, 1.6));
         break;
+      case 'cart':
+        // Sabots au pas et bois qui grince.
+        for (let i = 0; i < 9; i++) this.wood(t + i * 0.16 + (i % 2) * 0.03, i % 2 ? 340 : 290, i % 2 ? 0.13 : 0.19, to, 0.04);
+        this.hiss(t, 1.5, 'bandpass', 420, 2.2, this.env(t, 0.35, 0.3, 1.1, to), 620);
+        break;
+      case 'crate':
+        for (const d of [0, 0.15, 0.29]) this.wood(t + d, 150 + d * 160, 0.32, to, 0.1);
+        break;
+      case 'bell':
+        // La cloche du bourg, puis trois notes claires.
+        for (const d of [0, 0.42]) this.metal(t + d, 660, 0.2, to, 1.5);
+        [74, 78, 81].forEach((m, i) => this.pluck(m, t + 0.7 + i * 0.1, 0.18, to, 1.5));
+        break;
       case 'plant':
         // Deux coups de clé, puis la machine qui prend son élan.
         for (const d of [0, 0.14]) this.metal(t + d, 620 + d * 900, 0.12, to, 0.22);
@@ -332,6 +351,7 @@ export class Synth {
     const space = mood === 'space';
     this.spring = mood === 'hanami';
     this.current = mood === 'energies';
+    this.trail = mood === 'crossing';
     this.nextBar = t + 2;
     // Dans l'espace : ni vagues ni oiseaux, la musique seule.
     this.nextGull = space ? Infinity : t + 9;
@@ -385,6 +405,7 @@ export class Synth {
   private measure(t: number, len: number, k: number) {
     if (this.spring) return this.breeze(t, len, k);
     if (this.current) return this.turbine(t, len, k);
+    if (this.trail) return this.trek(t, len, k);
     const [bass, ...chord] = [[48, 64, 67, 72], [45, 64, 69, 72], [41, 65, 69, 72], [43, 62, 67, 71]][k % 4];
     // Nappe chaude, à peine audible.
     const pad = this.gain(0, this.bed);
@@ -395,6 +416,22 @@ export class Synth {
     this.pluck(bass + 12, t, 0.06, this.bed, 2.4);
     const scale = [...chord, ...chord.map((m) => m + 12)];
     for (let i = 1; i < 8; i++) if (Math.random() < (i % 2 ? 0.32 : 0.62)) this.pluck(scale[Math.floor(Math.random() * scale.length)], t + (i * len) / 8 + Math.random() * 0.03, 0.028 + Math.random() * 0.022, this.bed, 1.9);
+  }
+
+  /** Grande traversée : pas tranquille à la basse, et une mélodie qui prend le temps, sur cinq notes. */
+  private trek(t: number, len: number, k: number) {
+    const bass = [43, 48, 43, 50][k % 4];
+    const pad = this.env(t, 0.022, len * 0.35, len * 0.9, this.bed);
+    for (const m of [bass, bass + 7]) this.tone('triangle', hz(m), t, len * 1.3, pad);
+    for (let i = 0; i < 8; i++) this.wood(t + (i * len) / 8, i % 2 ? 210 : 165, i % 2 ? 0.008 : 0.014, this.bed, 0.06);
+    for (let i = 0; i < 4; i++) this.pluck(bass + (i % 2 ? 19 : 12), t + (i * len) / 4, 0.034, this.bed, 1.4);
+    const scale = [67, 69, 71, 74, 76, 79];
+    let at = 1 + (k % 4);
+    for (let i = 0; i < 5; i++) {
+      if (Math.random() < 0.35) continue;
+      at = Math.max(0, Math.min(5, at + Math.round(Math.random() * 3 - 1.5)));
+      this.pluck(scale[at], t + ((i * 1.5 + 0.5) * len) / 8, 0.036, this.bed, 2.4);
+    }
   }
 
   /** Énergies : un arpège régulier qui tourne comme une hélice, sur une nappe claire. */

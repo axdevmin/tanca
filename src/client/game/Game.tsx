@@ -14,6 +14,8 @@ import { hanamiPoints, slopes, SPRING_HAND, TRACK_COST, trackOptions, tracksOf }
 import { VolcanoBadge } from './hanami';
 import { CLEAR_MIN, PLANT_COST, plantsOf, plantSpots, POWER_MAX, POWER_PRICE, SWITCH_COST } from '../../shared/energies';
 import { EnergyBadge, PowerDialog } from './energies';
+import { convoyStops, townsOf } from '../../shared/crossing';
+import { ConvoyBadge, ConvoyDialog } from './crossing';
 import { artOf, label, setSkin, terrainLabel } from '../skin';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
@@ -53,7 +55,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   const space = view.space;
   const hanami = view.hanami;
   const energy = view.energy;
-  const world = space ? 'space' : hanami ? 'hanami' : energy ? 'energies' : null;
+  const world = space ? 'space' : hanami ? 'hanami' : energy ? 'energies' : view.crossing ? 'crossing' : null;
+  const crossing = view.crossing;
   setSkin(world);
   useEffect(() => () => setSkin(null), []);
   const costs = costsOf(view);
@@ -65,7 +68,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
 
   const [build, setBuild] = useState<BuildKind | null>(null);
   const [panel, setPanel] = useState<null | 'cards' | 'city' | 'stats'>(null);
-  const [modal, setModal] = useState<null | 'trade' | 'rules' | 'power'>(null);
+  const [modal, setModal] = useState<null | 'trade' | 'rules' | 'power' | 'convoy'>(null);
   const [victims, setVictims] = useState<{ tile: number; list: number[] } | null>(null);
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
@@ -137,6 +140,32 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
           onPick: (at) => {
             const ship = ready.find((x) => x.at === at)!;
             setPick({ title: 'Où voler ?', hint: 'Touche un des ronds.', kind: 'vertex', go: 'Voler ici', options: flightsOf(view, ship), onPick: (to) => void run({ type: 'flyShip', ship: ship.id, to }).then(() => setPick(null)) });
+          },
+        };
+    }
+    // Grande traversée : toucher son convoi le fait rouler.
+    if (view.crossing && myTurn && me !== null && view.phase === 'main' && view.rolled && !view.pending) {
+      const stops = convoyStops(view, me, view.players[me].resourceCount);
+      if (stops.length)
+        return {
+          title: 'Ton convoi peut rouler',
+          hint: 'Touche-le pour choisir l’étape.',
+          kind: 'vertex',
+          high: true,
+          step: true,
+          idle: true,
+          options: [view.crossing.convoys[me].at],
+          onPick: () => {
+            const owners = [...new Set(stops.flatMap((x) => x.tolls))].map((o) => view.players[o].name);
+            setPick({
+              title: 'Où rouler ?',
+              hint: owners.length ? `Péage : 1 carte à ${owners.join(' ou ')} pour passer sur ses routes.` : 'Touche un des ronds.',
+              kind: 'vertex',
+              high: true,
+              go: 'Rouler ici',
+              options: stops.map((x) => x.v),
+              onPick: (to) => void run({ type: 'moveConvoy', to }).then(() => setPick(null)),
+            });
           },
         };
     }
@@ -699,6 +728,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         {view.ck && <BarbarianBadge view={view} />}
         {hanami && <VolcanoBadge view={view} onTell={notify} />}
         {energy && <EnergyBadge view={view} onTell={notify} onSpend={() => setModal('power')} />}
+        {crossing && <ConvoyBadge view={view} onOpen={() => setModal('convoy')} />}
         {tile && (
           <div className="floating tile-info">
             <strong>{terrainLabel(tile)}</strong>
@@ -710,6 +740,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             )}
             {tile.id === view.robber && <span className="muted"> · {space ? 'trou noir' : 'sous la brume'}</span>}
             {hanami && tile.station && <span className="muted"> · gare de {tile.station}, {hanami.open.includes(tile.id) ? 'ouverte' : 'pas encore reliée'}</span>}
+            {crossing && tile.town && <span className="muted"> · attend {label(tile.town.wants).toLowerCase()}{crossing.delivered[tile.id].length ? ` · livré par ${crossing.delivered[tile.id].map((p) => view.players[p].name).join(', ')}` : ', pas encore livré'}</span>}
             {tile.flooded && <span className="muted"> · sous la mer, ne produit plus</span>}
             {tile.spring && <span className="muted"> · colonie voisine : {SPRING_HAND} cartes gardées sur un 7</span>}
             {hanami?.ash && tile.number && slopes(view.board).some((t) => t.id === tile.id) && <span className="muted"> · sous les cendres</span>}
@@ -901,6 +932,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                 ...(view.longestRoad?.player === i ? [space ? `Grand explorateur, ${view.longestRoad.length} systèmes` : hanami ? `Maître du rail, ${view.longestRoad.length} tronçons` : `Route ${view.longestRoad.length}`] : []),
                 ...(view.largestArmy?.player === i ? [space ? 'Escorte' : 'Armée'] : []),
                 ...(view.ck ? ckTitles(view, i) : []),
+                ...(crossing && townsOf(view.board).some((t) => crossing.delivered[t.id].includes(i)) ? [((n) => `${n} bourg${n > 1 ? 's livrés' : ' livré'}`)(townsOf(view.board).filter((t) => crossing.delivered[t.id].includes(i)).length)] : []),
+                ...(crossing?.east === i ? ['Bout du monde'] : []),
                 ...(energy?.clear?.player === i ? [`Ciel clair, ${energy.clear.size} centrales`] : []),
                 ...(hanami && hanamiPoints(view, i) > 0 ? [`Chef de ${hanamiPoints(view, i)} gare${hanamiPoints(view, i) > 1 ? 's' : ''}`] : []),
                 ...(space?.medals[i] ? [`${space.medals[i]} repaire${space.medals[i] > 1 ? 's' : ''} de pirates`] : []),
@@ -923,6 +956,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                     <span title="Cartes ressource">{p.resourceCount} carte{p.resourceCount > 1 ? 's' : ''}</span>
                     {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title={space ? 'Cartes mission' : 'Cartes développement'}>{p.devCount} {space ? 'mission' : 'dév.'}</span>}
                     {p.knights > 0 && <span title={space ? 'Patrouilles jouées' : 'Chevaliers joués'}>{p.knights} {space ? 'patr.' : 'chev.'}</span>}
+                    {crossing?.convoys[i] && <span title="Chargement du convoi">convoi : {crossing.convoys[i].load.length ? crossing.convoys[i].load.map((r) => label(r).toLowerCase()).join(', ') : 'vide'}</span>}
                     {energy && <span title="Centrales propres, à charbon, et courant en réserve">{plantsOf(energy, i, 'clean').length} propre{plantsOf(energy, i, 'clean').length > 1 ? 's' : ''} · {plantsOf(energy, i, 'coal').length} charbon · {energy.power[i] ?? 0} courant{(energy.power[i] ?? 0) > 1 ? 's' : ''}</span>}
                     {hanami && <span title="Tronçons de rail posés">{tracksOf(hanami, i)} rail{tracksOf(hanami, i) > 1 ? 's' : ''}</span>}
                     {space && <span title="Niveaux">moteurs {space.engines[i] ?? 0} · boucliers {space.shields[i] ?? 0}</span>}
@@ -940,6 +974,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         <Feed view={view} me={me} chat={chat} say={say} />
       </aside>
 
+      {crossing && modal === 'convoy' && <ConvoyDialog view={view} can={canBuild} run={run} onClose={() => setModal(null)} />}
       {energy && modal === 'power' && me !== null && <PowerDialog view={view} can={canBuild} onClose={() => setModal(null)} onPick={(resource) => void run({ type: 'spendPower', resource }).then(() => setModal(null))} />}
       <CkDialogs view={view} run={run} />
       {goldNeed !== undefined && <GoldDialog view={view} need={goldNeed} act={act} />}

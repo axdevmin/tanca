@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { CARDS, PLAYER_COLORS, type GameView, type LogEntry } from '../../shared/types';
-import { artOf, inEnergies, inHanami, inSpace, label } from '../skin';
+import { artOf, inCrossing, inEnergies, inHanami, inSpace, label } from '../skin';
 
 /** Couleur d'un nom sur fond clair : la teinte du joueur, assez foncée pour se lire. Le blanc se lit dans un cadre. */
 /** Couleurs des joueurs, foncées pour rester lisibles en texte sur le volet transparent. */
@@ -29,9 +29,10 @@ const SPACE_PICTURES: [RegExp, string][] = [
   [/carte|joue «|pioch|volée/, 'card'],
 ];
 const HANAMI_PICTURES: [RegExp, string][] = [[/rail|Le train/, 'rail'], [/volcan|cendres/, 'volcano'], ...PICTURES];
+const CROSSING_PICTURES: [RegExp, string][] = [[/Bout du monde/, 'arch'], [/ livre /, 'town'], [/convoi|attelage|péage/, 'convoy'], ...PICTURES];
 const ENERGY_PICTURES: [RegExp, string][] = [[/centrale propre|Ciel clair/, 'wind'], [/charbon/, 'coal'], [/courant/, 'power'], [/pollution|marée/, 'smog'], ...PICTURES];
 /** Ce qu'il ne faut pas manquer : points gagnés, vols, attaques, victoire. */
-const BIG = /\+\d+ points?|vole une carte|volée|prend 2 cartes|la plus longue|la plus puissante|barbares attaquent|remporte|redevient une colonie|découvre un système|chasse les pirates|devient Grand explorateur|devient Maître du rail|chef de gare|éruption|Grande marée|titre Ciel clair/;
+const BIG = /\+\d+ points?|vole une carte|volée|prend 2 cartes|la plus longue|la plus puissante|barbares attaquent|remporte|redevient une colonie|découvre un système|chasse les pirates|devient Grand explorateur|devient Maître du rail|chef de gare|éruption|Grande marée|titre Ciel clair|Bout du monde| livre /;
 
 /** Noms à la couleur du joueur, ressources avec leur image. */
 function rich(text: string, view: GameView): ReactNode[] {
@@ -103,7 +104,7 @@ function Line({ l, view, me, time }: { l: LogEntry; time: string; view: GameView
         <span>{rich(l.text, view)}</span>
       </>
     );
-  const picture = (inSpace() ? SPACE_PICTURES : inHanami() ? HANAMI_PICTURES : inEnergies() ? ENERGY_PICTURES : PICTURES).find(([re]) => re.test(l.text))?.[1];
+  const picture = (inSpace() ? SPACE_PICTURES : inHanami() ? HANAMI_PICTURES : inEnergies() ? ENERGY_PICTURES : inCrossing() ? CROSSING_PICTURES : PICTURES).find(([re]) => re.test(l.text))?.[1];
   return (
     <>
       <span className={`pic ${picture === 'card' ? '' : 'plain'}`}>{picture && <img src={artOf(picture)} alt="" />}</span>

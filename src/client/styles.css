@@ -308,6 +308,21 @@ p { margin: 0; text-wrap: pretty; }
 .smog-badge.high .gauge i { background: #d9542b; }
 .power-badge.ready { background: #fff0b8; }
 .game.energies .tile-info { right: 86px; max-width: min(300px, calc(100% - 170px)); }
+.convoy-badge { position: absolute; top: 12px; right: 12px; z-index: 2; display: grid; justify-items: center; gap: 4px; width: 82px; padding: 5px 5px 10px; border: 0; cursor: pointer; }
+.convoy-badge > img { width: 58px; height: 38px; object-fit: contain; }
+.convoy-badge .slots { display: flex; gap: 3px; }
+.convoy-badge .slots i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px; background: var(--border-strong); }
+.convoy-badge .slots i:has(img) { background: #fff0b8; }
+.convoy-badge .slots img { width: 19px; height: 19px; object-fit: contain; }
+.towns { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.towns li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.towns li > img { width: 32px; height: 32px; object-fit: contain; }
+.towns li strong, .towns li .muted { display: block; line-height: 1.25; }
+.towns li.done { box-shadow: none; }
+.towns li.done b { color: var(--text-2); }
+.towns .who { display: flex; gap: 4px; }
+.load-title { margin: 6px 0 0; }
+.game.crossing .tile-info { right: 106px; max-width: min(300px, calc(100% - 190px)); }
 .game.hanami .tile-info { top: 92px; right: 12px; max-width: min(300px, calc(100% - 100px)); }
 .tool { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 15px; background: transparent; cursor: pointer; position: relative; }
 .tool:hover { background: var(--hover); }
