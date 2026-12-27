@@ -12,6 +12,8 @@ import { BoardView, sourceOf, type Mode } from './board3d';
 import { flightsOf, MAX_UPGRADE, shipsOf, shipyards, SPACE_COSTS, SPACE_LIMITS, spaceRange } from '../../shared/space';
 import { hanamiPoints, slopes, SPRING_HAND, TRACK_COST, trackOptions, tracksOf } from '../../shared/hanami';
 import { VolcanoBadge } from './hanami';
+import { CLEAR_MIN, PLANT_COST, plantsOf, plantSpots, POWER_MAX, POWER_PRICE, SWITCH_COST } from '../../shared/energies';
+import { EnergyBadge, PowerDialog } from './energies';
 import { artOf, label, setSkin, terrainLabel } from '../skin';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
@@ -50,7 +52,9 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   const view = payload.view;
   const space = view.space;
   const hanami = view.hanami;
-  setSkin(space ? 'space' : hanami ? 'hanami' : null);
+  const energy = view.energy;
+  const world = space ? 'space' : hanami ? 'hanami' : energy ? 'energies' : null;
+  setSkin(world);
   useEffect(() => () => setSkin(null), []);
   const costs = costsOf(view);
   const me = view.me;
@@ -61,7 +65,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
 
   const [build, setBuild] = useState<BuildKind | null>(null);
   const [panel, setPanel] = useState<null | 'cards' | 'city' | 'stats'>(null);
-  const [modal, setModal] = useState<null | 'trade' | 'rules'>(null);
+  const [modal, setModal] = useState<null | 'trade' | 'rules' | 'power'>(null);
   const [victims, setVictims] = useState<{ tile: number; list: number[] } | null>(null);
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
@@ -295,7 +299,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     setSound(!sound);
     setSoundState(!sound);
   };
-  useEffect(() => enterGame(space ? 'space' : hanami ? 'hanami' : null), []);
+  useEffect(() => enterGame(world), []);
   const heard = useRef(view);
   useEffect(() => {
     if (heard.current !== view) sing([...cuesFor(payload.events, me, calm), ...changesFor(heard.current, view)]);
@@ -445,7 +449,37 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         else setPick({ title: 'D’où part-il ?', kind: 'tile', go: 'Partir d’ici', options: starts, onPick: lay });
       },
     });
-  const modeItems = hanami
+  /** Énergies : poser ou convertir une centrale, au pied d'une construction choisie sur le plateau. */
+  const mySpots = energy && me !== null ? plantSpots(view, me) : [];
+  const myCoal = energy && me !== null ? plantsOf(energy, me, 'coal') : [];
+  const myPower = energy && me !== null ? (energy.power[me] ?? 0) : 0;
+  const plantItem = (kind: 'coal' | 'clean') => ({
+    art: kind === 'coal' ? 'coal' : 'wind',
+    label: kind === 'coal' ? 'Centrale à charbon' : 'Centrale propre',
+    note: !mySpots.length ? 'Une par colonie ou ville : toutes en ont une' : kind === 'coal' ? '2 courants par tour, pollution +1' : `1 courant par tour, Ciel clair dès ${CLEAR_MIN}`,
+    cost: PLANT_COST[kind] as Partial<ResMap>,
+    ok: mySpots.length > 0 && afford(hand, PLANT_COST[kind]),
+    go: () => setPick({ title: 'Près de quelle construction ?', kind: 'vertex', high: true, go: 'Poser ici', options: mySpots, onPick: (vertex) => void run({ type: 'buildPlant', vertex, kind }).then(() => setPick(null)) }),
+  });
+  const modeItems = energy
+    ? [
+        plantItem('clean'),
+        plantItem('coal'),
+        ...(myCoal.length
+          ? [
+              {
+                art: 'smog',
+                label: 'Remplacer du charbon',
+                note: 'Par une centrale propre, pollution −1',
+                cost: SWITCH_COST as Partial<ResMap>,
+                ok: afford(hand, SWITCH_COST),
+                go: () => setPick({ title: 'Quelle centrale remplacer ?', kind: 'vertex', high: true, go: 'Remplacer', options: myCoal, onPick: (vertex) => void run({ type: 'cleanPlant', vertex }).then(() => setPick(null)) }),
+              },
+            ]
+          : []),
+        ...(myPower >= POWER_PRICE ? [{ art: 'power', label: 'Dépenser du courant', note: `${POWER_PRICE} contre une ressource, tu en as ${myPower} sur ${POWER_MAX}`, cost: {} as Partial<ResMap>, ok: true, go: () => setModal('power') }] : []),
+      ]
+    : hanami
     ? [
         {
           art: 'rail',
@@ -567,7 +601,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   ];
 
   return (
-    <div className={`game ${space ? 'space' : hanami ? 'hanami' : ''}`}>
+    <div className={`game ${world ?? ''}`}>
       <header className={`g-top ${mine ? 'mine' : ''}`}>
         <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour au hall">
           <Icon name="back" />
@@ -664,10 +698,11 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         )}
         {view.ck && <BarbarianBadge view={view} />}
         {hanami && <VolcanoBadge view={view} onTell={notify} />}
+        {energy && <EnergyBadge view={view} onTell={notify} onSpend={() => setModal('power')} />}
         {tile && (
           <div className="floating tile-info">
             <strong>{terrainLabel(tile)}</strong>
-            {tile.number && (
+            {tile.number && !tile.flooded && (
               <span className="muted">
                 {' '}
                 · {tile.number} · {rollChance(tile.number)} % de chance
@@ -675,6 +710,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             )}
             {tile.id === view.robber && <span className="muted"> · {space ? 'trou noir' : 'sous la brume'}</span>}
             {hanami && tile.station && <span className="muted"> · gare de {tile.station}, {hanami.open.includes(tile.id) ? 'ouverte' : 'pas encore reliée'}</span>}
+            {tile.flooded && <span className="muted"> · sous la mer, ne produit plus</span>}
             {tile.spring && <span className="muted"> · colonie voisine : {SPRING_HAND} cartes gardées sur un 7</span>}
             {hanami?.ash && tile.number && slopes(view.board).some((t) => t.id === tile.id) && <span className="muted"> · sous les cendres</span>}
             {hanami?.rich.includes(tile.id) && <span className="muted"> · prochaine récolte doublée</span>}
@@ -865,6 +901,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                 ...(view.longestRoad?.player === i ? [space ? `Grand explorateur, ${view.longestRoad.length} systèmes` : hanami ? `Maître du rail, ${view.longestRoad.length} tronçons` : `Route ${view.longestRoad.length}`] : []),
                 ...(view.largestArmy?.player === i ? [space ? 'Escorte' : 'Armée'] : []),
                 ...(view.ck ? ckTitles(view, i) : []),
+                ...(energy?.clear?.player === i ? [`Ciel clair, ${energy.clear.size} centrales`] : []),
                 ...(hanami && hanamiPoints(view, i) > 0 ? [`Chef de ${hanamiPoints(view, i)} gare${hanamiPoints(view, i) > 1 ? 's' : ''}`] : []),
                 ...(space?.medals[i] ? [`${space.medals[i]} repaire${space.medals[i] > 1 ? 's' : ''} de pirates`] : []),
               ];
@@ -886,6 +923,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                     <span title="Cartes ressource">{p.resourceCount} carte{p.resourceCount > 1 ? 's' : ''}</span>
                     {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title={space ? 'Cartes mission' : 'Cartes développement'}>{p.devCount} {space ? 'mission' : 'dév.'}</span>}
                     {p.knights > 0 && <span title={space ? 'Patrouilles jouées' : 'Chevaliers joués'}>{p.knights} {space ? 'patr.' : 'chev.'}</span>}
+                    {energy && <span title="Centrales propres, à charbon, et courant en réserve">{plantsOf(energy, i, 'clean').length} propre{plantsOf(energy, i, 'clean').length > 1 ? 's' : ''} · {plantsOf(energy, i, 'coal').length} charbon · {energy.power[i] ?? 0} courant{(energy.power[i] ?? 0) > 1 ? 's' : ''}</span>}
                     {hanami && <span title="Tronçons de rail posés">{tracksOf(hanami, i)} rail{tracksOf(hanami, i) > 1 ? 's' : ''}</span>}
                     {space && <span title="Niveaux">moteurs {space.engines[i] ?? 0} · boucliers {space.shields[i] ?? 0}</span>}
                   </div>
@@ -902,6 +940,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         <Feed view={view} me={me} chat={chat} say={say} />
       </aside>
 
+      {energy && modal === 'power' && me !== null && <PowerDialog view={view} can={canBuild} onClose={() => setModal(null)} onPick={(resource) => void run({ type: 'spendPower', resource }).then(() => setModal(null))} />}
       <CkDialogs view={view} run={run} />
       {goldNeed !== undefined && <GoldDialog view={view} need={goldNeed} act={act} />}
       {discardNeed !== undefined && <DiscardDialog view={view} need={discardNeed} act={act} />}

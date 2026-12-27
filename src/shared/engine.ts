@@ -3,7 +3,8 @@
 // pour savoir où proposer de construire.
 
 import { generateBoard, Rng } from './board';
-import { generateScenarioBoard, isLand, isSea, SCENARIOS } from './scenarios';
+import { ownWorld, generateScenarioBoard, isLand, isSea, SCENARIOS } from './scenarios';
+import { energyMain, energyNextTurn, energyPoints, energySeven, initEnergy } from './energies';
 import { bathes, byTrain, hanamiMain, hanamiNextTurn, hanamiPoints, harvest, initHanami, railRate, volcanoSeven } from './hanami';
 import { foundable, generateSpaceBoard, HYPER_BONUS, initSpace, launch, shipsOf, SPACE_COSTS, SPACE_DEV_LABEL, SPACE_LIMITS, spaceLabel, spaceMain, spaceNextTurn, spacePoints } from './space';
 import { CK_COSTS, ckAutoRespond, ckEndTurn, ckMain, ckPickFrom, ckPlaceKnight, ckPoints, ckRate, ckRespond, ckRoll, initCk } from './ck';
@@ -23,6 +24,7 @@ import {
   type GameView,
   type PlayerView,
   type ResMap,
+  type EnergyState,
   type HanamiState,
   type SpaceState,
   type Resource,
@@ -159,11 +161,12 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
     log: [],
     fateDeck: cfg.dice === 'deck' ? shuffleFate(rng) : null,
     specialBuild: null,
-    ...(cfg.scenario && cfg.scenario !== 'stars' && cfg.scenario !== 'hanami' ? { ships: {}, pirate, shipMoved: false, newShips: [], homeIslands: {} } : {}),
+    ...(cfg.scenario && !ownWorld(cfg.scenario) ? { ships: {}, pirate, shipMoved: false, newShips: [], homeIslands: {} } : {}),
   };
   if (cfg.ck) initCk(state, rng);
   if (cfg.scenario === 'stars') initSpace(state);
   if (cfg.scenario === 'hanami') initHanami(state);
+  if (cfg.scenario === 'energies') initEnergy(state);
   state.rng = rng.state;
   if (cfg.gentle) log(state, now, 'Brume clémente : elle épargne les joueurs qui n’ont que leurs points de départ.');
   log(state, now, `La partie commence. Ordre : ${state.players.map((p) => p.name).join(', ')}.`);
@@ -184,6 +187,7 @@ export interface BoardLike {
   ck?: Pick<CkState, 'knights'>;
   space?: SpaceState;
   hanami?: HanamiState;
+  energy?: EnergyState;
 }
 
 /** Pièce adverse (bâtiment ou chevalier) qui coupe les routes. */
@@ -375,10 +379,11 @@ export function publicPoints(
     ck?: Pick<CkState, 'metropolis' | 'defender' | 'vpCards' | 'merchant'>;
     space?: Pick<SpaceState, 'medals'>;
     hanami?: Pick<HanamiState, 'masters'>;
+    energy?: Pick<EnergyState, 'clear'>;
   },
   player: number,
 ): number {
-  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player) + spacePoints(s, player) + hanamiPoints(s, player);
+  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player) + spacePoints(s, player) + hanamiPoints(s, player) + energyPoints(s, player);
   for (const b of Object.values(s.buildings)) if (b.owner === player) pts += b.kind === 'city' ? 2 : 1;
   if (s.longestRoad?.player === player) pts += 2;
   if (s.largestArmy?.player === player) pts += 2;
@@ -670,6 +675,7 @@ function doMain(ctx: Ctx, action: Action) {
   if (s.ck && ckMain(ctx, action)) return;
   if (s.space && spaceMain(ctx, action)) return;
   if (s.hanami && hanamiMain(ctx, action)) return;
+  if (s.energy && energyMain(ctx, action)) return;
 
   switch (action.type) {
     case 'placeRoad': {
@@ -817,6 +823,7 @@ function doRoll(ctx: Ctx) {
     });
     log(s, now, `${name(s, player)} fait 7 : ${s.space ? 'le trou noir se réveille' : 'la brume se lève'}.`, { player });
     volcanoSeven(ctx);
+    energySeven(ctx);
     if (Object.keys(amounts).length) {
       s.pending = { kind: 'discard', amounts };
       log(s, now, `${Object.keys(amounts).map((i) => name(s, Number(i))).join(', ')} doi${Object.keys(amounts).length > 1 ? 'vent' : 't'} défausser la moitié de sa main.`);
@@ -828,7 +835,7 @@ function doRoll(ctx: Ctx) {
     return;
   }
 
-  const tiles = s.board.tiles.filter((t) => t.number === sum && t.id !== s.robber && !t.hidden && harvest(s, t) > 0);
+  const tiles = s.board.tiles.filter((t) => t.number === sum && t.id !== s.robber && !t.hidden && !t.flooded && harvest(s, t) > 0);
   const owed: Record<number, Partial<ResMap>> = {};
   for (const t of tiles) {
     const res = TERRAIN_RESOURCE[t.terrain];
@@ -1091,6 +1098,7 @@ function startNextTurn(ctx: Ctx, next: number) {
   s.devPlayedThisTurn = false;
   spaceNextTurn(s);
   hanamiNextTurn(s);
+  energyNextTurn(s);
   if (s.ships) {
     s.shipMoved = false;
     s.newShips = [];

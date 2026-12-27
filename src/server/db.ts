@@ -1,3 +1,4 @@
+import type { ScenarioId } from '../shared/types';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -18,7 +19,7 @@ export interface RoomRow {
   board: 'random' | 'classic' | 'small';
   vp: number;
   dice: 'dice' | 'deck';
-  scenario: 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami' | null;
+  scenario: ScenarioId | null;
   /** Cités et Remparts (0 ou 1). */
   ck: number;
   /** Brume clémente (0 ou 1). */

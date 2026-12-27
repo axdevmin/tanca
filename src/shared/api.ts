@@ -1,4 +1,4 @@
-import type { GameEvent, GameView } from './types';
+import type { GameEvent, GameView, ScenarioId } from './types';
 
 export interface SeatInfo {
   idx: number;
@@ -21,7 +21,7 @@ export interface RoomSummary {
   board: 'random' | 'classic' | 'small';
   vp: number;
   dice: 'dice' | 'deck';
-  scenario: 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami' | null;
+  scenario: ScenarioId | null;
   /** Protégé par un mot de passe. */
   locked: boolean;
   /** Extension Cités et Remparts. */

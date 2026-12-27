@@ -65,7 +65,7 @@ export interface CkState {
 
 export type Terrain = 'forest' | 'hills' | 'pasture' | 'fields' | 'mountains' | 'desert' | 'sea' | 'gold' | 'fog';
 /** Scénarios de l'extension Archipel. */
-export type ScenarioId = 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami';
+export type ScenarioId = 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami' | 'energies';
 export type DevCard = 'knight' | 'victory' | 'roadBuilding' | 'yearOfPlenty' | 'monopoly';
 
 export interface Tile {
@@ -88,6 +88,8 @@ export interface Tile {
   station?: string;
   volcano?: boolean;
   spring?: boolean;
+  /** Énergies : case recouverte par la mer, elle ne produit plus. */
+  flooded?: boolean;
   /** Les six sommets, dans l'ordre des coins (0° puis tous les 60°). */
   vertices: number[];
   edges: number[];
@@ -164,6 +166,16 @@ export interface HanamiState {
   ash: boolean;
   /** Cases dont la prochaine récolte est doublée. */
   rich: number[];
+}
+
+/** Énergies : une centrale par colonie ou ville, rangées par sommet. */
+export interface EnergyState {
+  plants: Record<number, { owner: number; kind: 'coal' | 'clean' }>;
+  /** Courant en réserve de chaque joueur. */
+  power: Record<number, number>;
+  smog: number;
+  /** Ciel clair : le plus de centrales propres. */
+  clear: { player: number; size: number } | null;
 }
 
 export interface Building {
@@ -297,6 +309,7 @@ export interface GameState {
   /** Constellations. */
   space?: SpaceState;
   hanami?: HanamiState;
+  energy?: EnergyState;
   /** Partie en pause : chrono, bots et coups arrêtés. */
   paused?: { at: number; by: number } | null;
 }
@@ -314,6 +327,10 @@ export type Action =
   | { type: 'upgrade'; kind: 'engine' | 'shield' }
   // ───── Hanami ─────
   | { type: 'layTrack'; from: number; to: number }
+  // ───── Énergies ─────
+  | { type: 'buildPlant'; vertex: number; kind: 'coal' | 'clean' }
+  | { type: 'cleanPlant'; vertex: number }
+  | { type: 'spendPower'; resource: Resource }
   | { type: 'buildCity'; vertex: number }
   | { type: 'buyDev' }
   | { type: 'playDev'; card: Exclude<DevCard, 'victory'>; resources?: Resource[]; resource?: Resource }
@@ -360,6 +377,9 @@ export type GameEvent =
   | { type: 'upgrade'; kind: 'engine' | 'shield'; player: number }
   | { type: 'track'; from: number; to: number; player: number }
   | { type: 'station'; tile: number; player: number }
+  | { type: 'plant'; at: number; kind: 'coal' | 'clean'; player: number }
+  | { type: 'smog'; level: number }
+  | { type: 'flood'; tile: number }
   | { type: 'volcano'; smoke: number; ash: boolean }
   | { type: 'event'; event: Track | 'barbarian'; red: number }
   | { type: 'barbarians'; won: boolean }

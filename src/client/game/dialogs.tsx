@@ -17,6 +17,8 @@ import {
 } from '../../shared/types';
 import { Cost, Icon, Modal, Stepper, Swatch } from '../ui';
 import { BUSY_LINE, RAIL_MIN, SMOKE_MAX, SPRING_HAND } from '../../shared/hanami';
+import { CLEAR_MIN, POWER_MAX, POWER_PRICE, SMOG_AFTER, SMOG_MAX } from '../../shared/energies';
+import { inEnergies } from '../skin';
 import { devHelp, devName, inHanami, inSpace, label } from '../skin';
 
 type Act = (a: Action) => Promise<Ack>;
@@ -452,12 +454,26 @@ const HANAMI_RULES: [string, string][] = [
   ['Le 7 et la brume', `Sur un 7, ceux qui ont plus de 7 cartes en défaussent la moitié. Une colonie au bord d’une source chaude permet d’en garder ${SPRING_HAND}. Le joueur déplace la brume, qui bloque une case, et vole une carte à un voisin.`],
 ];
 
+const ENERGY_RULES: [string, string][] = [
+  ['Le but', 'Atteindre 10 points pendant ton tour. Colonie 1, ville 2, Ciel clair 2, route la plus longue 2, armée la plus puissante 2, carte point de victoire 1.'],
+  ['Mise en place', 'Chacun pose une colonie et une route, puis, dans l’ordre inverse, une seconde colonie et une seconde route. La seconde colonie rapporte une ressource de chaque case voisine.'],
+  ['Ton tour', 'Lance les dés : chaque case portant ce numéro produit 1 ressource par colonie voisine et 2 par ville. Ensuite, construis et échange dans l’ordre que tu veux.'],
+  ['Construire', 'Route : bois + argile. Colonie : bois + argile + laine + blé, à deux intersections au moins de toute autre. Ville : 2 blé + 3 minerai. Carte développement : laine + blé + minerai.'],
+  ['Les centrales', 'Une seule par colonie ou ville. Charbon : bois + argile, 2 courants par tour. Centrale propre : minerai + laine + blé, 1 courant par tour. Au bord de la mer c’est une éolienne, dans les terres des panneaux solaires : l’effet est le même.'],
+  ['Le courant', `Tu le reçois au début de ton tour et tu en gardes ${POWER_MAX} au plus. ${POWER_PRICE} courants valent une ressource au choix, autant de fois que tu peux payer.`],
+  ['La pollution', `La jauge est commune. Chaque centrale à charbon posée la fait monter de 1. Sur un 7, elle monte encore de 1 par joueur qui a du charbon.`],
+  ['La grande marée', `À ${SMOG_MAX}, la mer recouvre une case côtière, celle qu’entourent le plus de centrales à charbon. Elle ne produit plus de toute la partie. La jauge redescend à ${SMOG_AFTER}.`],
+  ['Se convertir', 'Pour minerai + laine, une de tes centrales à charbon devient propre et la pollution baisse de 1.'],
+  ['Ciel clair', `Le plus de centrales propres, à partir de ${CLEAR_MIN} : 2 points. Il faut dépasser pour prendre le titre.`],
+  ['Le 7 et la brume', 'Sur un 7, ceux qui ont plus de 7 cartes en défaussent la moitié. Le joueur déplace la brume, qui bloque une case, et vole une carte à un voisin.'],
+];
+
 export function RulesDialog({ onClose }: { onClose: () => void }) {
-  if (inSpace() || inHanami())
+  if (inSpace() || inHanami() || inEnergies())
     return (
-      <Modal title={inSpace() ? 'Règles de Constellations' : 'Règles d’Hanami'} onClose={onClose} wide>
+      <Modal title={inSpace() ? 'Règles de Constellations' : inHanami() ? 'Règles d’Hanami' : 'Règles d’Énergies'} onClose={onClose} wide>
         <div className="rules">
-          {(inSpace() ? SPACE_RULES : HANAMI_RULES).map(([title, text]) => (
+          {(inSpace() ? SPACE_RULES : inHanami() ? HANAMI_RULES : ENERGY_RULES).map(([title, text]) => (
             <p key={title} style={{ margin: 0 }}>
               <strong>{title}.</strong> {text}
             </p>

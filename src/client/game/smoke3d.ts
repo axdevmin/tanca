@@ -9,7 +9,10 @@ export class Smoke {
   readonly points: THREE.Points;
   private uniforms = { uTime: { value: 0 }, uScale: { value: 1 } };
 
-  constructor() {
+  /** Au moins une cheminée fume. */
+  lit = false;
+
+  constructor(color = '#fffaf2', size = 1) {
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       transparent: true,
@@ -28,14 +31,14 @@ export class Smoke {
           // Même avance que les pièces, sinon leur toit la cacherait.
           vec4 front = projectionMatrix * vec4(mv.xy, mv.z + ${LIFT.toFixed(2)}, 1.0);
           gl_Position.z = front.z / front.w * gl_Position.w;
-          gl_PointSize = (0.07 + k * 0.17) * uScale / -mv.z;
+          gl_PointSize = (0.07 + k * 0.17) * ${size.toFixed(2)} * uScale / -mv.z;
           vAlpha = smoothstep(0.0, 0.14, k) * (1.0 - k) * 0.62;
         }`,
       fragmentShader: `
         varying float vAlpha;
         void main() {
           float d = length(gl_PointCoord - 0.5) * 2.0;
-          gl_FragColor = vec4(1.0, 0.975, 0.94, vAlpha * smoothstep(1.0, 0.15, d));
+          gl_FragColor = vec4(${new THREE.Color(color).toArray().map((c) => c.toFixed(3)).join(', ')}, vAlpha * smoothstep(1.0, 0.15, d));
           #include <colorspace_fragment>
         }`,
     });
@@ -59,7 +62,7 @@ export class Smoke {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('phase', new THREE.Float32BufferAttribute(phase, 1));
     this.points.geometry = g;
-    this.points.visible = flues.length > 0;
+    this.lit = this.points.visible = flues.length > 0;
   }
 
   /** `scale` : pixels par unité à une distance de 1. */

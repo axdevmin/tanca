@@ -5,10 +5,10 @@ import type { GameEvent, GameView } from '../shared/types';
 
 export type Effect =
   | 'dice' | 'gain' | 'road' | 'settlement' | 'city' | 'ship' | 'wall' | 'knight' | 'card' | 'coins'
-  | 'robber' | 'reveal' | 'horn' | 'drums' | 'lost' | 'offer' | 'turn' | 'win' | 'end' | 'fly' | 'chase' | 'upgrade' | 'rail' | 'train' | 'smoke' | 'eruption';
+  | 'robber' | 'reveal' | 'horn' | 'drums' | 'lost' | 'offer' | 'turn' | 'win' | 'end' | 'fly' | 'chase' | 'upgrade' | 'rail' | 'train' | 'smoke' | 'eruption' | 'plant' | 'flood';
 
 /** Ambiance : l'espace n'a ni vagues ni oiseaux, Hanami a sa propre musique. */
-export type Mood = 'space' | 'hanami' | null;
+export type Mood = 'space' | 'hanami' | 'energies' | null;
 
 export interface Cue {
   effect: Effect;
@@ -36,6 +36,9 @@ export function cuesFor(events: GameEvent[], me: number | null, calm = false): C
     else if (e.type === 'fly' || e.type === 'chase' || e.type === 'upgrade') out.push({ effect: e.type, at: e.type === 'chase' ? 0.5 : 0, level });
     else if (e.type === 'track') out.push({ effect: 'rail', at: 0.1, level });
     else if (e.type === 'station') out.push({ effect: 'train', at: 0.45, level: 1 });
+    else if (e.type === 'plant') out.push({ effect: 'plant', at: 0.1, level });
+    else if (e.type === 'flood') out.push({ effect: 'flood', at: after + 0.3, level: 1 });
+    else if (e.type === 'smog' && !events.some((x) => x.type === 'plant' || x.type === 'flood')) out.push({ effect: 'smoke', at: after, level: 0.8 });
     else if (e.type === 'volcano') out.push({ effect: e.ash ? 'eruption' : 'smoke', at: after, level: 1 });
     else if (e.type === 'reveal' && !out.some((c) => c.effect === 'reveal')) out.push({ effect: 'reveal', at: 0.3, level });
     else if (e.type === 'robber') out.push({ effect: 'robber', at: 0, level: e.victim === me ? 1 : level });
@@ -75,6 +78,7 @@ export class Synth {
   private nextBar = 0;
   private nextGull = 0;
   private spring = false;
+  private current = false;
 
   constructor(readonly ctx: BaseAudioContext) {
     const limit = ctx.createDynamicsCompressor();
@@ -214,6 +218,18 @@ export class Synth {
         for (const [d, l] of [[0.1, 0.16], [0.34, 0.5]]) for (const f of [740, 932]) this.tone('triangle', f, t + d, l + 0.2, this.env(t + d, 0.05, 0.03, l, to));
         [74, 79, 81, 86].forEach((m, i) => this.pluck(m, t + 1 + i * 0.13, 0.18, to, 1.6));
         break;
+      case 'plant':
+        // Deux coups de clé, puis la machine qui prend son élan.
+        for (const d of [0, 0.14]) this.metal(t + d, 620 + d * 900, 0.12, to, 0.22);
+        this.tone('triangle', 98, t + 0.24, 1.1, this.env(t + 0.24, 0.12, 0.3, 0.75, to), 196);
+        [71, 76, 83].forEach((m, i) => this.pluck(m, t + 0.55 + i * 0.09, 0.15, to, 1.3));
+        break;
+      case 'flood':
+        // La mer enfle, puis se couche sur la côte.
+        this.hiss(t, 2.4, 'lowpass', 260, 0.6, this.env(t, 1.25, 0.9, 1.4, to), 1100);
+        this.hiss(t + 0.9, 1.6, 'bandpass', 1500, 0.6, this.env(t + 0.9, 0.5, 0.15, 1.3, to), 500);
+        [57, 53, 50].forEach((m, i) => this.pluck(m, t + 0.2 + i * 0.4, 0.22, to, 2));
+        break;
       case 'smoke':
         this.hiss(t, 1.2, 'lowpass', 180, 0.8, this.env(t, 0.8, 0.3, 0.8, to), 420);
         this.pluck(46, t + 0.1, 0.2, to, 1.6);
@@ -315,6 +331,7 @@ export class Synth {
   startSea(t = this.ctx.currentTime, mood: Mood = null) {
     const space = mood === 'space';
     this.spring = mood === 'hanami';
+    this.current = mood === 'energies';
     this.nextBar = t + 2;
     // Dans l'espace : ni vagues ni oiseaux, la musique seule.
     this.nextGull = space ? Infinity : t + 9;
@@ -367,6 +384,7 @@ export class Synth {
 
   private measure(t: number, len: number, k: number) {
     if (this.spring) return this.breeze(t, len, k);
+    if (this.current) return this.turbine(t, len, k);
     const [bass, ...chord] = [[48, 64, 67, 72], [45, 64, 69, 72], [41, 65, 69, 72], [43, 62, 67, 71]][k % 4];
     // Nappe chaude, à peine audible.
     const pad = this.gain(0, this.bed);
@@ -377,6 +395,16 @@ export class Synth {
     this.pluck(bass + 12, t, 0.06, this.bed, 2.4);
     const scale = [...chord, ...chord.map((m) => m + 12)];
     for (let i = 1; i < 8; i++) if (Math.random() < (i % 2 ? 0.32 : 0.62)) this.pluck(scale[Math.floor(Math.random() * scale.length)], t + (i * len) / 8 + Math.random() * 0.03, 0.028 + Math.random() * 0.022, this.bed, 1.9);
+  }
+
+  /** Énergies : un arpège régulier qui tourne comme une hélice, sur une nappe claire. */
+  private turbine(t: number, len: number, k: number) {
+    const [bass, ...chord] = [[45, 64, 69, 71], [41, 64, 65, 69], [48, 64, 67, 71], [43, 62, 67, 69]][k % 4];
+    const pad = this.env(t, 0.024, len * 0.4, len * 0.85, this.bed);
+    for (const m of [bass, bass + 7, chord[1] - 12]) this.tone('triangle', hz(m), t, len * 1.3, pad);
+    this.pluck(bass + 12, t, 0.05, this.bed, 2.6);
+    const turn = [chord[0], chord[1], chord[2], chord[1]];
+    for (let i = 0; i < 12; i++) if (Math.random() < 0.82) this.pluck(turn[i % 4] + (k % 2 && i > 5 ? 12 : 0), t + (i * len) / 12, i % 3 ? 0.02 : 0.034, this.bed, 1.2);
   }
 
   /** Hanami : peu de notes, sur cinq degrés, comme des cordes pincées qui se répondent. */

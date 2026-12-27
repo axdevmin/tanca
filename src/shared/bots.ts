@@ -28,6 +28,7 @@ import {
   validRoads,
   validSettlements,
 } from './engine';
+import { CLEAR_MIN, PLANT_COST, plantsOf, plantSpots, POWER_PRICE, SMOG_MAX, SWITCH_COST } from './energies';
 import { near, sectionTo, TRACK_COST, trackOptions } from './hanami';
 import { isLand, isSea } from './scenarios';
 import { flightMap, flightsOf, isSite, MAX_UPGRADE, shipsOf, shipyards, SPACE_COSTS, SPACE_LIMITS, spaceRange, stepsLeft } from './space';
@@ -438,6 +439,11 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
     }
   }
 
+  if (s.energy && !special) {
+    const a = energyMove(s, p, level, rng, can);
+    if (a) return a;
+  }
+
   // Constructions, par ordre de priorité.
   if (can(COSTS.city) && pieces.cities < LIMITS.city) {
     const options = validCities(s, p);
@@ -478,6 +484,31 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
   }
 
   return { type: 'endTurn' };
+}
+
+// ───────────────────────── Énergies ─────────────────────────
+
+/** Courant à dépenser, puis centrale à poser, sans gêner une ville ou une colonie toute prête. */
+function energyMove(s: GameState, p: number, level: BotLevel, rng: Rng, can: (c: Partial<ResMap>) => boolean): Action | null {
+  const e = s.energy!;
+  if ((e.power[p] ?? 0) >= POWER_PRICE) {
+    const want = RESOURCES.find((r) => chooseGold(s, p, 1, level, rng)[r]);
+    if (want && s.bank[want] > 0) return { type: 'spendPower', resource: want };
+  }
+  if ((can(COSTS.city) && validCities(s, p).length) || (can(COSTS.settlement) && validSettlements(s, p).length)) return null;
+  const spots = plantSpots(s, p);
+  if (level === 'easy' && rng.next() < 0.5) return null;
+  const clean = plantsOf(e, p, 'clean').length;
+  const top = Math.max(CLEAR_MIN - 1, ...s.players.map((_, i) => (i === p ? 0 : plantsOf(e, i, 'clean').length)));
+  const coal = plantsOf(e, p, 'coal');
+  // Le titre est à portée : on convertit, ou on construit propre.
+  if (coal.length && can(SWITCH_COST) && (e.clear?.player !== p ? clean + coal.length + spots.length > top : e.smog >= SMOG_MAX - 3)) return { type: 'cleanPlant', vertex: rng.pick(coal) };
+  if (!spots.length) return null;
+  if (can(PLANT_COST.clean)) return { type: 'buildPlant', vertex: rng.pick(spots), kind: 'clean' };
+  // Bois et argile manquent pour les routes au début : le charbon attend d'avoir une place où s'étendre.
+  const spare = validSettlements(s, p).length === 0 || resTotal(s.players[p].resources) >= 6;
+  if (can(PLANT_COST.coal) && spare && (level !== 'hard' || e.smog < SMOG_MAX - 1)) return { type: 'buildPlant', vertex: rng.pick(spots), kind: 'coal' };
+  return null;
 }
 
 // ───────────────────────── Hanami ─────────────────────────

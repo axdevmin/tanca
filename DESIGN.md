@@ -41,7 +41,7 @@ L'interface est faite des mêmes objets que le plateau : boutons, cartes et pann
 
 ## Le choix du mode
 
-Première question de « Nouvelle partie » : quatre cartes en images (`art/modes/`, de vraies parties de bots rendues par `drawModes()` dans `scripts/illustrations.ts`), avec une phrase et le nombre de joueurs. Archipel ouvre le choix de sa carte. Les modes sont décrits dans `src/client/modes.ts`.
+Première question de « Nouvelle partie » : une carte en image par mode (`art/modes/`, de vraies parties de bots rendues par `drawModes()` dans `scripts/illustrations.ts`), avec une phrase et le nombre de joueurs. Archipel ouvre le choix de sa carte. Les modes sont décrits dans `src/client/modes.ts`.
 
 ## Illustrations
 

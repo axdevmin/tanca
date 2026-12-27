@@ -10,6 +10,7 @@ import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
 import { knightMesh } from '../src/client/game/pawns3d';
 import { buildingMesh, roadMesh } from '../src/client/game/pieces3d';
+import { boltMesh, cleanMesh, coalMesh, smogMesh } from '../src/client/game/energies3d';
 import { homeMesh, volcanoMesh } from '../src/client/game/hanami3d';
 import { domeMesh, rocketMesh, stationMesh } from '../src/client/game/space3d';
 
@@ -204,6 +205,14 @@ const HANAMI_MODELS: Record<string, (g: THREE.Group) => void> = {
   },
 };
 
+/** Énergies : à ranger dans `art/energies/`. */
+const ENERGY_MODELS: Record<string, (g: THREE.Group) => void> = {
+  coal: (g) => void g.add(coalMesh('#dc4a4a')),
+  wind: (g) => void g.add(cleanMesh('#3d8fe6', true)),
+  power: (g) => void g.add(boltMesh()),
+  smog: (g) => void g.add(smogMesh()),
+};
+
 function lights(scene: THREE.Scene) {
   scene.add(new THREE.HemisphereLight('#fff4e2', '#c08c62', 2.1));
   const sun = new THREE.DirectionalLight('#ffe8c2', 2.6);
@@ -223,7 +232,7 @@ function draw() {
   r.shadowMap.enabled = true;
   r.setClearAlpha(0);
   r.setSize(160, 160, false);
-  for (const [name, build] of [...Object.entries(MODELS), ...Object.entries(SPACE_MODELS).map(([k, f]) => [`space/${k}`, f] as const), ...Object.entries(HANAMI_MODELS).map(([k, f]) => [`hanami/${k}`, f] as const)]) {
+  for (const [name, build] of [...Object.entries(MODELS), ...Object.entries(SPACE_MODELS).map(([k, f]) => [`space/${k}`, f] as const), ...Object.entries(HANAMI_MODELS).map(([k, f]) => [`hanami/${k}`, f] as const), ...Object.entries(ENERGY_MODELS).map(([k, f]) => [`energies/${k}`, f] as const)]) {
     const scene = new THREE.Scene();
     lights(scene);
     const g = new THREE.Group();
@@ -278,7 +287,7 @@ async function drawModes() {
   document.body.append(box);
   const out: Record<string, string> = {};
   const colors = ['#f58b35', '#3d8fe6', '#dc4a4a'];
-  for (const [name, scenario] of [['base', null], ['ck', null], ['stars', 'stars'], ['hanami', 'hanami'], ['shores', 'shores'], ['fourIslands', 'fourIslands'], ['unknown', 'unknown']] as const) {
+  for (const [name, scenario] of [['base', null], ['ck', null], ['stars', 'stars'], ['hanami', 'hanami'], ['energies', 'energies'], ['shores', 'shores'], ['fourIslands', 'fourIslands'], ['unknown', 'unknown']] as const) {
     let s = createGame(colors.map((color, i) => ({ seat: i, name: `J${i}`, color })), 12, Date.now(), { scenario, ck: name === 'ck', vpToWin: 20 });
     const rng = new Rng(5);
     for (let n = 0; s.turnNumber < 42 && n < 4000; n++) {
@@ -290,7 +299,7 @@ async function drawModes() {
     view.sync(viewFor(s, null));
     await new Promise((f) => setTimeout(f, 1500));
     view.settle();
-    out[name] = scenario === 'hanami' ? closeUp(view) : view.snapshot()!;
+    out[name] = scenario === 'hanami' || scenario === 'energies' ? closeUp(view) : view.snapshot()!;
     view.dispose(true);
   }
   return out;

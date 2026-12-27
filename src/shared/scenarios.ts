@@ -132,6 +132,28 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     islandBonus: 0,
     discoveryBonus: false,
   },
+  // Règles dans energies.ts : une île autour d'une baie, donc beaucoup de côtes.
+  energies: {
+    id: 'energies',
+    name: 'Énergies',
+    summary: 'Charbon bon marché ou vent et soleil plus chers : si la pollution déborde, la mer prend la côte.',
+    vp: 10,
+    maxPlayers: 4,
+    rows: [
+      '.......',
+      '..MMM..',
+      '.MMMMM.',
+      '.MMMMM.',
+      '.MMDMM.',
+      '.MM.MM.',
+      '.......',
+    ],
+    pools: { M: T({ forest: 4, pasture: 4, fields: 5, hills: 4, mountains: 4 }) },
+    numbers: [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9, 10, 10, 11, 11, 12],
+    ports: 8,
+    islandBonus: 0,
+    discoveryBonus: false,
+  },
   // Carte et règles dans space.ts.
   stars: {
     id: 'stars',
@@ -147,6 +169,9 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     discoveryBonus: false,
   },
 };
+
+/** Modes propres à Tanca, à part de l'Archipel : ni navires ni corsaire. */
+export const ownWorld = (id: ScenarioId | '' | null | undefined): id is 'stars' | 'hanami' | 'energies' => id === 'stars' || id === 'hanami' || id === 'energies';
 
 export const isLand = (t: Tile) => !t.hidden && t.terrain !== 'sea' && t.terrain !== 'fog';
 export const isSea = (t: Tile) => !t.hidden && t.terrain === 'sea';
@@ -284,4 +309,4 @@ export function generateScenarioBoard(rng: Rng, id: ScenarioId): { board: Board;
 }
 
 /** Nom complet, tel qu'on le montre au joueur. */
-export const scenarioName = (id: ScenarioId) => (id === 'stars' || id === 'hanami' ? SCENARIOS[id].name : `Archipel : ${SCENARIOS[id].name}`);
+export const scenarioName = (id: ScenarioId) => (ownWorld(id) ? SCENARIOS[id].name : `Archipel : ${SCENARIOS[id].name}`);

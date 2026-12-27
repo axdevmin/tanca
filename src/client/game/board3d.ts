@@ -15,7 +15,9 @@ import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './de
 import { asteroids, blackHole, deadStar, domeMesh, flame, groundGlow, heavens, laneDots, laneLines, nebula, PLANET_R, planetMesh, rocketMesh, saucerMesh, siteRing, SKY, stationMesh, trailPuff, wormholeMesh } from './space3d';
 import { Rng } from '../../shared/board';
 import { decorate as decorateSpring, gateMesh, homeMesh, loopMesh, Petals, SPA_TINT, SPRING_TINTS, stationMesh as gareMesh, trackMesh, Train, Volcano } from './hanami3d';
+import { cleanMesh, COAL_FLUE, coalMesh, lighthouseMesh, oldPlant } from './energies3d';
 import { slopes } from '../../shared/hanami';
+import { SMOG_MAX } from '../../shared/energies';
 import { isSite } from '../../shared/space';
 import { resLabel } from '../../shared/engine';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
@@ -41,6 +43,8 @@ export interface BoardHandlers {
 
 const TOP = 0.32; // hauteur du dessus des cases
 const ON_TOKEN = TOP + 0.12; // dessus d'un jeton
+/** Échelle des centrales. */
+const PLANT = 1.12;
 const ROBBER_BACK = -0.33; // le rôdeur se tient derrière le chiffre
 // Les teintes du logo : verts francs, blé doré, roche froide, terre chaude.
 const PALETTE: Record<Terrain, { top: string; body: string; side: string }> = {
@@ -126,6 +130,8 @@ function arrowShape(grow: number) {
 }
 
 const GEO = {
+  /** L'eau d'une case noyée, dans sa digue de sable. */
+  pool: hexRing(0.79, 0.001),
   token: pebbleHex(0.35, 0.075, 0.25, 0.018),
   tokenTop: pebbleHex(0.31, 0.04, 0.25, 0.01),
   tokenFace: new THREE.PlaneGeometry(0.58, 0.58),
@@ -564,6 +570,7 @@ export class BoardView {
   private frame = 0;
   private smoke = new Smoke();
   private flueKey = '';
+  private sky = new THREE.HemisphereLight('#e9f6ff', '#b99a72', 1.7);
   /** Étiquettes à garder lisibles quelle que soit la distance. */
   private labels: { sprite: THREE.Sprite; w: number; h: number; min: number }[] = [];
   private clock = new THREE.Clock();
@@ -816,8 +823,9 @@ export class BoardView {
   // ───────────────────── Décor ─────────────────────
 
   private buildEnvironment() {
+    if (this.space) this.sky = new THREE.HemisphereLight('#eef0ff', '#8a6fd0', 1.75);
     // Plein jour : un soleil franc, et le bleu du ciel dans les ombres.
-    this.scene.add(this.space ? new THREE.HemisphereLight('#eef0ff', '#8a6fd0', 1.75) : new THREE.HemisphereLight('#e9f6ff', '#b99a72', 1.7));
+    this.scene.add(this.sky);
     const sun = new THREE.DirectionalLight('#fff0d2', 2.75);
     sun.position.set(-8, 12, 5);
     sun.shadow.radius = 4;
@@ -1061,7 +1069,7 @@ export class BoardView {
   // ───────────────────── Plateau ─────────────────────
 
   setBoard(board: Board) {
-    const tileKey = (t: Board['tiles'][number]) => `${t.terrain}${t.number}${t.pirates ?? ''}`;
+    const tileKey = (t: Board['tiles'][number]) => `${t.terrain}${t.number}${t.pirates ?? ''}${t.flooded ? 'mer' : ''}`;
     const layout = board.tiles.map((t) => `${t.q},${t.r}`).join(';') + board.ports.map((p) => p.kind + p.edge).join(',');
     const key = layout + '|' + board.tiles.map(tileKey).join(',');
     if (key === this.boardKey) return;
@@ -1158,6 +1166,18 @@ export class BoardView {
       lift.add(baked);
     }
     if (deco.children.length) lift.add(deco);
+    if (tile.flooded) {
+      // La mer a pris la case : une digue de sable, et ce qui dépasse encore de l'eau.
+      num = null;
+      ground.map = null;
+      ground.color.set('#e6cf97');
+      if (baked) baked.position.y = -0.17;
+      deco.position.y = -0.17;
+      const water = new THREE.Mesh(GEO.pool, mat('#35a3bd', { flatShading: false, roughness: 0.35 }));
+      water.position.y = TOP + 0.02;
+      water.receiveShadow = true;
+      lift.add(water);
+    }
 
     let mist: THREE.Object3D | null = null;
     if (terrain === 'fog') {
@@ -1357,6 +1377,11 @@ export class BoardView {
         break;
       }
       case 'desert': {
+        if (this.view?.energy) {
+          add(oldPlant(), WHITE, 0, y0, 0);
+          for (const [x, z] of spots(9, 0.45, 0.76)) add(decor('tuft'), rng.pick(['#9db35d', '#b3b268']), x, y0 - 0.005, z, 1 + rng.next() * 0.5);
+          break;
+        }
         // Un vieux cratère, où quelqu'un a planté sa tente.
         const pit = new THREE.Mesh(DECO.pit, mat('#7d5a4c'));
         pit.position.y = y0 + 0.002;
@@ -1459,6 +1484,7 @@ export class BoardView {
     if (view.ck) this.syncCk(view, seen);
     if (view.space) this.syncFleet(view, seen);
     if (view.hanami) this.syncSpring(view, seen);
+    if (view.energy) this.syncEnergy(view, seen);
     for (const [key, obj] of this.pieceKeys) {
       if (!seen.has(key)) {
         this.pieces.remove(obj);
@@ -1656,6 +1682,67 @@ export class BoardView {
       tag.position.set(this.side ? 0.62 : 0, TOP + 0.16, this.side ? 0 : 0.6);
       obj.lift.add(tag);
     }
+  }
+
+  // ───────────────────── Énergies ─────────────────────
+
+  private soot = new Smoke('#4d4541', 1.5);
+  private phare: THREE.Object3D | null = null;
+  private haze = 0;
+
+  private syncEnergy(view: GameView, seen: Set<string>) {
+    const e = view.energy!;
+    const { board } = view;
+    const flues: THREE.Vector3[] = [];
+    for (const [vid, plant] of Object.entries(e.plants)) {
+      const v = board.vertices[Number(vid)];
+      const key = `p${vid}:${plant.kind}:${plant.owner}`;
+      seen.add(key);
+      // À côté de la maison, sinon derrière elle : jamais devant, et toujours sur la terre.
+      const around = v.tiles.map((t) => board.tiles[t]).filter((t) => t.terrain !== 'sea');
+      const rank = (t: { x: number; y: number }) => (Math.abs(t.y - v.y) < 0.1 ? 0 : t.y < v.y ? 1 : 2);
+      const to = around.sort((a, b) => rank(a) - rank(b))[0];
+      const d = Math.hypot(to.x - v.x, to.y - v.y);
+      const at = new THREE.Vector3(v.x + ((to.x - v.x) / d) * 0.46, TOP + 0.01, v.y + ((to.y - v.y) / d) * 0.46 + 0.04);
+      if (plant.kind === 'coal') flues.push(new THREE.Vector3(...COAL_FLUE).multiplyScalar(PLANT).add(at));
+      if (this.pieceKeys.has(key)) continue;
+      const color = this.colors[plant.owner];
+      const g = new THREE.Group();
+      g.add(plant.kind === 'coal' ? coalMesh(color) : cleanMesh(color, around.length < 3));
+      g.userData.rotor = g.children[0].userData.rotor;
+      outline(g, color);
+      g.userData.faces = true;
+      g.scale.setScalar(PLANT);
+      g.position.copy(at);
+      this.addPiece(key, g);
+    }
+    this.soot.setFlues(flues);
+    if (!this.phare) {
+      this.world.add(this.soot.points);
+      // Un phare dans la baie, là où aucun bateau n'accoste.
+      const mid = board.tiles.filter((t) => t.terrain !== 'sea');
+      const [cx, cz] = [mid.reduce((n, t) => n + t.x, 0) / mid.length, Math.max(...mid.map((t) => t.y))];
+      const free = board.tiles.filter((t) => t.terrain === 'sea' && !board.ports.some((q) => Math.hypot(q.x - t.x, q.y - t.y) < 1));
+      const spot = free.sort((a, b) => Math.hypot(a.x - cx, a.y - cz) - Math.hypot(b.x - cx, b.y - cz))[0];
+      this.phare = lighthouseMesh();
+      if (spot) {
+        this.phare.position.set(spot.x, -0.04, spot.y);
+        this.phare.scale.setScalar(1.35);
+        this.world.add(this.phare);
+      }
+    }
+    // L'air se voile à mesure que la jauge monte.
+    const from = this.haze;
+    const goal = e.smog / SMOG_MAX;
+    if (from === goal) return;
+    this.haze = goal;
+    this.tween(1200, (k) => {
+      const h = from + (goal - from) * k;
+      this.sun.color.set('#fff0d2').lerp(new THREE.Color('#e9a96a'), h * 0.8);
+      this.sun.intensity = 2.75 - h * 0.85;
+      this.sky.color.set('#e9f6ff').lerp(new THREE.Color('#cbb8a4'), h);
+      this.sky.intensity = 1.7 - h * 0.35;
+    });
   }
 
   private lightFires(view: GameView) {
@@ -2040,6 +2127,13 @@ export class BoardView {
       } else if (ev.type === 'track') {
         const [a, b] = [view.board.tiles[ev.from], view.board.tiles[ev.to]];
         this.ripple((a.x + b.x) / 2, (a.y + b.y) / 2, view.players[ev.player].color);
+      } else if (ev.type === 'plant') {
+        const v = view.board.vertices[ev.at];
+        this.ripple(v.x, v.y, view.players[ev.player].color);
+      } else if (ev.type === 'flood') {
+        const t = view.board.tiles[ev.tile];
+        this.floatText('Grande marée !', '#2f97b8', t.x, t.y, wait + 300);
+        this.ripple(t.x, t.y, '#2f97b8');
       } else if (ev.type === 'fly') this.fly(view, ev.ship, ev.path);
       else if (ev.type === 'chase') this.floatText('+1 point', '#ffb938', view.board.tiles[ev.tile].x, view.board.tiles[ev.tile].y, 500);
       else if (ev.type === 'station') {
@@ -2464,6 +2558,11 @@ export class BoardView {
       l.sprite.scale.set(l.w * k, l.h * k, 1);
     }
     this.smoke.update(t, unit * this.renderer.getPixelRatio());
+    if (this.phare) {
+      this.soot.update(t, unit * this.renderer.getPixelRatio());
+      this.soot.points.visible = !still && this.soot.lit;
+      if (!still) for (const o of this.pieces.children) if (o.userData.rotor) (o.userData.rotor as THREE.Object3D).rotation.z = -t * 1.6 - o.position.x;
+    }
     if (!still && this.train) {
       this.train.update(t);
       this.volcano!.update(t);
