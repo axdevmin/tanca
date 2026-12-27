@@ -1,10 +1,11 @@
 import { InstallBanner } from '../InstallBanner';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import type { RoomSummary } from '../../shared/api';
 import { ago, api, creds, listRooms, owners, navigate, remaining, turnLabel } from '../api';
 import { AdminRoom } from './AdminRoom';
-import { DEFAULT_SETTINGS, RoomFields, settingsBody, type RoomSettings } from './RoomForm';
+import { DEFAULT_SETTINGS, ModeField, RoomFields, settingsBody, type RoomSettings } from './RoomForm';
+import { modeArt, modeName, modeOf } from '../modes';
 import { useLiveShots } from '../liveShots';
 import { pushOn, pushSupport, syncNewPush, togglePush, usePushChoices } from '../pwa';
 import { Icon, Logo, Modal, Toast, Wordmark } from '../ui';
@@ -95,47 +96,42 @@ export function Lobby() {
         </div>
       ) : (
         <main className="hall-main">
-          <section aria-label="Tes parties">
+          <section className="my-games" aria-labelledby="mine">
+            <div className="section-head">
+              <h2 id="mine">Tes parties</h2>
+              <button className="btn primary" onClick={() => setCreating(true)}>
+                <Icon name="plus" size={18} /> Nouvelle partie
+              </button>
+            </div>
             {toPlay.length + running.length > 0 ? (
-              <Shelf count={toPlay.length + running.length}>
+              <div className="games">
                 {[...toPlay, ...running].map((r) => (
-                  <GameOnTable key={r.id} r={r} mine={toPlay.includes(r)} onOpen={() => open(r)} shot={shot(r.id)} onBell={pushSupport() === 'no' ? undefined : async () => setToast(await togglePush(r))} onAdmin={r.locked || owners.has(r.id) ? (removing) => setAdmin({ room: r, removing }) : undefined} />
+                  <GameCard key={r.id} r={r} mine={toPlay.includes(r)} onOpen={() => open(r)} shot={shot(r.id)} onBell={pushSupport() === 'no' ? undefined : async () => setToast(await togglePush(r))} onAdmin={r.locked || owners.has(r.id) ? (removing) => setAdmin({ room: r, removing }) : undefined} />
                 ))}
-              </Shelf>
+              </div>
             ) : (
-              <article className="on-table none">
-                <Tray />
-                <div className="slip">
-                  <h2>La table est libre</h2>
-                  <p>Crée un salon, choisis les sièges et complète avec des bots si tu veux jouer tout de suite.</p>
-                  <div className="acts">
-                    <button className="btn primary" onClick={() => setCreating(true)}>
-                      Créer un salon
-                    </button>
-                  </div>
-                </div>
-              </article>
+              <p className="no-game">Tu n’as pas de partie en cours. Crée la tienne, avec des amis ou contre des bots.</p>
             )}
           </section>
-          <section className="board-list" aria-label="Salons">
+          <section className="board-list" aria-labelledby="others">
             <div className="list-head">
-            <div className="tabs">
-              {lists.map((l) => (
-                <button key={l.key} className={`tab ${l === shown ? 'on' : ''}`} aria-pressed={l === shown} onClick={() => setTab(l.key)}>
-                  {l.label} <span className="count">{l.rooms.length}</span>
-                </button>
-              ))}
-            </div>
-              <button className="btn primary create" onClick={() => setCreating(true)} aria-label="Créer un salon">
-                <Icon name="plus" size={18} /> <span className="wide-only">Créer un salon</span>
-              </button>
+              <h2 id="others">Autres salons</h2>
+              <div className="tabs">
+                {lists.map((l) => (
+                  <button key={l.key} className={`tab ${l === shown ? 'on' : ''}`} aria-pressed={l === shown} onClick={() => setTab(l.key)}>
+                    {l.label} <span className="count">{l.rooms.length}</span>
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="scroll" key={shown.key}>
               {shown.rooms.length ? (
                 <table>
                   <thead>
                     <tr>
-                      <th scope="col">Partie</th>
+                      <th scope="col" colSpan={2}>
+                        Partie
+                      </th>
                       <th scope="col" className="wide-only">
                         Joueurs
                       </th>
@@ -143,7 +139,7 @@ export function Lobby() {
                         Rythme
                       </th>
                       <th scope="col" className="wide-only">
-                        Extension
+                        Mode
                       </th>
                       <th scope="col" className="wide-only">
                         Victoire
@@ -160,7 +156,7 @@ export function Lobby() {
                   </tbody>
                 </table>
               ) : (
-                <p className="nobody">Aucun salon n’attend de joueur. Crée le tien avec le bouton jaune et invite tes amis.</p>
+                <p className="nobody">Aucun salon n’attend de joueur. Crée une partie et invite tes amis.</p>
               )}
               <InstallBanner />
             </div>
@@ -176,8 +172,6 @@ export function Lobby() {
   );
 }
 
-const extensionOf = (r: RoomSummary) => (r.ck ? 'Cités et Remparts' : r.scenario === 'stars' ? 'Constellations' : r.scenario ? 'Archipel' : null);
-
 const SeatDots = ({ r }: { r: RoomSummary }) => (
   <span className="seat-dots" aria-hidden="true">
     {r.seats.map((s) => (
@@ -186,59 +180,8 @@ const SeatDots = ({ r }: { r: RoomSummary }) => (
   </span>
 );
 
-/** Une partie posée sur la table : un plateau hexagonal bordé de bois, avec l'île telle qu'elle est maintenant. */
-const Tray = ({ shot, soon, paused }: { shot?: string | null; soon?: boolean; paused?: boolean }) => (
-  <div className={`tray ${paused ? 'paused' : ''}`}>
-    <i />
-    <img src={shot || '/art/ile.webp'} alt="" className={!shot && soon ? 'soon' : undefined} />
-    {paused && (
-      <span className="halt">
-        <Icon name="pause" size={34} />
-      </span>
-    )}
-  </div>
-);
-
-/** Tes parties défilent d'un bord à l'autre de la table : au doigt, au pavé tactile, ou par les flèches à la souris. */
-function Shelf({ count, children }: { count: number; children: ReactNode }) {
-  const row = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState({ prev: false, next: false });
-  const look = () => {
-    const el = row.current!;
-    setMore({ prev: el.scrollLeft > 8, next: el.scrollLeft < el.scrollWidth - el.clientWidth - 8 });
-  };
-  useEffect(() => {
-    look();
-    addEventListener('resize', look);
-    return () => removeEventListener('resize', look);
-  }, [count]);
-  const go = (way: 1 | -1) => {
-    const el = row.current!;
-    const step = (el.firstElementChild as HTMLElement).offsetWidth + 28;
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollBy({ left: way * step, behavior: calm ? 'auto' : 'smooth' });
-  };
-  return (
-    <div className="shelf">
-      <div className={`games ${count === 1 ? 'alone' : ''}`} ref={row} onScroll={look}>
-        {children}
-      </div>
-      {more.prev && (
-        <button className="btn icon prev" onClick={() => go(-1)} aria-label="Parties précédentes">
-          <Icon name="back" />
-        </button>
-      )}
-      {more.next && (
-        <button className="btn icon next" onClick={() => go(1)} aria-label="Parties suivantes">
-          <Icon name="back" />
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** Une de tes parties : le plateau, et sa fiche glissée dessous. */
-function GameOnTable({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; shot: string | null; onBell?: () => Promise<void>; onOpen: () => void; onAdmin?: (removing: boolean) => void }) {
+/** Une de tes parties : sa carte telle qu'elle est maintenant, et où elle en est. */
+function GameCard({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; shot: string | null; onBell?: () => Promise<void>; onOpen: () => void; onAdmin?: (removing: boolean) => void }) {
   const waiting = r.status === 'waiting';
   const free = r.seats.filter((s) => !s.claimed).length;
   const left = r.deadline && !r.paused ? remaining(r.deadline - Date.now()) : null;
@@ -247,17 +190,37 @@ function GameOnTable({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummar
   const told = pushOn(r.id);
   const [busy, setBusy] = useState(false);
   return (
-    <article className={`on-table ${mine ? 'mine' : ''}`} onClick={onOpen}>
-      <Tray shot={shot} soon={!waiting} paused={r.paused} />
-      <div className="slip">
+    <article className={`game-card ${mine ? 'mine' : ''}`} onClick={onOpen}>
+      <div className={`view ${r.paused ? 'paused' : ''}`}>
+        <img src={shot || modeArt(r)} alt="" />
+        {r.paused && (
+          <span className="halt">
+            <Icon name="pause" size={26} />
+          </span>
+        )}
+      </div>
+      <div className="info">
         {mine && <strong className="call">À toi de jouer</strong>}
-        <div className="slip-head">
-          {/* Toute la fiche ouvre la partie ; le nom est un bouton pour le clavier et les lecteurs d'écran. */}
-          <h2>
-            <button className="clip" aria-label={`${act} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
-              {r.name}
-            </button>
-          </h2>
+        {/* Toute la fiche ouvre la partie ; le nom est un bouton pour le clavier et les lecteurs d'écran. */}
+        <h3>
+          <button className="clip" aria-label={`${act} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
+            {r.name}
+          </button>
+        </h3>
+        <p className="who">{who}</p>
+        <p>{[modeName(r), waiting ? 'pas commencée' : r.turnNumber ? `tour ${r.turnNumber}` : 'mise en place'].join(' · ')}</p>
+      </div>
+      <div className="foot">
+        <ul className="seated" aria-label={waiting ? 'Joueurs' : 'Joueurs et points'}>
+          {r.seats.map((s) => (
+            <li key={s.idx} className={s.name && r.waitingFor.includes(s.name) ? 'on' : ''}>
+              <span className={`dot ${s.claimed ? '' : 'open'}`} style={s.claimed ? { background: s.color } : undefined} />
+              <span className="clip">{s.claimed ? s.name : 'libre'}</span>
+              {s.points !== null && <b className="num">{s.points}</b>}
+            </li>
+          ))}
+        </ul>
+        {(onBell || onAdmin) && (
           <div className="acts">
             {onBell && (
               <button
@@ -286,20 +249,7 @@ function GameOnTable({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummar
               </>
             )}
           </div>
-        </div>
-        <p className="who">{who}</p>
-        <p>
-          {[waiting ? 'Pas commencée' : `Tour ${r.turnNumber}`, `${r.vp} pts`, extensionOf(r)].filter(Boolean).join(' · ')}
-        </p>
-        <ul className="seated" aria-label={waiting ? 'Joueurs' : 'Joueurs et points'}>
-          {r.seats.map((s) => (
-            <li key={s.idx} className={s.name && r.waitingFor.includes(s.name) ? 'on' : ''}>
-              <span className={`dot ${s.claimed ? '' : 'open'}`} style={s.claimed ? { background: s.color } : undefined} />
-              <span className="clip">{s.claimed ? s.name : 'libre'}</span>
-              {s.points !== null && <b className="num">{s.points}</b>}
-            </li>
-          ))}
-        </ul>
+        )}
       </div>
     </article>
   );
@@ -312,6 +262,9 @@ function RoomLine({ r, act, onOpen, onAdmin }: { r: RoomSummary; act: string; on
     r.status === 'waiting' ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}` : r.status === 'ended' ? `Finie ${ago(r.updatedAt)}` : r.paused ? 'En pause' : `On attend ${r.waitingFor.join(', ')}`;
   return (
     <tr className="room-item" onClick={onOpen}>
+      <td className="pic">
+        <img src={modeArt(r)} alt="" loading="lazy" />
+      </td>
       <td>
         <span className="room-name">
           {r.name}
@@ -325,8 +278,10 @@ function RoomLine({ r, act, onOpen, onAdmin }: { r: RoomSummary; act: string; on
           <span className="narrow-only">
             <SeatDots r={r} />
           </span>
-          {state}
-          <span className="narrow-only">{[null, extensionOf(r), r.mode === 'live' ? 'en direct' : null].filter((x, i) => !i || x).join(' · ')}</span>
+          <span>
+            {state}
+            <span className="narrow-only">{['', modeOf(r).name, ...(r.mode === 'live' ? ['en direct'] : [])].join(' · ')}</span>
+          </span>
         </small>
       </td>
       <td className="wide-only">
@@ -336,7 +291,7 @@ function RoomLine({ r, act, onOpen, onAdmin }: { r: RoomSummary; act: string; on
         </span>
       </td>
       <td className="wide-only">{r.mode === 'live' ? `En direct, ${turnLabel(r)}` : `En différé, ${turnLabel(r)}`}</td>
-      <td className="wide-only">{extensionOf(r) ?? 'Aucune'}</td>
+      <td className="wide-only">{modeName(r)}</td>
       <td className="wide-only">{r.vp} points</td>
       <td>
         <div className="row" style={{ gap: 2, justifyContent: 'flex-end' }}>
@@ -360,12 +315,13 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
   const [v, setV] = useState<RoomSettings>(DEFAULT_SETTINGS);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const suggested = `${modeOf(v).name} du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api<{ id: string; access: string; owner: string }>('POST', '/api/rooms', { name, password: pw || undefined, seats: v.seats.map((s) => s.kind), ...settingsBody(v) });
+      const r = await api<{ id: string; access: string; owner: string }>('POST', '/api/rooms', { name: name.trim() || suggested, password: pw || undefined, seats: v.seats.map((s) => s.kind), ...settingsBody(v) });
       creds.setAccess(r.id, r.access);
       owners.set(r.id, r.owner);
       navigate(`/r/${r.id}`);
@@ -376,12 +332,13 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title="Nouveau salon" onClose={onClose} wide>
+    <Modal title="Nouvelle partie" onClose={onClose} wide>
       <form className="col" style={{ gap: 16 }} onSubmit={submit}>
+        <ModeField v={v} set={(p) => setV({ ...v, ...p })} />
         <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <div className="field grow" style={{ minWidth: 200 }}>
             <label htmlFor="rn">Nom du salon</label>
-            <input id="rn" className="input" autoFocus maxLength={40} placeholder="Partie du jeudi" value={name} onChange={(e) => setName(e.target.value)} />
+            <input id="rn" className="input" maxLength={40} placeholder={suggested} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="field grow" style={{ minWidth: 200 }}>
             <label htmlFor="rp">Mot de passe du salon</label>
@@ -393,7 +350,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
         </div>
         <RoomFields v={v} set={(p) => setV({ ...v, ...p })} />
         {err && <div className="error" role="alert">{err}</div>}
-        <button className="btn primary lg stick" disabled={!name.trim() || (pw.length > 0 && pw.length < 3) || busy}>
+        <button className="btn primary lg stick" disabled={(pw.length > 0 && pw.length < 3) || busy}>
           Créer et choisir mon siège
         </button>
       </form>

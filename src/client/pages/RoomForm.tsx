@@ -2,8 +2,9 @@
 
 import type { RoomSummary } from '../../shared/api';
 import { CK_VP } from '../../shared/ck';
-import { SCENARIOS, scenarioName } from '../../shared/scenarios';
+import { SCENARIOS } from '../../shared/scenarios';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS, type ScenarioId } from '../../shared/types';
+import { ISLES, MODES, modeOf } from '../modes';
 import { Icon } from '../ui';
 
 export type SeatKind = 'human' | 'easy' | 'medium' | 'hard';
@@ -99,12 +100,10 @@ export function TurnTimeSelect({ v, set, id }: { v: RoomSettings; set: (p: Parti
             );
 }
 
-export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void }) {
-  const seats = v.seats;
-  const setSeats = (s: RoomSettings['seats']) => set({ seats: s });
-  const maxSeats = v.scenario || v.ck ? 4 : 6;
-  const humans = seats.filter((s) => s.kind === 'human').length;
-  function pickExtension(x: ScenarioId | '' | 'ck') {
+/** Le mode de jeu, choisi sur sa carte. */
+export function ModeField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void }) {
+  const mode = modeOf(v);
+  function pick(x: ScenarioId | '' | 'ck') {
     const ck = x === 'ck';
     const scenario = ck ? '' : (x as ScenarioId | '');
     set({
@@ -112,9 +111,44 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
       scenario,
       dice: ck ? 'dice' : v.dice,
       vp: ck ? CK_VP : scenario ? SCENARIOS[scenario].vp : 10,
-      seats: x && seats.length > 4 ? seats.slice(0, 4) : seats,
+      seats: x && v.seats.length > 4 ? v.seats.slice(0, 4) : v.seats,
     });
   }
+  return (
+    <div className="field">
+      <span className="legend">Mode de jeu</span>
+      <div className="modes" role="radiogroup" aria-label="Mode de jeu">
+        {MODES.map((m) => (
+          <button key={m.key} type="button" role="radio" aria-checked={m === mode} className={m === mode ? 'on' : ''} onClick={() => m !== mode && pick(m.pick)}>
+            <img src={`/art/modes/${m.pick || 'base'}.webp`} alt="" />
+            <strong>{m.name}</strong>
+            <span>{m.line}</span>
+            <small>2 à {m.max} joueurs</small>
+          </button>
+        ))}
+      </div>
+      {mode.key === 'isles' && (
+        <div className="maps" role="radiogroup" aria-label="Carte de l’Archipel">
+          {ISLES.map((id) => (
+            <button key={id} type="button" role="radio" aria-checked={v.scenario === id} className={v.scenario === id ? 'on' : ''} onClick={() => pick(id)}>
+              <img src={`/art/modes/${id}.webp`} alt="" />
+              <span>
+                <strong>{SCENARIOS[id].name}</strong>
+                <span>{SCENARIOS[id].summary}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void }) {
+  const seats = v.seats;
+  const setSeats = (s: RoomSettings['seats']) => set({ seats: s });
+  const maxSeats = v.scenario || v.ck ? 4 : 6;
+  const humans = seats.filter((s) => s.kind === 'human').length;
   return (
     <>
         <div className="field">
@@ -173,24 +207,10 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
             {humans === 1 ? 'Partie en solo contre les bots : elle démarre dès que tu prends ton siège.' : `La partie démarre quand les ${humans} joueurs ont pris leur siège.`}
             {seats.length > 4 && ' Grande tablée : plateau de 30 cases et phase de construction spéciale après chaque tour.'}
             {v.dice === 'deck' && ' Paquet du destin : 36 cartes réparties comme deux dés, rebattues à la carte Nouvel An.'}
-            {v.ck && ' Cités et Remparts : marchandises, chevaliers contre les barbares, améliorations de ville et cartes progrès (4 joueurs au plus).'}
-            {v.scenario && ` ${scenarioName(v.scenario)} : ${SCENARIOS[v.scenario].summary} (4 joueurs au plus)`}
           </span>
         </div>
 
         <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <div className="field grow" style={{ minWidth: 160 }}>
-            <label htmlFor="rx">Extension</label>
-            <select id="rx" className="input" value={v.ck ? 'ck' : v.scenario} onChange={(e) => pickExtension(e.target.value as ScenarioId | '' | 'ck')}>
-              <option value="">Jeu de base</option>
-              <option value="ck">Cités et Remparts</option>
-              {(Object.keys(SCENARIOS) as ScenarioId[]).sort((a, b) => Number(b === 'stars') - Number(a === 'stars')).map((k) => (
-                <option key={k} value={k}>
-                  {scenarioName(k)}
-                </option>
-              ))}
-            </select>
-          </div>
           {!v.scenario && (
           <div className="field grow" style={{ minWidth: 160 }}>
             <label htmlFor="rb">Plateau</label>

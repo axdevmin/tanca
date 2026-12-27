@@ -2003,6 +2003,18 @@ export class BoardView {
   private free = { cx: 0, cy: 0, w: 1, h: 1, aspect: 1 };
 
   /** Une vue de l'île seule, sans l'interface, pour le hall. Rien tant que la vue est déplacée ou animée. */
+  /** Pose tout de suite les pièces encore en l'air, pour ne pas attendre avant une prise de vue. */
+  settle() {
+    for (let i = 0; i < 20 && this.tweens.length; i++) {
+      const list = this.tweens;
+      this.tweens = [];
+      for (const tw of list) {
+        tw.update(1);
+        tw.done?.();
+      }
+    }
+  }
+
   snapshot(): string | null {
     if (this.moved || this.tweens.length || !this.board) return null;
     const src = this.renderer.domElement;

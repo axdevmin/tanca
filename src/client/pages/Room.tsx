@@ -6,7 +6,7 @@ import type { Action } from '../../shared/types';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS } from '../../shared/types';
 import { api, creds, listRooms, navigate, owners, roomHeaders, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
-import { scenarioName } from '../../shared/scenarios';
+import { modeName } from '../modes';
 import { Game } from '../game/Game';
 import { Icon, Logo, Modal } from '../ui';
 import { AdminRoom } from './AdminRoom';
@@ -146,7 +146,7 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
   const seated = room.mySeat !== null && room.mySeat !== undefined;
   const facts: [string, string][] = [
     ['Rythme', `${room.mode === 'live' ? 'en direct' : 'en différé'}, ${turnLabel(room)}`],
-    ['Extension', room.ck ? 'Cités et Remparts' : room.scenario ? scenarioName(room.scenario) : 'aucune'],
+    ['Mode', modeName(room)],
     ['Victoire', `${room.vp} points`],
     ...(room.scenario ? [] : ([['Plateau', room.board === 'classic' ? 'classique' : 'aléatoire']] as [string, string][])),
     ...(room.dice === 'deck' ? ([['Production', 'Paquet du destin']] as [string, string][]) : []),

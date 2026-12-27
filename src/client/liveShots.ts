@@ -23,9 +23,10 @@ async function draw(view: GameView): Promise<string | null> {
   try {
     board = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, simpleDisplay(), !!view.space);
     board.sync(view);
-    // Les pièces se posent et les dessins des ports se chargent.
+    // Le temps que les dessins des ports se chargent.
     for (let i = 0; i < 12; i++) {
-      await wait(i ? 250 : 900);
+      await wait(i ? 250 : 700);
+      board.settle();
       const url = board.snapshot();
       if (url) return url;
     }

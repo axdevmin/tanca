@@ -10,6 +10,7 @@
   --on-sea: #fff6e6;
   --on-sea-2: #f8e4c6;
   --bg: var(--sea);
+  --paper: #f0f4f3;
   --surface: #f8fdfc;
   --raised: #ffffff;
   --surface-hover: #e4f3f3;
@@ -67,12 +68,12 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: #6b4127; color: var(--text); font: 500 16px/1.4 var(--sans); font-variant-numeric: lining-nums tabular-nums;
+  background: var(--paper); color: var(--text); font: 500 16px/1.4 var(--sans); font-variant-numeric: lining-nums tabular-nums;
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; accent-color: var(--accent); caret-color: var(--accent);
 }
 #root { min-height: 100%; overflow-x: clip; }
-/* La table du hall : planches, lampe en haut, bords dans l'ombre. */
-.table { position: fixed; inset: 0; z-index: -1; background: radial-gradient(120% 90% at 50% 12%, rgba(255, 206, 140, .26), transparent 55%), radial-gradient(120% 100% at 50% 40%, transparent 55%, rgba(38, 16, 4, .5)), #7a4b2c url(/art/table.webp) 50% 0 / 960px; }
+/* Fond des pages hors partie : clair et neutre, les cartes apportent la couleur. */
+.table { position: fixed; inset: 0; z-index: -1; background: var(--paper); }
 ::selection { background: var(--sun); color: var(--on-sun); }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--accent); text-underline-offset: 3px; }
@@ -147,92 +148,75 @@ p { margin: 0; text-wrap: pretty; }
   border-radius: var(--r-md); border: 1.5px solid var(--border-strong); background: var(--raised);
 }
 .segmented button span { font-size: 14.5px; color: var(--text-2); }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modes button, .maps button { display: flex; padding: 0; text-align: left; cursor: pointer; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--border-strong); overflow: hidden; }
+.modes button { flex-direction: column; padding-bottom: 10px; }
+.modes img { width: calc(100% - 3px); margin: 1.5px 1.5px 8px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12.5px 12.5px 0 0; }
+.modes strong { font-family: var(--display); font-size: 17px; font-weight: 600; line-height: 1.2; }
+.modes :is(strong, span, small) { padding-inline: 11px; }
+.modes span, .maps span span { font-size: 14px; line-height: 1.3; color: var(--text-2); }
+.modes small { margin-top: auto; padding-top: 5px; font-size: 14px; font-weight: 700; color: var(--text-2); }
+.modes button.on, .maps button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
+.modes button.on img { width: calc(100% - 6px); margin: 3px 3px 6.5px; border-radius: 11px 11px 0 0; }
+.maps { display: grid; gap: 8px; margin-top: 6px; }
+.maps button { align-items: center; gap: 12px; padding: 8px 12px 8px 8px; }
+.maps img { flex: none; width: 88px; height: 66px; object-fit: cover; border-radius: 9px; }
+.maps span { display: block; }
 .segmented button.on { border-color: var(--pick); box-shadow: inset 0 0 0 1px var(--pick); background: var(--pick-muted); }
 
 /* ───────── Hall et salon ───────── */
 
 .page { max-width: 1080px; margin: 0 auto; padding: calc(22px + var(--safe-top)) 18px calc(48px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 22px; }
-/* Posé à même la table : texte clair ; il redevient foncé sur les surfaces. */
-.page, .center-screen { color: var(--on-sea); }
-.page > header .btn.ghost, .page footer .btn.ghost { color: var(--on-sea); }
-.page > header .btn.ghost:hover, .page footer .btn.ghost:hover { background: rgba(255, 255, 255, .16); }
-.page .muted, .page .facts dt { color: var(--on-sea-2); }
-/* Inactif à même l'eau : une plaque pâle, pour rester lisible. */
-.gate > .btn:disabled, .page > header .btn:disabled { background: rgba(236, 248, 248, .78); box-shadow: none; color: var(--text-2); }
-.page > :not(dialog) :focus-visible, .gate :focus-visible { outline-color: #fff; }
-.card :focus-visible, .seats :focus-visible, .board-list :focus-visible, .slip :focus-visible { outline-color: var(--focus) !important; }
-.card, .seats, .empty, .notice, .page .btn:not(.ghost, .primary), .slip, .install-banner { color: var(--text); }
+.wordmark { color: var(--wood-deep); }
 .card .facts dt, .card .muted, .seats .muted, .empty .muted, dialog .muted { color: var(--text-2) !important; }
 .topnav { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .lobby { display: grid; gap: 30px; }
 .lobby section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 
-/* Tes parties, posées sur la table : un plateau à bord de bois et sa fiche. */
-/* La rangée va d'un bord à l'autre de l'écran ; la première partie reste alignée sur la page. */
-.shelf { position: relative; margin-inline: calc(50% - 50vw); }
-.games {
-  --edge: max(18px, calc(50vw - 522px)); display: flex; gap: 28px; padding: 6px var(--edge) 26px; margin-bottom: -20px; overflow: auto hidden; overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity; scroll-padding-inline: var(--edge); scrollbar-width: none;
-}
-.games::-webkit-scrollbar { display: none; }
-.games .on-table { flex: 0 0 300px; scroll-snap-align: start; }
-.games .slip { flex: 1; }
-.shelf > .btn { display: none; position: absolute; top: 112px; width: 48px; min-height: 48px; border-radius: 50%; background: var(--surface); }
-.shelf > .btn.prev { left: 16px; }
-.shelf > .btn.next { right: 16px; }
-.shelf > .btn.next svg { rotate: 180deg; }
-@media (hover: hover) and (pointer: fine) { .shelf > .btn { display: inline-flex; } }
-.on-table { display: flex; flex-direction: column; align-items: center; min-width: 0; cursor: pointer; }
-.on-table.none { cursor: default; max-width: 420px; justify-self: center; margin: 0 auto; }
-.tray { --hex: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); position: relative; width: 100%; aspect-ratio: 1.1547; filter: drop-shadow(0 20px 9px rgba(34, 14, 3, .5)); transition: translate .25s var(--ease); }
-.tray::before, .tray i, .tray img { position: absolute; inset: 0; clip-path: var(--hex); }
-.tray::before { content: ''; background: linear-gradient(90deg, #5d3619, #8a5730 50%, #4d2b12); translate: 0 11px; }
-.tray i { background: linear-gradient(160deg, #f0c78e, #cf9759 55%, #b57e45); }
-.tray img { inset: 3.4%; width: 93.2%; height: 93.2%; object-fit: cover; background: var(--sea-deep); }
-/* Partie en pause : l'île s'assombrit sous un gros signe pause, au milieu de ce que la fiche laisse voir. */
-.tray.paused img { filter: brightness(.62) saturate(.7); }
-.tray .halt { position: absolute; left: 50%; top: 41%; translate: -50% -50%; width: 66px; height: 66px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); color: var(--text); box-shadow: inset 0 -4px 0 rgba(9, 63, 78, .14), 0 6px 12px -2px rgba(4, 30, 40, .55); }
-.tray .halt svg { stroke-width: 3.4; }
-/* En attendant la vraie île, on ne montre pas une autre carte. */
-.tray img.soon { filter: blur(14px); }
-.on-table:not(.none):hover .tray { translate: 0 -5px; }
-/* Tes parties sont des cartes de papier crème ; la liste des salons, un panneau clair. On ne les confond pas. */
-.slip { position: relative; z-index: 1; width: 100%; margin-top: calc(var(--tray, 260px) * -.17); padding: 13px 16px 17px; display: flex; flex-direction: column; gap: 1px; background: #fdedc9; color: #2f2a20; --text-2: #5f5236; border-radius: 20px; box-shadow: inset 0 -5px 0 rgba(140, 88, 24, .3), 0 10px 16px -5px rgba(34, 14, 3, .55); }
-.slip h2 { font-size: 22px; }
-.slip p { color: var(--text-2); font-size: 14.5px; }
-.slip .who { color: inherit; font-weight: 600; }
-.seated { list-style: none; margin: 7px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; font-size: 15px; }
-.seated li { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.seated .dot { flex: none; width: 13px; height: 13px; }
-.seated .on { font-weight: 700; }
-.seated b { margin-left: auto; font-family: var(--display); font-size: 17px; }
-.slip-head { display: flex; align-items: center; gap: 6px; }
-.slip-head h2 { flex: 1; min-width: 0; }
-.slip-head h2 button { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.slip-head .acts { flex: none; display: flex; margin: -7px -12px -6px 0; }
-.slip-head .acts .btn { width: 44px; min-height: 44px; padding: 0; }
-.none .acts { margin-top: 4px; }
-.slip .bin { color: var(--danger); }
-.slip .bell { color: var(--text-2); }
-.slip .bell.on { color: var(--text); }
-.none .slip { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-/* L'étiquette « à toi » est plantée à cheval sur le bord de la fiche. */
-.slip .call { position: absolute; left: 14px; top: -17px; padding: 3px 13px 6px; border-radius: 99px; background: var(--sun); color: var(--on-sun); box-shadow: inset 0 -3px 0 var(--sun-deep), 0 4px 7px -2px rgba(34, 14, 3, .5); font-size: 15px; }
-.slip:has(.call) { padding-top: 19px; }
+/* Tes parties : sur téléphone une fiche en largeur, la carte à gauche ; sur grand écran une grille. */
+.my-games { display: flex; flex-direction: column; gap: 12px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.section-head h2 { font-size: 24px; white-space: nowrap; }
+.no-game { padding: 26px 20px; border-radius: var(--r-lg); background: var(--raised); color: var(--text-2); text-align: center; }
+.games { display: grid; gap: 12px; }
+.game-card { position: relative; display: grid; grid-template-columns: 128px minmax(0, 1fr); background: var(--raised); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--border), 0 5px 14px -8px rgba(4, 44, 56, .35); overflow: hidden; cursor: pointer; transition: box-shadow .2s var(--ease); }
+.game-card:hover { box-shadow: 0 0 0 1px var(--border-strong), 0 12px 24px -12px rgba(4, 44, 56, .5); }
+.game-card.mine { box-shadow: 0 0 0 2.5px var(--sun), 0 5px 14px -8px rgba(4, 44, 56, .35); }
+.game-card .view { position: relative; background: var(--sea-deep); overflow: hidden; }
+.game-card .view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: scale .5s var(--ease); }
+.game-card:hover .view img { scale: 1.04; }
+.view.paused img { filter: brightness(.62) saturate(.7); }
+.view .halt { position: absolute; inset: 0; margin: auto; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: var(--raised); }
+.game-card .info { position: relative; min-width: 0; padding: 11px 14px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.game-card h3 { width: 100%; font-size: 19px; }
+.game-card h3 button { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.game-card p { font-size: 14.5px; color: var(--text-2); }
+.game-card .who { color: var(--text); font-weight: 700; }
+.game-card .call { margin-bottom: 4px; padding: 2px 11px 3px; border-radius: 99px; background: var(--sun); color: var(--on-sun); font-size: 14.5px; }
+.seated { list-style: none; margin: 7px 0 0; padding: 0; width: 100%; display: flex; flex-wrap: wrap; gap: 3px 14px; font-size: 14.5px; }
+.seated li { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.seated .on { font-weight: 800; }
+.seated b { font-size: 16px; }
+.game-card .foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 4px 0 14px; border-top: 1px solid var(--border); }
+.game-card .foot .seated { flex: 1; min-width: 0; margin: 0; padding: 8px 0; }
+.game-card .acts { flex: none; display: flex; align-self: flex-end; }
+.game-card .bin { color: var(--danger); }
+.game-card .bell { color: var(--text-2); }
+.game-card .bell.on { color: var(--text); }
 
-/* Le hall tient sur un écran : la rangée de parties, puis le tableau des salons qui défile dans son cadre. */
-.page.hall { height: 100dvh; gap: 14px; padding-top: calc(16px + var(--safe-top)); padding-bottom: calc(16px + var(--safe-bottom)); --tray: min(300px, 74vw, 27dvh); }
-.hall-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+/* Les autres salons, en dessous. */
+.page.hall { max-width: 1140px; }
+.hall-main { display: flex; flex-direction: column; gap: 30px; }
 .hall-main > section { min-width: 0; }
-.hall .tray { width: var(--tray); }
-.board-list { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); color: var(--text); border-radius: 22px; box-shadow: inset 0 -5px 0 rgba(90, 58, 28, .16), 0 12px 20px -6px rgba(34, 14, 3, .55); overflow: hidden; }
-.list-head { flex: none; display: flex; align-items: center; gap: 6px; padding-right: 12px; border-bottom: 1px solid var(--border); }
-.board-list .tabs { flex: 1; min-width: 0; border: 0; padding: 9px 10px; overflow-x: auto; scrollbar-width: none; }
+.board-list { background: var(--raised); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--border); overflow: hidden; }
+.list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; padding: 6px 10px 6px 18px; border-bottom: 1px solid var(--border); }
+.board-list .tabs { min-width: 0; border: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
+.board-list .pic { width: 1%; padding-right: 4px; }
+.board-list .pic img { display: block; width: 72px; height: 54px; object-fit: cover; border-radius: 10px; }
 .board-list .tab { white-space: nowrap; }
 .board-list .count { font-family: var(--display); margin-left: 3px; }
-.board-list .scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-bottom: 5px; }
 .board-list table { width: 100%; border-collapse: collapse; }
-.board-list th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; font-size: 14px; font-weight: 700; color: var(--text-2); padding: 9px 8px 7px; box-shadow: 0 1px 0 var(--border); }
+.board-list th { text-align: left; font-size: 14px; font-weight: 700; color: var(--text-2); padding: 9px 8px 7px; }
 .board-list td { padding: 9px 8px; border-top: 1px solid var(--border); }
 .board-list :is(th, td):first-child { padding-left: 18px; }
 .board-list :is(th, td):last-child { padding-right: 12px; }
@@ -472,8 +456,10 @@ dialog.modal {
   border: 0; border-radius: 26px; box-shadow: var(--shadow); padding: 0; animation: rise .22s var(--ease);
 }
 dialog.modal.wide { width: min(660px, calc(100vw - 32px)); }
+dialog.modal.wide:has(.modes) { width: min(780px, calc(100vw - 32px)); }
 dialog.modal:focus { outline: 0; }
 .stick { position: sticky; bottom: 14px; box-shadow: 0 0 0 14px var(--surface); }
+.btn.primary.stick:not(:disabled) { box-shadow: inset 0 -4px 0 var(--sun-deep), 0 0 0 14px var(--surface), 0 14px 0 14px var(--surface); }
 .btn.stick:disabled { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border), 0 0 0 14px var(--surface); }
 .modal-body { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 dialog.modal::backdrop { background: rgba(5, 48, 61, .55); animation: fade .2s ease; }
@@ -521,6 +507,20 @@ dialog.modal h2 { font-size: 24px; }
 .install-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 
 /* ───────── Grand écran ───────── */
+@media (min-width: 640px) {
+  .games { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
+  .game-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
+  .game-card .view { aspect-ratio: 16 / 10; }
+  .game-card .info { padding: 14px 16px 10px; }
+  .game-card .foot { margin: 0 4px 6px 16px; padding: 0; border: 0; }
+  .game-card .call { position: absolute; left: 14px; top: -17px; margin: 0; padding: 4px 13px 5px; }
+  .game-card.mine .info { padding-top: 17px; }
+  .game-card h3 { font-size: 21px; }
+  .modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .maps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .maps button { flex-direction: column; align-items: stretch; gap: 6px; }
+  .maps img { width: 100%; height: auto; aspect-ratio: 16 / 10; }
+}
 @media (min-width: 901px) {
   .narrow-only { display: none !important; }
   .page { padding-top: 40px; gap: 32px; }
@@ -562,24 +562,18 @@ dialog.modal h2 { font-size: 24px; }
   .hand-actions > * { flex: 1; }
   .hand-actions .btn { width: 100%; padding: 0 8px; }
   .menu-wrap { position: static; }
-  /* La partie suivante dépasse toujours : on voit qu'il faut glisser. */
-  .games { gap: 18px; scroll-snap-type: x mandatory; }
-  .games .on-table { flex-basis: min(74vw, 300px); }
-  .games.alone .on-table { flex-basis: 100%; }
-  .page.hall { padding-inline: 12px; gap: 10px; padding-block: calc(12px + var(--safe-top)) calc(12px + var(--safe-bottom)); }
-  .hall .topnav { padding-inline: 4px; }
+  .page.hall { padding: calc(14px + var(--safe-top)) 14px calc(28px + var(--safe-bottom)); gap: 18px; }
+  .hall-main { gap: 24px; }
+  .list-head { padding: 12px 8px 2px 16px; }
+  .board-list .tabs { margin-left: -10px; }
   /* Une ligne dit tout : les titres de colonnes seraient de trop. */
   .board-list thead { display: none; }
-  .board-list td:first-child { width: 100%; }
+  .board-list td:nth-child(2) { width: 100%; padding-left: 14px; }
   .board-list tr:first-child td { border-top: 0; }
-  .list-head { padding-right: 8px; gap: 2px; }
-  .board-list .tabs { gap: 0; padding: 7px 0 7px 6px; }
   .board-list .tab { padding-inline: 7px; font-size: 14.5px; }
   .board-list .count { margin-left: 1px; }
-  .create { width: 46px; padding: 0; flex: none; }
   .board-list small .dot { width: 12px; height: 12px; }
   .board-list .seat-dots { gap: 4px; }
-  .hall-main { gap: 10px; }
   .menu { position: fixed; inset: auto 0 0; width: auto; max-height: 74dvh; border-radius: 26px 26px 0 0; padding: 10px 8px calc(12px + var(--safe-bottom)); }
   .menu-back { background: rgba(5, 48, 61, .5); }
   .offer-dock { display: block; }
@@ -605,7 +599,7 @@ dialog.modal h2 { font-size: 24px; }
   .side-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 16px; position: sticky; top: 0; background: var(--surface); border-bottom: 1px solid var(--border); z-index: 1; }
   .side-head h2 { font-size: 22px; }
 
-  dialog.modal, dialog.modal.wide { width: 100vw; margin: auto 0 0; max-height: 92dvh; border-radius: 26px 26px 0 0; }
+  dialog.modal, dialog.modal.wide, dialog.modal.wide:has(.modes) { width: 100vw; margin: auto 0 0; max-height: 92dvh; border-radius: 26px 26px 0 0; }
   .modal-body { padding: 18px 16px calc(18px + var(--safe-bottom)); }
 }
 /* Sur ordinateur, le volet laisse deviner la mer ; seuls les joueurs et les boutons sont sur un fond plein. */
@@ -633,19 +627,8 @@ dialog.modal h2 { font-size: 24px; }
   .hand-actions .btn img { display: none; }
   .g-top .speaker { display: none; }
 }
+@media (max-width: 350px) { .section-head h2 { font-size: 21px; } .section-head .btn { padding-inline: 12px; } .board-list .pic { display: none; } }
 @media (max-width: 385px) { .board-list .tab { padding-inline: 4px; font-size: 14px; } }
-/* Petit téléphone : les points restent, les noms attendent dans la partie. */
-@media (max-width: 720px) and (max-height: 740px) {
-  .slip { padding-block: 10px 14px; }
-  .seated { display: flex; gap: 14px; margin: 5px 0 0; }
-  .seated li { gap: 5px; }
-  .seated .clip { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-}
-/* Trop bas pour tout montrer d'un coup : la page défile normalement. */
-@media (max-height: 560px) {
-  .page.hall { height: auto; min-height: 100dvh; --tray: 230px; }
-  .board-list .scroll { overflow: visible; }
-}
 @media (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
   .tools { flex-direction: column; }
   .game { grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "top top" "board scores" "board hand"; }

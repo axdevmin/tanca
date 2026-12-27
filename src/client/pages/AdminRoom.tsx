@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { RoomSummary } from '../../shared/api';
 import { api, creds, navigate, owners } from '../api';
 import { Modal } from '../ui';
-import { RoomFields, settingsBody, settingsOf, TurnTimeSelect, turnSecondsOf } from './RoomForm';
+import { ModeField, RoomFields, settingsBody, settingsOf, TurnTimeSelect, turnSecondsOf } from './RoomForm';
 
 /** Administrer un salon : réglages et suppression, avec le mot de passe du salon. */
 export function AdminRoom({ room, onClose, removing = false }: { room: RoomSummary; onClose: () => void; removing?: boolean }) {
@@ -108,7 +108,10 @@ export function AdminRoom({ room, onClose, removing = false }: { room: RoomSumma
               </div>
             </div>
             {waiting ? (
-              <RoomFields v={v} set={set} />
+              <>
+                <ModeField v={v} set={set} />
+                <RoomFields v={v} set={set} />
+              </>
             ) : (
               <div className="field">
                 <label htmlFor="at">Temps par tour</label>

@@ -3,8 +3,9 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { createGame } from '../src/shared/engine';
-import { viewFor } from '../src/shared/engine';
+import { applyAction, createGame, viewFor } from '../src/shared/engine';
+import { Rng } from '../src/shared/board';
+import { botMove } from '../src/shared/bots';
 import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
 import { knightMesh } from '../src/client/game/pawns3d';
@@ -224,20 +225,32 @@ function draw() {
   return out;
 }
 
-/** L'île en pleine mer, cadrée comme les vues du hall. */
-async function drawIsland() {
+/** Une vraie partie de chaque mode, bien avancée, cadrée comme les vues de l'accueil. */
+async function drawModes() {
   const box = document.createElement('div');
   const el = document.createElement('div');
-  // Le plateau occupe le centre ; la mer déborde, comme dans le jeu.
-  box.style.cssText = 'position:fixed;left:150px;top:120px;width:1160px;height:800px';
-  el.style.cssText = 'position:fixed;inset:0;width:1460px;height:1040px';
+  box.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:660px';
+  el.style.cssText = 'position:absolute;inset:0';
   box.append(el);
   document.body.append(box);
-  const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} });
-  const s = createGame([0, 1, 2].map((i) => ({ seat: i, name: `J${i}`, color: ['#f58b35', '#3d8fe6', '#dc4a4a'][i] })), 12, Date.now(), {});
-  view.sync(viewFor(s, null));
-  await new Promise((f) => setTimeout(f, 3000));
-  return view.snapshot()!;
+  const out: Record<string, string> = {};
+  const colors = ['#f58b35', '#3d8fe6', '#dc4a4a'];
+  for (const [name, scenario] of [['base', null], ['ck', null], ['stars', 'stars'], ['shores', 'shores'], ['fourIslands', 'fourIslands'], ['unknown', 'unknown']] as const) {
+    let s = createGame(colors.map((color, i) => ({ seat: i, name: `J${i}`, color })), 12, Date.now(), { scenario, ck: name === 'ck', vpToWin: 20 });
+    const rng = new Rng(5);
+    for (let n = 0; s.turnNumber < 42 && n < 4000; n++) {
+      const p = s.players.findIndex((_, i) => botMove(s, i, 'hard', new Rng(n)));
+      if (p < 0) break;
+      s = applyAction(s, p, botMove(s, p, 'hard', rng)!, Date.now()).state;
+    }
+    const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, false, scenario === 'stars');
+    view.sync(viewFor(s, null));
+    await new Promise((f) => setTimeout(f, 1500));
+    view.settle();
+    out[name] = view.snapshot()!;
+    view.dispose(true);
+  }
+  return out;
 }
 
-Object.assign(window, { draw, drawIsland });
+Object.assign(window, { draw, drawModes });

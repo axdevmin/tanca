@@ -1,12 +1,12 @@
 # Design de Tanca : « Grand large »
 
-En jeu, l'île est en pleine mer, la mer remplit l'écran et l'interface flotte dessus en plaques claires. Dans le hall, tes parties sont des plateaux posés sur une table en bois. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
+En jeu, l'île est en pleine mer, la mer remplit l'écran et l'interface flotte dessus en plaques claires. Hors partie, le fond est clair et neutre : ce sont les cartes des parties qui apportent la couleur. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
 
 ## Règles
 
 - **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : en-tête de partie à ton tour, étiquette du hall, action principale. Rien d'autre ne l'utilise.
 - **Le rouge (`--accent`) alerte** : erreur, joueur proche de la victoire, message non lu. Un choix sélectionné est bleu lagon (`--pick`).
-- Le hall montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et une île générique la remplace tant qu'il n'y en a pas.
+- Le hall montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et l'image du mode la remplace tant qu'il n'y en a pas.
 - Une partie tient sur un écran de téléphone : en-tête, scores, plateau, main, trois actions. Le reste (journal, discussion, réglages) est dans le volet ouvert par le menu ou les scores.
 - Fenêtres, menu Construire et panneaux montent du bas sur téléphone, flottent sur grand écran.
 - Un bouton désactivé dit pourquoi quand la raison n'est pas évidente (« Il manque 1 blé »).
@@ -32,9 +32,16 @@ Polices hébergées sur place : **Nunito** pour l'interface, **Fredoka** pour le
 
 L'interface est faite des mêmes objets que le plateau : boutons, cartes et panneaux ont un ourlet plus sombre en bas et une ombre portée sur l'eau (`--thick`, `--slab`, `--afloat`), et s'enfoncent quand on appuie. Une carte de ressource est une petite tuile : dessus clair, socle à la couleur de la ressource. Un élément inactif est à plat, sans épaisseur.
 
-## La table du hall
+## L'accueil
 
-Le hall, les salons et la connexion sont une table en bois (`.table`, texture `art/table.webp` tirée de `scripts/table.html`). Tes parties y sont posées : un hexagone régulier à bord de bois, côté plat en haut comme la silhouette de l'île (`.tray`), avec la vraie vue de l'île, et sa fiche claire (`.slip`). Elles défilent sur une seule rangée, celles où c'est à toi d'abord, et la suivante dépasse toujours du bord ; les salons restent ainsi visibles dessous. Le hall tient sur un écran (`.page.hall`) : en-tête avec la déconnexion, rangée de parties, puis un tableau des salons (à rejoindre, à regarder, terminées) qui défile dans son cadre. « Créer un salon » est sur la ligne des onglets. L'île de chaque plateau montre l'état actuel : le hall redessine hors écran, une par une, celles qui ont bougé (`liveShots.ts`). Les fiches de tes parties sont en papier crème (`#fdedc9`), la liste des salons en panneau clair, pour les distinguer d'un coup d'œil. La fiche dit qui joue, le temps restant, l'objectif, l'extension et les points visibles ; toute la fiche ouvre la partie, et ses icônes, en haut à droite, règlent les notifications de cet appareil, modifient ou suppriment (les deux derniers seulement pour qui en a le droit). Sous 560 px de haut, la page défile normalement. Le bois s'arrête là : en jeu, l'interface reste claire, posée sur l'eau.
+- Fond uni `--paper`, fiches blanches. Tes parties d'abord, toutes visibles d'un coup : fiche en largeur sur téléphone (carte à gauche), grille sur grand écran. La page défile normalement.
+- Une partie qui t'attend a un contour et une étiquette jaunes ; elle passe devant les autres.
+- La carte est la vraie, prise sur l'appareil (`liveShots.ts`, pièces posées d'un coup par `BoardView.settle()`). Sans vue : l'image du mode, jamais celle d'un autre mode.
+- Les autres salons sont dans une liste, avec la vignette de leur mode.
+
+## Le choix du mode
+
+Première question de « Nouvelle partie » : quatre cartes en images (`art/modes/`, de vraies parties de bots rendues par `drawModes()` dans `scripts/illustrations.ts`), avec une phrase et le nombre de joueurs. Archipel ouvre le choix de sa carte. Les modes sont décrits dans `src/client/modes.ts`.
 
 ## Illustrations
 
