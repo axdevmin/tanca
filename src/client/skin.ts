@@ -1,15 +1,23 @@
 // Habillage de la partie affichée : mêmes règles internes, autres noms et autres images.
 
-import { SPACE_DEV_HELP, SPACE_DEV_LABEL, SPACE_RESOURCE_LABEL, SPACE_TERRAIN_LABEL } from '../shared/space';
-import { DEV_HELP, DEV_LABEL, RESOURCE_LABEL, TERRAIN_LABEL, type Card, type DevCard, type Resource, type Terrain } from '../shared/types';
+import { SPACE_DEV_HELP, SPACE_DEV_LABEL, SPACE_TERRAIN_LABEL } from '../shared/space';
+import { resLabel } from '../shared/engine';
+import { DEV_HELP, DEV_LABEL, TERRAIN_LABEL, type Card, type DevCard, type Terrain, type Tile } from '../shared/types';
 
-let space = false;
+export type Skin = 'space' | 'hanami' | null;
+let skin: Skin = null;
 /** Une seule partie est affichée à la fois : `Game` choisit l'habillage, et le retire en partant. */
-export const setSkin = (on: boolean) => void (space = on);
-export const inSpace = () => space;
+export const setSkin = (s: Skin) => void (skin = s);
+export const inSpace = () => skin === 'space';
+export const inHanami = () => skin === 'hanami';
 
-export const label = (r: Card) => (space ? (SPACE_RESOURCE_LABEL[r as Resource] ?? RESOURCE_LABEL[r]) : RESOURCE_LABEL[r]);
-export const terrainLabel = (t: Terrain) => (space ? SPACE_TERRAIN_LABEL : TERRAIN_LABEL)[t];
-export const devName = (c: DevCard) => (space ? SPACE_DEV_LABEL : DEV_LABEL)[c];
-export const devHelp = (c: DevCard) => (space ? SPACE_DEV_HELP : DEV_HELP)[c];
-export const artOf = (name: string) => `/art/${space ? 'space/' : ''}${name}.webp`;
+const HANAMI_TERRAIN: Partial<Record<Terrain, string>> = { forest: 'Bambouseraie', fields: 'Rizière', hills: 'Vallée d’argile', mountains: 'Pic enneigé' };
+/** Images propres à Hanami ; les autres sont celles du jeu classique. */
+const HANAMI_ART = new Set(['wheat', 'settlement', 'city', 'rail', 'volcano']);
+
+export const label = (r: Card) => resLabel({ [skin ?? 'base']: true }, r);
+export const terrainLabel = (t: Tile) =>
+  inSpace() ? SPACE_TERRAIN_LABEL[t.terrain] : t.volcano ? 'Volcan' : t.spring ? 'Source chaude' : ((inHanami() && HANAMI_TERRAIN[t.terrain]) || TERRAIN_LABEL[t.terrain]);
+export const devName = (c: DevCard) => (inSpace() ? SPACE_DEV_LABEL : DEV_LABEL)[c];
+export const devHelp = (c: DevCard) => (inSpace() ? SPACE_DEV_HELP : DEV_HELP)[c];
+export const artOf = (name: string) => `/art/${inSpace() ? 'space/' : inHanami() && HANAMI_ART.has(name) ? 'hanami/' : ''}${name}.webp`;

@@ -10,6 +10,7 @@ import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
 import { knightMesh } from '../src/client/game/pawns3d';
 import { buildingMesh, roadMesh } from '../src/client/game/pieces3d';
+import { homeMesh, volcanoMesh } from '../src/client/game/hanami3d';
 import { domeMesh, rocketMesh, stationMesh } from '../src/client/game/space3d';
 
 const mat = (color: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
@@ -173,6 +174,36 @@ const SPACE_MODELS: Record<string, (g: THREE.Group) => void> = {
   },
 };
 
+/** Hanami : à ranger dans `art/hanami/`. */
+const HANAMI_MODELS: Record<string, (g: THREE.Group) => void> = {
+  // Un bol de riz.
+  wheat(g) {
+    put(g, lathe([[0, 0], [0.2, 0], [0.21, 0.07], [0.34, 0.16], [0.47, 0.34], [0.52, 0.52], [0.48, 0.52], [0.4, 0.36], [0, 0.3]], 40), mat('#c8402f', { roughness: 0.4 }));
+    put(g, new THREE.TorusGeometry(0.5, 0.022, 8, 40), mat('#f0b93a'), 0, 0.52, 0, Math.PI / 2);
+    put(g, new THREE.SphereGeometry(0.44, 32, 16), mat('#fffaf0'), 0, 0.5, 0).scale.y = 0.72;
+    for (let i = 0; i < 70; i++) {
+      const a = i * 2.4;
+      const r = Math.sqrt(i / 70) * 0.41;
+      put(g, new THREE.CapsuleGeometry(0.022, 0.045, 3, 6), mat(i % 3 ? '#ffffff' : '#f3e9d2'), Math.cos(a) * r, 0.5 + 0.32 * Math.sqrt(Math.max(0, 1 - (r / 0.44) ** 2)), Math.sin(a) * r, i, i * 2, i * 3);
+    }
+  },
+  settlement: (g) => void g.add(homeMesh('settlement', '#c9462f')),
+  city: (g) => void g.add(homeMesh('city', '#c9462f')),
+  volcano: (g) => {
+    const v = volcanoMesh();
+    v.scale.y = 1.35;
+    g.add(v);
+    put(g, new THREE.CylinderGeometry(0.1, 0.1, 0.02, 18), mat('#ffb03a', { emissive: '#ff8a1a', emissiveIntensity: 0.8 }), 0, 0.93, 0);
+  },
+  rail(g) {
+    for (let i = 0; i < 5; i++) put(g, box(0.17, 0.09, 0.86, 0.025), mat(i % 2 ? '#c9462f' : '#b53d28'), -0.56 + i * 0.28, 0.05, 0);
+    for (const z of [-0.24, 0.24]) {
+      put(g, box(1.42, 0.05, 0.13, 0.015), mat('#6d727c'), 0, 0.115, z);
+      put(g, box(1.42, 0.1, 0.055, 0.015), mat('#a9b0bb', { roughness: 0.4 }), 0, 0.17, z);
+    }
+  },
+};
+
 function lights(scene: THREE.Scene) {
   scene.add(new THREE.HemisphereLight('#fff4e2', '#c08c62', 2.1));
   const sun = new THREE.DirectionalLight('#ffe8c2', 2.6);
@@ -192,7 +223,7 @@ function draw() {
   r.shadowMap.enabled = true;
   r.setClearAlpha(0);
   r.setSize(160, 160, false);
-  for (const [name, build] of [...Object.entries(MODELS), ...Object.entries(SPACE_MODELS).map(([k, f]) => [`space/${k}`, f] as const)]) {
+  for (const [name, build] of [...Object.entries(MODELS), ...Object.entries(SPACE_MODELS).map(([k, f]) => [`space/${k}`, f] as const), ...Object.entries(HANAMI_MODELS).map(([k, f]) => [`hanami/${k}`, f] as const)]) {
     const scene = new THREE.Scene();
     lights(scene);
     const g = new THREE.Group();
@@ -225,6 +256,18 @@ function draw() {
   return out;
 }
 
+/** Hanami est tout en longueur : on cadre l'île du milieu, autour du volcan. */
+function closeUp(view: BoardView) {
+  const { camera, controls, renderer, scene } = view as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3 }; renderer: THREE.WebGLRenderer; scene: THREE.Scene };
+  camera.position.sub(controls.target).multiplyScalar(0.5).add(controls.target);
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [640, 554];
+  c.getContext('2d')!.drawImage(renderer.domElement, 0, 0, c.width, c.height);
+  return c.toDataURL('image/webp', 0.8);
+}
+
 /** Une vraie partie de chaque mode, bien avancée, cadrée comme les vues de l'accueil. */
 async function drawModes() {
   const box = document.createElement('div');
@@ -235,7 +278,7 @@ async function drawModes() {
   document.body.append(box);
   const out: Record<string, string> = {};
   const colors = ['#f58b35', '#3d8fe6', '#dc4a4a'];
-  for (const [name, scenario] of [['base', null], ['ck', null], ['stars', 'stars'], ['shores', 'shores'], ['fourIslands', 'fourIslands'], ['unknown', 'unknown']] as const) {
+  for (const [name, scenario] of [['base', null], ['ck', null], ['stars', 'stars'], ['hanami', 'hanami'], ['shores', 'shores'], ['fourIslands', 'fourIslands'], ['unknown', 'unknown']] as const) {
     let s = createGame(colors.map((color, i) => ({ seat: i, name: `J${i}`, color })), 12, Date.now(), { scenario, ck: name === 'ck', vpToWin: 20 });
     const rng = new Rng(5);
     for (let n = 0; s.turnNumber < 42 && n < 4000; n++) {
@@ -247,7 +290,7 @@ async function drawModes() {
     view.sync(viewFor(s, null));
     await new Promise((f) => setTimeout(f, 1500));
     view.settle();
-    out[name] = view.snapshot()!;
+    out[name] = scenario === 'hanami' ? closeUp(view) : view.snapshot()!;
     view.dispose(true);
   }
   return out;

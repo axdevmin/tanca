@@ -27,6 +27,7 @@ import {
   validRoads,
   validSettlements,
 } from './engine';
+import { near, sectionTo, TRACK_COST, trackOptions } from './hanami';
 import { isLand, isSea } from './scenarios';
 import { flightMap, flightsOf, isSite, MAX_UPGRADE, shipsOf, shipyards, SPACE_COSTS, SPACE_LIMITS, spaceRange, stepsLeft } from './space';
 import {
@@ -452,6 +453,10 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
     const l = level === 'easy' ? anyLink(s, p, rng) : (linkTowardBest(s, p, level) ?? anyLink(s, p, rng));
     if (l && can(l.kind === 'road' ? COSTS.road : COSTS.ship) && (l.kind === 'road' ? pieces.roads < LIMITS.road : pieces.ships < LIMITS.ship)) return linkAction(l);
   }
+  if (s.hanami && !special && !s.hanami.laid && can(TRACK_COST)) {
+    const t = trackMove(s, p, level, rng);
+    if (t) return t;
+  }
   if (can(COSTS.dev) && s.devDeck.length) {
     // Le dur garde son blé et son minerai pour une ville toute proche.
     const cityClose = level === 'hard' && validCities(s, p).length > 0 && resTotal(missing(hand, COSTS.city)) <= 1;
@@ -471,6 +476,42 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
   }
 
   return { type: 'endTurn' };
+}
+
+// ───────────────────────── Hanami ─────────────────────────
+
+/** Tronçon à poser : vers la gare fermée la plus proche, surtout si elle nous revient. */
+function trackMove(s: GameState, p: number, level: BotLevel, rng: Rng): Action | null {
+  const options = trackOptions(s);
+  if (!options.length) return null;
+  if (level === 'easy') return rng.next() < 0.5 ? { type: 'layTrack', ...rng.pick(options) } : null;
+  const h = s.hanami!;
+  const used = new Set([...h.open, ...h.track.flatMap((t) => [t.from, t.to])]);
+  /** Tronçons restants entre une case et une gare fermée. */
+  const away = (from: number) => {
+    const seen = new Set([from]);
+    let ring = [from];
+    for (let d = 0; ring.length && d < 6; d++) {
+      if (ring.some((t) => s.board.tiles[t].station && !h.open.includes(t))) return d;
+      ring = ring.flatMap((t) => near(s.board, s.board.tiles[t]).filter((o) => !seen.has(o.id) && !used.has(o.id) && !o.volcano && (seen.add(o.id), true)).map((o) => o.id));
+    }
+    return 9;
+  };
+  let best: { o: (typeof options)[number]; sc: number } | null = null;
+  for (const o of options) {
+    const d = away(o.to);
+    if (d === 9) continue;
+    const before = h.open.includes(o.from) ? [] : sectionTo(h, o.from);
+    const mine = before.filter((t) => t.owner === p).length + 1;
+    const rival = Math.max(0, ...s.players.map((_, i) => (i === p ? 0 : before.filter((t) => t.owner === i).length)));
+    // Arriver rapporte tout de suite ; amener la ligne à une case de la gare l'offre au suivant.
+    const sc = d === 0 ? (mine >= rival ? 10 : 4) : (mine > rival ? 3 : 1) - d + (level === 'hard' && d === 1 && mine < 2 ? -1.5 : 0) + rng.next() * 0.3;
+    if (!best || sc > best.sc) best = { o, sc };
+  }
+  if (!best) return null;
+  // Le bois et le minerai servent aussi à bâtir : on ne pose que si le coup vaut la carte.
+  const rich = resTotal(s.players[p].resources) >= 5;
+  return best.sc >= 4 || best.sc >= (rich ? -1 : 1) ? { type: 'layTrack', ...best.o } : null;
 }
 
 // ───────────────────────── Constellations ─────────────────────────

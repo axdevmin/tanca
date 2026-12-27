@@ -589,10 +589,14 @@ const GLSL_FBM = `
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
   float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.5; } return s; }`;
 const SKY_SIZE = 66;
+/** Le ciel peint se prolonge en miroir, sans raccord, jusqu'à se fondre dans la nuit. */
+const SKY_REACH = 11;
+const STAR_FIELD = 58;
 
 /** Fond du ciel, calculé une seule fois : grands voiles de gaz, sillons de poussière. */
 function bakeSky(renderer: THREE.WebGLRenderer) {
   const target = new THREE.WebGLRenderTarget(1536, 1536, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  target.texture.wrapS = target.texture.wrapT = THREE.MirroredRepeatWrapping;
   const quad = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
     new THREE.ShaderMaterial({
@@ -650,16 +654,17 @@ export function heavens(renderer: THREE.WebGLRenderer) {
   const uTime = { value: 0 };
   const target = bakeSky(renderer);
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(SKY_SIZE, SKY_SIZE).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(SKY_SIZE * SKY_REACH, SKY_SIZE * SKY_REACH).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
-      uniforms: { uSky: { value: target.texture }, uTime },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      uniforms: { uSky: { value: target.texture }, uTime, uNight: { value: col(SKY) } },
+      vertexShader: `varying vec2 vUv; void main() { vUv = (uv - 0.5) * ${SKY_REACH}.0 + 0.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       // Les voiles respirent à peine : on décale la lecture, on ne recalcule rien.
-      fragmentShader: `varying vec2 vUv; uniform sampler2D uSky; uniform float uTime;
+      fragmentShader: `varying vec2 vUv; uniform sampler2D uSky; uniform float uTime; uniform vec3 uNight;
         void main() {
           vec2 w = vec2(sin(vUv.y * 9.0 + uTime * 0.11), cos(vUv.x * 8.0 + uTime * 0.09)) * 0.0035;
           vec3 c = texture2D(uSky, vUv + w).rgb; c *= c;
           c *= 1.0 + 0.12 * sin(uTime * 0.25 + vUv.x * 6.0 + vUv.y * 4.0);
+          c = mix(c, uNight, smoothstep(0.75, 3.2, length(vUv - 0.5)));
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -675,7 +680,7 @@ export function heavens(renderer: THREE.WebGLRenderer) {
   const hues = ['#ffffff', '#cfe0ff', '#ffe6b8', '#ffc9e6', '#b9fff2'].map(col);
   for (let i = 0; i < n; i++) {
     const big = i % 24 === 0;
-    pos.set([(rng.next() - 0.5) * 58, -5.6 + rng.next() * 3.6, (rng.next() - 0.5) * 58], i * 3);
+    pos.set([(rng.next() - 0.5) * STAR_FIELD, -5.6 + rng.next() * 3.6, (rng.next() - 0.5) * STAR_FIELD], i * 3);
     look.set([big ? 0.5 + rng.next() * 0.45 : 0.1 + rng.next() * 0.2, rng.next() * 40], i * 2);
     hues[rng.int(hues.length)].toArray(tint, i * 3);
   }
@@ -684,15 +689,12 @@ export function heavens(renderer: THREE.WebGLRenderer) {
   stars.setAttribute('look', new THREE.BufferAttribute(look, 2));
   stars.setAttribute('tint', new THREE.BufferAttribute(tint, 3));
   const uScale = { value: 800 };
-  group.add(
-    new THREE.Points(
-      stars,
-      new THREE.ShaderMaterial({
+  const twinkle = new THREE.ShaderMaterial({
         uniforms: { uTime, uScale, uMap: { value: kept('spark', spark) } },
         vertexShader: `attribute vec2 look; attribute vec3 tint; varying vec3 vTint; varying float vA; uniform float uTime, uScale;
           void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vTint = tint;
             float k = 0.5 + 0.5 * sin(uTime * (0.7 + fract(look.y) * 1.8) + look.y * 6.0);
-            vA = 0.45 + 0.55 * k; gl_PointSize = look.x * (0.8 + 0.3 * k) * uScale / -p.z; gl_Position = projectionMatrix * p; }`,
+            vA = (0.45 + 0.55 * k) * (1.0 - smoothstep(${STAR_FIELD.toFixed(1)}, ${(STAR_FIELD * 2.4).toFixed(1)}, length((modelMatrix * vec4(position, 1.0)).xz))); gl_PointSize = look.x * (0.8 + 0.3 * k) * uScale / -p.z; gl_Position = projectionMatrix * p; }`,
         fragmentShader: `varying vec3 vTint; varying float vA; uniform sampler2D uMap;
           void main() { gl_FragColor = vec4(vTint, texture2D(uMap, gl_PointCoord).a * vA);
           #include <colorspace_fragment>
@@ -700,9 +702,14 @@ export function heavens(renderer: THREE.WebGLRenderer) {
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-      }),
-    ),
-  );
+  });
+  // Le même champ d'étoiles, répété tout autour ; les plus lointaines s'éteignent.
+  for (let x = -2; x <= 2; x++)
+    for (let z = -2; z <= 2; z++) {
+      const field = new THREE.Points(stars, twinkle);
+      field.position.set(x * STAR_FIELD, 0, z * STAR_FIELD);
+      group.add(field);
+    }
 
   // Au loin : deux galaxies et une géante dans la pénombre.
   const far: THREE.Object3D[] = [];

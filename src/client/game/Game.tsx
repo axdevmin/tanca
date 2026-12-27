@@ -10,6 +10,8 @@ import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, sourceOf, type Mode } from './board3d';
 import { flightsOf, MAX_UPGRADE, shipsOf, shipyards, SPACE_COSTS, SPACE_LIMITS, spaceRange } from '../../shared/space';
+import { hanamiPoints, slopes, SPRING_HAND, TRACK_COST, trackOptions, tracksOf } from '../../shared/hanami';
+import { VolcanoBadge } from './hanami';
 import { artOf, label, setSkin, terrainLabel } from '../skin';
 import { CK_COSTS, canAct, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
@@ -47,8 +49,9 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   };
   const view = payload.view;
   const space = view.space;
-  setSkin(!!space);
-  useEffect(() => () => setSkin(false), []);
+  const hanami = view.hanami;
+  setSkin(space ? 'space' : hanami ? 'hanami' : null);
+  useEffect(() => () => setSkin(null), []);
   const costs = costsOf(view);
   const me = view.me;
   const meP = me !== null ? view.players[me] : null;
@@ -299,7 +302,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     setSound(!sound);
     setSoundState(!sound);
   };
-  useEffect(() => enterGame(!!space), []);
+  useEffect(() => enterGame(space ? 'space' : hanami ? 'hanami' : null), []);
   const heard = useRef(view);
   useEffect(() => {
     if (heard.current !== view) sing([...cuesFor(payload.events, me, calm), ...changesFor(heard.current, view)]);
@@ -363,8 +366,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     }
     if (p?.kind === 'pick' && myTurn) return 'Choisis ce que tu prends';
     if (p?.kind === 'gold') {
-      if (me !== null && p.amounts[me] !== undefined) return view.space ? 'Choisis ta ressource' : "Choisis tes ressources contre l'or";
-      return `On attend le choix ${view.space ? '' : "de l'or "}de ${Object.keys(p.amounts).map((i) => view.players[Number(i)].name).join(', ')}.`;
+      if (me !== null && p.amounts[me] !== undefined) return space || hanami ? 'Choisis ta ressource' : "Choisis tes ressources contre l'or";
+      return `On attend le choix ${space || hanami ? '' : "de l'or "}de ${Object.keys(p.amounts).map((i) => view.players[Number(i)].name).join(', ')}.`;
     }
     if (p?.kind === 'discard') {
       if (me !== null && p.amounts[me] !== undefined) return `Défausse ${p.amounts[me]} cartes.`;
@@ -432,7 +435,33 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   };
   const flying3 = me !== null && space ? shipsOf(view, me).length : 0;
   const yards = me !== null && space ? shipyards(view, me) : [];
-  const spaceItems = space
+  /** Hanami : prolonger la ligne commune, d'une case à la fois. */
+  const rails = hanami && me !== null ? trackOptions(view) : [];
+  const layRail = () =>
+    setPick({
+      title: 'Où va le rail ?',
+      kind: 'tile',
+      go: 'Poser ici',
+      options: [...new Set(rails.map((r) => r.to))],
+      onPick: (to) => {
+        const starts = rails.filter((r) => r.to === to).map((r) => r.from);
+        const lay = (from: number) => void run({ type: 'layTrack', from, to }).then(() => setPick(null));
+        if (starts.length === 1) lay(starts[0]);
+        else setPick({ title: 'D’où part-il ?', kind: 'tile', go: 'Partir d’ici', options: starts, onPick: lay });
+      },
+    });
+  const modeItems = hanami
+    ? [
+        {
+          art: 'rail',
+          label: 'Rail',
+          note: hanami.laid ? 'Déjà posé ce tour' : !rails.length ? 'La ligne est terminée' : 'Un par tour, sur la ligne de tous',
+          cost: TRACK_COST as Partial<ResMap>,
+          ok: !hanami.laid && rails.length > 0 && afford(hand, TRACK_COST),
+          go: layRail,
+        },
+      ]
+    : space
     ? [
         {
           art: 'ship',
@@ -543,7 +572,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   ];
 
   return (
-    <div className={`game ${space ? 'space' : ''}`}>
+    <div className={`game ${space ? 'space' : hanami ? 'hanami' : ''}`}>
       <header className={`g-top ${mine ? 'mine' : ''}`}>
         <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour au hall">
           <Icon name="back" />
@@ -639,9 +668,10 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
           </button>
         )}
         {view.ck && <BarbarianBadge view={view} />}
+        {hanami && <VolcanoBadge view={view} onTell={notify} />}
         {tile && (
           <div className="floating tile-info">
-            <strong>{terrainLabel(tile.terrain)}</strong>
+            <strong>{terrainLabel(tile)}</strong>
             {tile.number && (
               <span className="muted">
                 {' '}
@@ -649,6 +679,10 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
               </span>
             )}
             {tile.id === view.robber && <span className="muted"> · {space ? 'trou noir' : 'sous la brume'}</span>}
+            {hanami && tile.station && <span className="muted"> · gare de {tile.station}, {hanami.open.includes(tile.id) ? 'ouverte' : 'pas encore reliée'}</span>}
+            {tile.spring && <span className="muted"> · colonie voisine : {SPRING_HAND} cartes gardées sur un 7</span>}
+            {hanami?.ash && tile.number && slopes(view.board).some((t) => t.id === tile.id) && <span className="muted"> · sous les cendres</span>}
+            {hanami?.rich.includes(tile.id) && <span className="muted"> · prochaine récolte doublée</span>}
             {tile.pirates && <span className="muted"> · pirates : il faut {tile.pirates} bouclier{tile.pirates > 1 ? 's' : ''}</span>}
           </div>
         )}
@@ -737,7 +771,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                 {menu && <button className="menu-back" onClick={() => setMenu(false)} aria-label="Fermer le menu" tabIndex={-1} />}
                 {menu && (
                   <div className="menu" role="menu">
-                    {spaceItems.map((b) => (
+                    {modeItems.map((b) => (
                       <button key={b.art} className="menu-item" role="menuitem" disabled={!b.ok} onClick={() => (setMenu(false), setBuild(null), b.go())}>
                         <Art name={b.art} />
                         <span>
@@ -833,9 +867,10 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
               const seat = room.seats.find((s) => s.idx === p.seat);
               const active = waiting.includes(i);
               const titles = [
-                ...(view.longestRoad?.player === i ? [space ? `Grand explorateur, ${view.longestRoad.length} systèmes` : `Route ${view.longestRoad.length}`] : []),
+                ...(view.longestRoad?.player === i ? [space ? `Grand explorateur, ${view.longestRoad.length} systèmes` : hanami ? `Maître du rail, ${view.longestRoad.length} tronçons` : `Route ${view.longestRoad.length}`] : []),
                 ...(view.largestArmy?.player === i ? [space ? 'Escorte' : 'Armée'] : []),
                 ...(view.ck ? ckTitles(view, i) : []),
+                ...(hanami && hanamiPoints(view, i) > 0 ? [`Chef de ${hanamiPoints(view, i)} gare${hanamiPoints(view, i) > 1 ? 's' : ''}`] : []),
                 ...(space?.medals[i] ? [`${space.medals[i]} repaire${space.medals[i] > 1 ? 's' : ''} de pirates`] : []),
               ];
               return (
@@ -856,6 +891,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
                     <span title="Cartes ressource">{p.resourceCount} carte{p.resourceCount > 1 ? 's' : ''}</span>
                     {view.ck ? <CkPlayerMeta view={view} p={i} /> : <span title={space ? 'Cartes mission' : 'Cartes développement'}>{p.devCount} {space ? 'mission' : 'dév.'}</span>}
                     {p.knights > 0 && <span title={space ? 'Patrouilles jouées' : 'Chevaliers joués'}>{p.knights} {space ? 'patr.' : 'chev.'}</span>}
+                    {hanami && <span title="Tronçons de rail posés">{tracksOf(hanami, i)} rail{tracksOf(hanami, i) > 1 ? 's' : ''}</span>}
                     {space && <span title="Niveaux">moteurs {space.engines[i] ?? 0} · boucliers {space.shields[i] ?? 0}</span>}
                   </div>
                   {titles.length > 0 && <div className="titles">{titles.join(' · ')}</div>}

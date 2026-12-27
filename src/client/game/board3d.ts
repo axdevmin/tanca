@@ -14,6 +14,8 @@ import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boat
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
 import { asteroids, blackHole, deadStar, domeMesh, flame, groundGlow, heavens, laneDots, laneLines, nebula, PLANET_R, planetMesh, rocketMesh, saucerMesh, siteRing, SKY, stationMesh, trailPuff, wormholeMesh } from './space3d';
 import { Rng } from '../../shared/board';
+import { decorate as decorateSpring, gateMesh, homeMesh, loopMesh, Petals, SPA_TINT, SPRING_TINTS, stationMesh as gareMesh, trackMesh, Train, Volcano } from './hanami3d';
+import { slopes } from '../../shared/hanami';
 import { isSite } from '../../shared/space';
 import { resLabel } from '../../shared/engine';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
@@ -238,7 +240,16 @@ const DECO = {
 const WHITE = '#ffffff';
 
 /** Matière commune des décors fusionnés : la couleur est portée par les sommets. */
+/** Le jeu devant, le décor derrière : les pièces sont agrandies, les couleurs du décor adoucies. */
+const PIECE = 1.2;
+
 const BAKED = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+BAKED.onBeforeCompile = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.68);`);
+};
+/** Le même décor, sous les cendres du volcan. */
+const ASHEN = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, color: '#8b8583' });
 
 /**
  * Fusionne les décors opaques d'une case en un seul maillage. Une case en compte
@@ -278,15 +289,15 @@ function bake(group: THREE.Group): THREE.Mesh | null {
 }
 
 /** Sol peint : des taches et de petits traits autour de la teinte du terrain. */
-const groundTextures = new Map<Terrain, THREE.CanvasTexture>();
-function groundTexture(terrain: Terrain) {
-  let t = groundTextures.get(terrain);
+const groundTextures = new Map<string, THREE.CanvasTexture>();
+function groundTexture(terrain: Terrain, top = PALETTE[terrain].top) {
+  let t = groundTextures.get(top);
   if (t) return t;
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d')!;
   const rng = new Rng(terrain.length * 97 + terrain.charCodeAt(0));
-  const base = new THREE.Color(PALETTE[terrain].top);
+  const base = new THREE.Color(top);
   const tint = (dl: number, dh = 0) => `#${base.clone().offsetHSL(dh, 0, dl).getHexString()}`;
   g.fillStyle = tint(0);
   g.fillRect(0, 0, 256, 256);
@@ -319,7 +330,7 @@ function groundTexture(terrain: Terrain) {
   t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  groundTextures.set(terrain, t);
+  groundTextures.set(top, t);
   return t;
 }
 
@@ -542,6 +553,7 @@ export class BoardView {
   private ghost: { key: string; obj: THREE.Object3D; hides?: THREE.Object3D } | null = null;
   private view: GameView | null = null;
   private pieceColor = '#ffffff';
+  private markColor = '#ffffff';
   private ghosts = { land: new THREE.Group(), sea: new THREE.Group() };
   private pieceKeys = new Map<string, THREE.Object3D>();
   private tweens: Tween[] = [];
@@ -584,7 +596,7 @@ export class BoardView {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.touchAction = 'none';
 
-    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 200);
+    this.camera = new THREE.PerspectiveCamera(34, 1, space ? 0.5 : 0.1, space ? 700 : 200);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
@@ -647,6 +659,7 @@ export class BoardView {
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
     this.plain();
+    if (this.petals) this.petals.points.visible = !on && !this.calm;
     if (this.space) return void (this.pace = { from: 0, last: 0, frames: 0, bad: 0 });
     this.clouds.visible = this.gulls.group.visible = this.smoke.points.visible = !on;
     this.sea.material = on ? this.seas.light : this.seas.full;
@@ -707,7 +720,7 @@ export class BoardView {
       if (o instanceof THREE.InstancedMesh || o instanceof THREE.Light) free(o);
     });
     for (const g of [...HULLS.keys(), ...HULLS.values()]) free(g);
-    for (const m of [BAKED, ...matCache.values()]) material(m);
+    for (const m of [BAKED, ASHEN, ...matCache.values()]) material(m);
     free(this.seas.full);
     free(this.seas.light);
     free(this.seaBake);
@@ -727,6 +740,9 @@ export class BoardView {
     this.renderer.domElement.remove();
   }
 
+  /** Vrai si la carte est vue depuis son grand côté. */
+  private side = false;
+
   /** Cadre toutes les terres au plus près ; sur un écran en hauteur, une carte en largeur est vue de côté. */
   resetCamera(animate = true) {
     this.stir();
@@ -737,9 +753,16 @@ export class BoardView {
     const xs = land.length ? land.map((t) => t.x) : [-3.5, 3.5];
     const zs = land.length ? land.map((t) => t.y) : [-3.5, 3.5];
     const [x0, x1, z0, z1] = [Math.min(...xs) - 1.3, Math.max(...xs) + 1.3, Math.min(...zs) - 1.3, Math.max(...zs) + 1.3];
-    const free = this.free;
+    const free = { ...this.free };
     const narrow = free.aspect < 0.9;
-    const side = narrow ? x1 - x0 > (z1 - z0) * 1.15 : this.space && z1 - z0 > (x1 - x0) * 1.15;
+    const side = narrow ? x1 - x0 > (z1 - z0) * 1.15 : (this.space || !!this.view?.hanami) && z1 - z0 > (x1 - x0) * 1.15;
+    this.side = side;
+    // Hanami, sur téléphone : la carte tient entre la consigne et la dernière nouvelle.
+    if (narrow && this.view?.hanami) {
+      const px = 1 / Math.max(1, this.el.clientHeight);
+      free.cy -= (92 - 52) * px;
+      free.h -= (92 + 52) * px;
+    }
     const tilt = narrow ? 0.52 : 0.7;
     const dir = new THREE.Vector3(side ? Math.sin(tilt) : 0, Math.cos(tilt), side ? 0 : Math.sin(tilt));
     const target = new THREE.Vector3((x0 + x1) / 2, 0, (z0 + z1) / 2);
@@ -772,6 +795,7 @@ export class BoardView {
       target.x -= side ? off : 0;
       target.z -= side ? 0 : off;
     }
+    this.bounds.set(new THREE.Vector3(x0, 0, z0), new THREE.Vector3(x1, 0, z1)).expandByPoint(target);
     const pos = target.clone().addScaledVector(dir, far);
     this.controls.maxDistance = far * 1.6;
     if (!animate) {
@@ -1092,7 +1116,9 @@ export class BoardView {
 
   private buildTile(id: number, terrain: Terrain, num: number | null, pirates?: number): TileObj {
     if (this.space) return this.buildPlanet(id, terrain, num, pirates);
-    const pal = PALETTE[terrain];
+    const tile = this.board!.tiles[id];
+    const spring = !!this.view?.hanami;
+    const pal = (spring && (tile.spring ? SPA_TINT : SPRING_TINTS[terrain])) || PALETTE[terrain];
     const group = new THREE.Group();
     const lift = new THREE.Group();
     group.add(lift);
@@ -1116,7 +1142,7 @@ export class BoardView {
     body.position.y = 0;
     body.castShadow = body.receiveShadow = true;
     const ground = mat('#ffffff', { emissive: '#000000', flatShading: false }).clone();
-    ground.map = groundTexture(terrain);
+    ground.map = groundTexture(terrain, pal.top);
     const top = new THREE.Mesh(GEO.slab, ground);
     top.position.y = TOP + 0.015 - 0.17;
     top.castShadow = top.receiveShadow = true;
@@ -1127,7 +1153,10 @@ export class BoardView {
     const deco = new THREE.Group();
     this.decorate(deco, id, terrain);
     const baked = bake(deco);
-    if (baked) lift.add(baked);
+    if (baked) {
+      baked.name = 'deco';
+      lift.add(baked);
+    }
     if (deco.children.length) lift.add(deco);
 
     let mist: THREE.Object3D | null = null;
@@ -1191,6 +1220,12 @@ export class BoardView {
       parent.add(m);
       return m;
     };
+    if (this.view?.hanami) {
+      const tile = this.board!.tiles[id];
+      decorateSpring(parent, tile, add, this.side);
+      if (!tile.volcano && !tile.spring) for (const o of parent.children) if (o.castShadow && o.position.y > TOP && o.position.length() > 0.45) o.scale.multiplyScalar(0.84);
+      return;
+    }
     const y0 = TOP + 0.015;
     switch (terrain) {
       case 'forest': {
@@ -1379,7 +1414,7 @@ export class BoardView {
     group.userData.phase = id;
 
     // Le taux et le dessin de la ressource : plus court qu'un mot, donc plus gros sur un téléphone.
-    const label = textSprite(p.kind === 'any' ? '3:1' : '2:1', '#ffffff', { line: '#0d3a48', size: 0.36, dot: p.kind === 'any' ? undefined : sail, art: p.kind === 'any' ? undefined : p.kind });
+    const label = textSprite(p.kind === 'any' ? '3:1' : '2:1', '#ffffff', { line: '#0d3a48', size: 0.36, dot: p.kind === 'any' ? undefined : sail, art: p.kind === 'any' ? undefined : this.view?.hanami && p.kind === 'wheat' ? 'hanami/wheat' : p.kind });
     this.keepLegible(label, 24);
     label.position.set(0, 0.78, 0);
     group.add(label);
@@ -1423,6 +1458,7 @@ export class BoardView {
     }
     if (view.ck) this.syncCk(view, seen);
     if (view.space) this.syncFleet(view, seen);
+    if (view.hanami) this.syncSpring(view, seen);
     for (const [key, obj] of this.pieceKeys) {
       if (!seen.has(key)) {
         this.pieces.remove(obj);
@@ -1433,8 +1469,10 @@ export class BoardView {
     this.lightFires(view);
 
     const rt = board.tiles[view.robber];
+    // Au volcan, elle attend au pied de la pente.
+    const foot = rt.volcano ? 0.62 : 0;
     if (this.robberTile !== view.robber) {
-      const to = new THREE.Vector3(rt.x, ON_TOKEN, rt.y);
+      const to = new THREE.Vector3(rt.x + (this.side ? foot : 0), ON_TOKEN, rt.y + (this.side ? 0 : foot));
       if (this.robberTile < 0 || !this.robber.visible) {
         this.robber.position.copy(to);
         this.robber.visible = true;
@@ -1554,6 +1592,72 @@ export class BoardView {
   }
 
   /** Une fumée par cheminée : hameaux du décor, colonies et villes. */
+  // ───────────────────── Hanami ─────────────────────
+
+  private train: Train | null = null;
+  private volcano: Volcano | null = null;
+  private petals: Petals | null = null;
+  private gate: THREE.Object3D | null = null;
+  private weather = '';
+
+  private syncSpring(view: GameView, seen: Set<string>) {
+    const h = view.hanami!;
+    const { tiles } = view.board;
+    const put = (key: string, build: () => THREE.Object3D) => {
+      seen.add(key);
+      if (!this.pieceKeys.has(key)) this.addPiece(key, build());
+    };
+    for (const id of new Set([...h.open, ...h.track.flatMap((t) => [t.from, t.to])])) put(`l${id}`, () => loopMesh(tiles[id]));
+    for (const t of h.track) put(`t${t.from}-${t.to}:${t.owner}`, () => trackMesh(tiles[t.from], tiles[t.to], this.colors[t.owner]));
+    for (const t of tiles) {
+      if (!t.station) continue;
+      const open = h.open.includes(t.id);
+      const color = open ? (this.colors[h.masters[t.id]] ?? '') : '';
+      put(`g${t.id}:${open}${color}`, () => gareMesh(t, open, color));
+    }
+    if (!this.train) {
+      this.train = new Train();
+      this.volcano = new Volcano(mistPuff);
+      this.petals = new Petals(view.board);
+      this.petals.points.visible = !this.light && !this.calm;
+      const top = tiles.find((t) => t.volcano)!;
+      this.volcano.group.position.set(top.x, TOP, top.y);
+      // Un portique dans l'eau, au large de la gare de départ.
+      const home = tiles[h.open[0]];
+      const wet = tiles.filter((t) => t.terrain === 'sea' && !view.board.ports.some((q) => Math.hypot(q.x - t.x, q.y - t.y) < 1.1)).sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y));
+      const spot = wet.find((t) => Math.hypot(t.x - home.x, t.y - home.y) > 2);
+      if (spot) {
+        const gate = (this.gate = gateMesh());
+        gate.position.set(spot.x, -0.02, spot.y);
+        gate.scale.setScalar(1.5);
+        this.world.add(gate);
+      }
+      this.world.add(this.train.group, this.volcano.group, this.petals.points);
+    }
+    if (this.gate) this.gate.rotation.y = this.side ? Math.PI / 2 : 0;
+    this.train.set(view.board, h);
+
+    // Cendres : les pentes grisonnent. Terre fertile : elles verdissent, avec un « ×2 ».
+    const weather = `${h.smoke}${h.ash}${h.rich.join()}`;
+    if (weather === this.weather) return;
+    this.weather = weather;
+    this.volcano!.set(h.smoke, h.ash);
+    for (const t of slopes(view.board)) {
+      const obj = this.tiles[t.id];
+      const rich = h.rich.includes(t.id);
+      (obj.top.material as THREE.MeshStandardMaterial).color.set(h.ash ? '#8f8883' : rich ? '#e6ffc4' : '#ffffff');
+      const deco = obj.lift.getObjectByName('deco') as THREE.Mesh | undefined;
+      if (deco) deco.material = h.ash ? ASHEN : BAKED;
+      obj.lift.getObjectByName('rich')?.removeFromParent();
+      if (!rich) continue;
+      const tag = textSprite('×2', '#ffffff', { bg: '#3f7d35', size: 0.24 });
+      this.keepLegible(tag, 15);
+      tag.name = 'rich';
+      tag.position.set(this.side ? 0.62 : 0, TOP + 0.16, this.side ? 0 : 0.6);
+      obj.lift.add(tag);
+    }
+  }
+
   private lightFires(view: GameView) {
     if (this.space) return;
     const key = this.boardKey + Object.entries(view.buildings).map(([v, b]) => v + b.kind).join();
@@ -1563,7 +1667,7 @@ export class BoardView {
     for (const [vid, b] of Object.entries(view.buildings)) {
       const v = view.board.vertices[Number(vid)];
       const home = b.kind === 'settlement';
-      flues.push(new THREE.Vector3(...FLUES[b.kind]).multiplyScalar(BUILDING_SCALE[b.kind]).applyAxisAngle(new THREE.Vector3(0, 1, 0), home ? -0.55 : 0).add(new THREE.Vector3(v.x, TOP, v.y)));
+      flues.push(new THREE.Vector3(...FLUES[b.kind]).multiplyScalar(BUILDING_SCALE[b.kind] * PIECE).applyAxisAngle(new THREE.Vector3(0, 1, 0), home ? -0.55 : 0).add(new THREE.Vector3(v.x, TOP, v.y)));
     }
     this.smoke.setFlues(flues);
   }
@@ -1728,6 +1832,7 @@ export class BoardView {
     const mid = (1 + ga - gb) / 2;
     m.position.set(a.x + (b.x - a.x) * mid, TOP + 0.05, a.y + (b.y - a.y) * mid);
     m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+    m.scale.set(1, 1.15, 1.3);
     // Dessinée avant les bâtiments : leur liseré se détache sur elle.
     outline(m, color, 0.4);
     return m;
@@ -1750,12 +1855,12 @@ export class BoardView {
   private makeBuilding(vertex: number, kind: 'settlement' | 'city', color: string) {
     const v = this.board!.vertices[vertex];
     const g = new THREE.Group();
-    g.add(!this.space ? buildingMesh(kind, color) : kind === 'city' ? stationMesh(color) : domeMesh(color));
+    g.add(this.view?.hanami ? homeMesh(kind, color) : !this.space ? buildingMesh(kind, color) : kind === 'city' ? stationMesh(color) : domeMesh(color));
     outline(g, color);
     if (this.space) g.add(groundGlow(color));
     // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
-    g.rotation.y = kind === 'settlement' && !this.space ? -0.55 : 0;
-    g.scale.setScalar(this.space ? (kind === 'city' ? 1.2 : 1.4) : BUILDING_SCALE[kind]);
+    g.rotation.y = (kind === 'settlement' && !this.space ? -0.55 : 0) + (this.view?.hanami && this.side ? Math.PI / 2 : 0);
+    g.scale.setScalar((this.view?.hanami ? 1.22 : this.space ? (kind === 'city' ? 1.2 : 1.4) : BUILDING_SCALE[kind]) * (this.space ? 1 : PIECE));
     g.position.set(v.x, TOP, v.y);
     return g;
   }
@@ -1820,6 +1925,7 @@ export class BoardView {
     this.stir();
     this.showGhost(null);
     this.pieceColor = piece;
+    this.markColor = color;
     this.mode = mode;
     this.aim = null;
     this.markers.clear();
@@ -1831,7 +1937,9 @@ export class BoardView {
     }
     this.rings = [];
     if (!this.board) return;
+    this.signs.clear();
     if (mode.kind === 'robber') this.ringTiles(mode.tiles, color);
+    if (mode.kind === 'robber' && !mode.carry) this.nameStations();
     // Toujours devant : ni un arbre ni un bâtiment ne cache un endroit où jouer.
     const front = { depthTest: false, depthWrite: false };
     const markMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45, ...front });
@@ -1883,6 +1991,23 @@ export class BoardView {
     }
   }
 
+  /** Hanami : pendant la pose d'un rail, le nom des gares encore à relier. */
+  private signs = new THREE.Group();
+  private nameStations() {
+    const h = this.view?.hanami;
+    if (!h) return;
+    this.world.add(this.signs);
+    for (const t of this.board!.tiles) {
+      if (!t.station || h.open.includes(t.id)) continue;
+      const sign = textSprite(t.station, '#33281f', { bg: '#fbf0d8', size: 0.3 });
+      this.keepLegible(sign, 17);
+      sign.material.depthTest = false;
+      sign.renderOrder = 6;
+      sign.position.set(t.x - 0.3, TOP + 0.5, t.y - 0.52);
+      this.signs.add(sign);
+    }
+  }
+
   /** Entoure les cases qu'on peut choisir, à la couleur du joueur sur un liseré crème. */
   private ringTiles(ids: number[], color: string) {
     for (const id of ids) {
@@ -1909,9 +2034,27 @@ export class BoardView {
     // Rien ne dévoile le résultat avant que les dés de l'interface s'arrêtent.
     const wait = !this.calm && events.some((e) => e.type === 'roll') ? 600 : 0;
     for (const ev of events) {
-      if (ev.type === 'fly') this.fly(view, ev.ship, ev.path);
+      if (ev.type === 'build') {
+        const s = ev.kind === 'road' || ev.kind === 'ship' ? this.edgeSpot(ev.at, ev.kind === 'ship') : { x: view.board.vertices[ev.at].x, z: view.board.vertices[ev.at].y };
+        this.ripple(s.x, s.z, view.players[ev.player].color);
+      } else if (ev.type === 'track') {
+        const [a, b] = [view.board.tiles[ev.from], view.board.tiles[ev.to]];
+        this.ripple((a.x + b.x) / 2, (a.y + b.y) / 2, view.players[ev.player].color);
+      } else if (ev.type === 'fly') this.fly(view, ev.ship, ev.path);
       else if (ev.type === 'chase') this.floatText('+1 point', '#ffb938', view.board.tiles[ev.tile].x, view.board.tiles[ev.tile].y, 500);
-      else if (ev.type === 'produce') {
+      else if (ev.type === 'station') {
+        const t = view.board.tiles[ev.tile];
+        this.tween(1, () => {}, () => this.pulseTile(ev.tile));
+        this.floatText(t.station!, view.players[ev.player].color, t.x, t.y, 250);
+      } else if (ev.type === 'volcano' && ev.ash) {
+        const near = slopes(view.board).map((t) => t.id);
+        const top = view.board.tiles.find((t) => t.volcano)!;
+        this.floatText('Éruption !', '#f4702a', top.x, top.y, wait + 300);
+        this.tween(2600, (k) => {
+          if (this.volcano) this.volcano.burst = Math.sin(k * Math.PI);
+          for (const id of near) this.tiles[id].liftTarget = Math.sin(k * 40 + id) * 0.025 * (1 - k);
+        }, undefined, wait);
+      } else if (ev.type === 'produce') {
         for (const tid of ev.tiles) this.tween(1, () => {}, () => this.pulseTile(tid), wait);
         for (const [p, gains] of Object.entries(ev.gains)) {
           for (const [res, n] of Object.entries(gains)) {
@@ -1925,6 +2068,30 @@ export class BoardView {
         const sum = ev.dice[0] + ev.dice[1];
         for (const t of view.board.tiles) if (t.number === sum) this.tween(1, () => {}, () => this.bounceToken(t.id), wait);
       }
+    }
+  }
+
+  /** Deux ondes à la couleur du joueur autour de la pièce qui vient d'être posée : l'œil va tout de suite dessus. */
+  private ripple(x: number, z: number, color: string) {
+    for (const wait of [350, 950]) {
+      const ring = new THREE.Group();
+      const mats = [['#fffaf0', 0.24, 0.42], [color, 0.28, 0.38]].map(([c, r0, r1], i) => {
+        const m = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+        const mesh = new THREE.Mesh(new THREE.RingGeometry(r0 as number, r1 as number, 40).rotateX(-Math.PI / 2), m);
+        mesh.renderOrder = 0.2 + i * 0.05;
+        ring.add(mesh);
+        return m;
+      });
+      ring.position.set(x, TOP + 0.03, z);
+      this.fx.add(ring);
+      this.tween(1300, (k) => {
+        ring.scale.setScalar(0.8 + 1.5 * k);
+        for (const m of mats) m.opacity = Math.min(1, k * 8) * (1 - k) ** 0.8;
+      }, () => {
+        ring.removeFromParent();
+        for (const o of ring.children as THREE.Mesh[]) o.geometry.dispose();
+        for (const m of mats) m.dispose();
+      }, wait);
     }
   }
 
@@ -2076,7 +2243,15 @@ export class BoardView {
     this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) / this.free.h));
     this.camera.updateProjectionMatrix();
     this.heaven?.scale((h * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))));
+    const was = this.side;
     if (!this.moved) this.resetCamera(false);
+    // Hanami : le décor se range selon l'endroit d'où on regarde.
+    if (this.side !== was && this.view?.hanami && this.tiles.length) {
+      this.boardKey = this.weather = '';
+      this.sync(this.view);
+      this.settle();
+      if (this.mode.kind === 'robber') this.ringTiles(this.mode.tiles, this.markColor);
+    }
   }
 
   private onMove = (e: PointerEvent) => {
@@ -2138,6 +2313,18 @@ export class BoardView {
     const targets = this.tiles.flatMap((t) => t.lift.children.filter((c) => c.userData.kind === 'tile'));
     const hits = this.raycaster.intersectObjects(targets, false);
     return hits[0]?.object ?? null;
+  }
+
+  /** On peut déplacer la vue partout au-dessus des terres, pas se perdre au large. */
+  private bounds = new THREE.Box3();
+  private holdView() {
+    const { target } = this.controls;
+    if (this.bounds.isEmpty()) return;
+    const [x, z] = [target.x, target.z];
+    target.x = THREE.MathUtils.clamp(x, this.bounds.min.x, this.bounds.max.x);
+    target.z = THREE.MathUtils.clamp(z, this.bounds.min.z, this.bounds.max.z);
+    this.camera.position.x += target.x - x;
+    this.camera.position.z += target.z - z;
   }
 
   private loop = () => {
@@ -2277,6 +2464,11 @@ export class BoardView {
       l.sprite.scale.set(l.w * k, l.h * k, 1);
     }
     this.smoke.update(t, unit * this.renderer.getPixelRatio());
+    if (!still && this.train) {
+      this.train.update(t);
+      this.volcano!.update(t);
+      this.petals!.update(t, unit * this.renderer.getPixelRatio());
+    }
 
     // Pions et numéros se tournent vers le joueur.
     this.robber.rotation.y = facing;
@@ -2288,6 +2480,7 @@ export class BoardView {
     this.frame++;
     this.renderer.shadowMap.needsUpdate = this.light ? !busy || (this.tweens.length > 0 && this.frame % 2 === 0) : this.tweens.length > 0 || this.frame % 3 === 0;
     this.controls.update();
+    this.holdView();
     this.renderer.render(this.scene, this.camera);
   };
 }

@@ -4,6 +4,7 @@
 
 import { generateBoard, Rng } from './board';
 import { generateScenarioBoard, isLand, isSea, SCENARIOS } from './scenarios';
+import { bathes, byTrain, hanamiMain, hanamiNextTurn, hanamiPoints, harvest, initHanami, railRate, volcanoSeven } from './hanami';
 import { foundable, generateSpaceBoard, HYPER_BONUS, initSpace, launch, shipsOf, SPACE_COSTS, SPACE_DEV_LABEL, SPACE_LIMITS, spaceLabel, spaceMain, spaceNextTurn, spacePoints } from './space';
 import { CK_COSTS, ckAutoRespond, ckEndTurn, ckMain, ckPickFrom, ckPlaceKnight, ckPoints, ckRate, ckRespond, ckRoll, initCk } from './ck';
 import {
@@ -22,6 +23,7 @@ import {
   type GameView,
   type PlayerView,
   type ResMap,
+  type HanamiState,
   type SpaceState,
   type Resource,
   type Tile,
@@ -157,10 +159,11 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
     log: [],
     fateDeck: cfg.dice === 'deck' ? shuffleFate(rng) : null,
     specialBuild: null,
-    ...(cfg.scenario && cfg.scenario !== 'stars' ? { ships: {}, pirate, shipMoved: false, newShips: [], homeIslands: {} } : {}),
+    ...(cfg.scenario && cfg.scenario !== 'stars' && cfg.scenario !== 'hanami' ? { ships: {}, pirate, shipMoved: false, newShips: [], homeIslands: {} } : {}),
   };
   if (cfg.ck) initCk(state, rng);
   if (cfg.scenario === 'stars') initSpace(state);
+  if (cfg.scenario === 'hanami') initHanami(state);
   state.rng = rng.state;
   log(state, now, `La partie commence. Ordre : ${state.players.map((p) => p.name).join(', ')}.`);
   return state;
@@ -179,6 +182,7 @@ export interface BoardLike {
   pirate?: number | null;
   ck?: Pick<CkState, 'knights'>;
   space?: SpaceState;
+  hanami?: HanamiState;
 }
 
 /** Pièce adverse (bâtiment ou chevalier) qui coupe les routes. */
@@ -222,7 +226,7 @@ export function settlementAllowed(g: BoardLike, player: number, v: number): bool
   if (vert.neighbors.some((n) => g.buildings[n])) return false;
   if (!vertexOnLand(g, v)) return false;
   if (g.phase === 'setup') return !g.board.zoned || vert.tiles.some((t) => g.board.tiles[t].start && isLand(g.board.tiles[t]));
-  return vert.edges.some((e) => g.roads[e] === player || g.ships?.[e] === player);
+  return vert.edges.some((e) => g.roads[e] === player || g.ships?.[e] === player) || byTrain(g, player, v);
 }
 
 export function roadAllowed(g: BoardLike, player: number, edge: number): boolean {
@@ -305,7 +309,7 @@ export function tradeRate(g: BoardLike & { ck?: Pick<CkState, 'levels' | 'mercha
 }
 
 function portRate(g: BoardLike, player: number, res: Card): number {
-  let rate = 4;
+  let rate = railRate(g, player);
   for (const [v, b] of Object.entries(g.buildings)) {
     if (b.owner !== player) continue;
     const port = g.board.vertices[Number(v)].port;
@@ -369,10 +373,11 @@ export function publicPoints(
     config?: Pick<GameConfig, 'islandBonus'>;
     ck?: Pick<CkState, 'metropolis' | 'defender' | 'vpCards' | 'merchant'>;
     space?: Pick<SpaceState, 'medals'>;
+    hanami?: Pick<HanamiState, 'masters'>;
   },
   player: number,
 ): number {
-  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player) + spacePoints(s, player);
+  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player) + spacePoints(s, player) + hanamiPoints(s, player);
   for (const b of Object.values(s.buildings)) if (b.owner === player) pts += b.kind === 'city' ? 2 : 1;
   if (s.longestRoad?.player === player) pts += 2;
   if (s.largestArmy?.player === player) pts += 2;
@@ -460,8 +465,8 @@ export function log(s: GameState, now: number, text: string, extra: { to?: numbe
   if (s.log.length > LOG_MAX) s.log.splice(0, s.log.length - LOG_MAX);
 }
 
-type World = { space?: unknown };
-export const resLabel = (s: World, k: Card) => (s.space ? spaceLabel(k) : RESOURCE_LABEL[k]);
+type World = { space?: unknown; hanami?: unknown };
+export const resLabel = (s: World, k: Card) => (s.space ? spaceLabel(k) : s.hanami && k === 'wheat' ? 'Riz' : RESOURCE_LABEL[k]);
 export const devLabel = (s: World, c: DevCard) => (s.space ? SPACE_DEV_LABEL[c] : DEV_LABEL[c]);
 export const costsOf = (s: World): Record<keyof typeof COSTS, Partial<ResMap>> => (s.space ? SPACE_COSTS : COSTS);
 export const limitsOf = (s: World) => (s.space ? SPACE_LIMITS : LIMITS);
@@ -664,6 +669,7 @@ function doMain(ctx: Ctx, action: Action) {
   assert(s.rolled, "Lance d'abord les dés.");
   if (s.ck && ckMain(ctx, action)) return;
   if (s.space && spaceMain(ctx, action)) return;
+  if (s.hanami && hanamiMain(ctx, action)) return;
 
   switch (action.type) {
     case 'placeRoad': {
@@ -807,9 +813,10 @@ function doRoll(ctx: Ctx) {
     const amounts: Record<number, number> = {};
     s.players.forEach((p, i) => {
       const n = resTotal(p.resources);
-      if (n > 7) amounts[i] = Math.floor(n / 2);
+      if (n > (s.hanami && bathes(s, i) ? 9 : 7)) amounts[i] = Math.floor(n / 2);
     });
     log(s, now, `${name(s, player)} fait 7 : ${s.space ? 'le trou noir se réveille' : 'la brume se lève'}.`, { player });
+    volcanoSeven(ctx);
     if (Object.keys(amounts).length) {
       s.pending = { kind: 'discard', amounts };
       log(s, now, `${Object.keys(amounts).map((i) => name(s, Number(i))).join(', ')} doi${Object.keys(amounts).length > 1 ? 'vent' : 't'} défausser la moitié de sa main.`);
@@ -821,7 +828,7 @@ function doRoll(ctx: Ctx) {
     return;
   }
 
-  const tiles = s.board.tiles.filter((t) => t.number === sum && t.id !== s.robber && !t.hidden);
+  const tiles = s.board.tiles.filter((t) => t.number === sum && t.id !== s.robber && !t.hidden && harvest(s, t) > 0);
   const owed: Record<number, Partial<ResMap>> = {};
   for (const t of tiles) {
     const res = TERRAIN_RESOURCE[t.terrain];
@@ -830,9 +837,10 @@ function doRoll(ctx: Ctx) {
       const b = s.buildings[v];
       if (!b) continue;
       const o = (owed[b.owner] ??= {});
-      o[res] = (o[res] ?? 0) + (b.kind === 'city' ? 2 : 1);
+      o[res] = (o[res] ?? 0) + (b.kind === 'city' ? 2 : 1) * harvest(s, t);
     }
   }
+  if (s.hanami) s.hanami.rich = s.hanami.rich.filter((id) => !tiles.some((t) => t.id === id));
   // Pénurie : si la banque ne peut servir tout le monde, personne ne reçoit
   // cette ressource, sauf s'il n'y a qu'un seul bénéficiaire.
   const gains: Record<number, Partial<ResMap>> = {};
@@ -1061,6 +1069,7 @@ function startNextTurn(ctx: Ctx, next: number) {
   s.rolled = false;
   s.devPlayedThisTurn = false;
   spaceNextTurn(s);
+  hanamiNextTurn(s);
   if (s.ships) {
     s.shipMoved = false;
     s.newShips = [];
@@ -1100,7 +1109,7 @@ function doPickGold(ctx: Ctx, resources: Partial<ResMap>) {
   give(s, player, r);
   delete p.amounts[player];
   ctx.ev.push({ type: 'produce', tiles: [], gains: { [player]: r } });
-  log(s, now, `${name(s, player)} ${s.space ? 'choisit' : 'change son or contre'} ${fmtRes(r, s)}.`, { player });
+  log(s, now, `${name(s, player)} ${s.space || s.hanami ? 'choisit' : 'change son or contre'} ${fmtRes(r, s)}.`, { player });
   if (Object.keys(p.amounts).length === 0) s.pending = null;
 }
 
@@ -1142,6 +1151,8 @@ function awardIsland(ctx: Ctx, vertex: number) {
 
 export function updateLongestRoad(ctx: Ctx) {
   const { s, now } = ctx;
+  // Hanami : le titre va au plus grand poseur de rails.
+  if (s.hanami) return;
   const lengths = s.players.map((_, i) => longestRoadOf(s, i));
   const max = Math.max(...lengths);
   const holder = s.longestRoad?.player;

@@ -16,7 +16,8 @@ import {
   type Resource,
 } from '../../shared/types';
 import { Cost, Icon, Modal, Stepper, Swatch } from '../ui';
-import { devHelp, devName, inSpace, label } from '../skin';
+import { BUSY_LINE, RAIL_MIN, SMOKE_MAX, SPRING_HAND } from '../../shared/hanami';
+import { devHelp, devName, inHanami, inSpace, label } from '../skin';
 
 type Act = (a: Action) => Promise<Ack>;
 
@@ -82,9 +83,9 @@ export function GoldDialog({ view, need, act }: { view: GameView; need: number; 
   const [err, setErr] = useState('');
   const total = resTotal(pick);
   return (
-    <Modal title={`De l'or ! Choisis ${want} ressource${want > 1 ? 's' : ''}`}>
+    <Modal title={`${inHanami() ? 'Le train arrive !' : "De l'or !"} Choisis ${want} ressource${want > 1 ? 's' : ''}`}>
       <p className="muted" style={{ margin: 0 }}>
-        Chaque pépite se change contre la ressource de ton choix, prise à la banque.
+        {inHanami() ? 'Tu as posé un rail sur ce trajet : prends la ressource de ton choix à la banque.' : 'Chaque pépite se change contre la ressource de ton choix, prise à la banque.'}
       </p>
       <div>
         {RESOURCES.map((r) => (
@@ -149,7 +150,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
     <Modal title="Échanger" onClose={onClose} wide>
       <div className="tabs" style={{ padding: 0 }}>
         <button aria-pressed={tab === 'bank'} className={`tab ${tab === 'bank' ? 'on' : ''}`} onClick={() => setTab('bank')}>
-          {inSpace() ? 'Banque' : 'Banque et ports'}
+          {inSpace() ? 'Banque' : inHanami() ? 'Banque, ports et gares' : 'Banque et ports'}
         </button>
         <button aria-pressed={tab === 'players'} className={`tab ${tab === 'players' ? 'on' : ''}`} onClick={() => setTab('players')} disabled={others === 0}>
           Avec les joueurs
@@ -162,7 +163,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
             <span className="legend">Je donne</span>
             <ResPicker note={(r) => `${tradeRate(view, me, r)} pour 1`} kinds={kinds} value={give} onPick={(r) => (setGive(r), setCount(1))} disabled={(r) => (hand[r] ?? 0) < tradeRate(view, me, r)} />
             <span className="faint" style={{ fontSize: 15 }}>
-              {kinds.some((r) => (hand[r] ?? 0) >= tradeRate(view, me, r)) ? inSpace() ? '4 cartes identiques contre 1 au choix.' : 'Un port rend l’échange moins cher.' : 'Tu n’as pas assez de cartes identiques pour échanger avec la banque. Essaie avec les joueurs.'}
+              {kinds.some((r) => (hand[r] ?? 0) >= tradeRate(view, me, r)) ? inSpace() ? '4 cartes identiques contre 1 au choix.' : inHanami() ? 'Un port ou une gare rend l’échange moins cher.' : 'Un port rend l’échange moins cher.' : 'Tu n’as pas assez de cartes identiques pour échanger avec la banque. Essaie avec les joueurs.'}
             </span>
           </div>
           <div className="field">
@@ -438,12 +439,25 @@ const SPACE_RULES: [string, string][] = [
   ['Titres', `Grand explorateur : le plus de systèmes habités, à partir de ${EXPLORER_MIN}. Escorte : le plus de patrouilles jouées, à partir de 3. Il faut dépasser pour prendre un titre.`],
 ];
 
+const HANAMI_RULES: [string, string][] = [
+  ['Le but', 'Atteindre 12 points pendant ton tour. Colonie 1, ville 2, chef de gare 1 par gare, Maître du rail 2, armée la plus puissante 2, carte point de victoire 1.'],
+  ['Mise en place', 'Chacun pose une colonie et une route, puis, dans l’ordre inverse, une seconde colonie et une seconde route. La seconde colonie rapporte une ressource de chaque case voisine.'],
+  ['Ton tour', 'Lance les dés : chaque case portant ce numéro produit 1 ressource par colonie voisine et 2 par ville. Ensuite, construis et échange dans l’ordre que tu veux.'],
+  ['Construire', 'Route : bois + argile. Colonie : bois + argile + laine + riz, à deux intersections au moins de toute autre. Ville : 2 riz + 3 minerai. Carte développement : laine + riz + minerai.'],
+  ['Le train', `Une seule ligne, construite par tous. Une fois par tour, pose un rail pour 1 bois + 1 minerai, depuis un bout de la ligne ou une gare ouverte. Il peut franchir la mer entre deux îles.`],
+  ['Les gares', 'Quand le rail atteint une gare, tous ceux qui ont posé un rail sur ce trajet gagnent une ressource au choix. Celui qui en a posé le plus devient chef de gare : 1 point. À égalité, le dernier rail posé l’emporte.'],
+  ['Prendre le train', `Une colonie au bord d’une gare ouverte échange à 3 contre 1 avec la banque, puis à 2 contre 1 dès que ${BUSY_LINE} gares sont ouvertes. Elle permet aussi de fonder sans route au bord d’une autre gare ouverte.`],
+  ['Maître du rail', `Le plus de rails posés, à partir de ${RAIL_MIN} : 2 points. Il remplace la route la plus longue. Il faut dépasser pour prendre le titre.`],
+  ['Le volcan', `Chaque 7 fait monter la fumée d’un cran. Au ${SMOKE_MAX}e, c’est l’éruption : les cases voisines du volcan ne produisent plus jusqu’au 7 suivant, puis leur prochaine récolte est doublée. Rien n’est détruit.`],
+  ['Le 7 et la brume', `Sur un 7, ceux qui ont plus de 7 cartes en défaussent la moitié. Une colonie au bord d’une source chaude permet d’en garder ${SPRING_HAND}. Le joueur déplace la brume, qui bloque une case, et vole une carte à un voisin.`],
+];
+
 export function RulesDialog({ onClose }: { onClose: () => void }) {
-  if (inSpace())
+  if (inSpace() || inHanami())
     return (
-      <Modal title="Règles de Constellations" onClose={onClose} wide>
+      <Modal title={inSpace() ? 'Règles de Constellations' : 'Règles d’Hanami'} onClose={onClose} wide>
         <div className="rules">
-          {SPACE_RULES.map(([title, text]) => (
+          {(inSpace() ? SPACE_RULES : HANAMI_RULES).map(([title, text]) => (
             <p key={title} style={{ margin: 0 }}>
               <strong>{title}.</strong> {text}
             </p>

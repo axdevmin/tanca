@@ -2,6 +2,7 @@
 // événement et barbares, chevaliers, remparts, améliorations de ville et
 // métropoles, cartes progrès). Branché sur le moteur par quelques crochets.
 
+import { bathes, SPRING_HAND } from './hanami';
 import type { Rng } from './board';
 import {
   assert,
@@ -226,7 +227,8 @@ export function ckRate(s: GameState | (Pick<GameState, 'board' | 'buildings'> & 
 }
 
 /** Limite de main sur un 7 : 7, plus 2 par rempart. */
-export function handLimit(s: Pick<GameState, 'buildings'> & { ck?: Pick<CkState, 'walls'> }, p: number): number {
+export function handLimit(s: Pick<GameState, 'buildings' | 'board'> & { ck?: Pick<CkState, 'walls'>; hanami?: unknown }, p: number): number {
+  if (s.hanami && bathes(s, p)) return SPRING_HAND;
   if (!s.ck) return 7;
   return 7 + 2 * s.ck.walls.filter((v) => s.buildings[v]?.owner === p).length;
 }

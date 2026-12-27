@@ -65,7 +65,7 @@ export interface CkState {
 
 export type Terrain = 'forest' | 'hills' | 'pasture' | 'fields' | 'mountains' | 'desert' | 'sea' | 'gold' | 'fog';
 /** Scénarios de l'extension Archipel. */
-export type ScenarioId = 'shores' | 'fourIslands' | 'unknown' | 'stars';
+export type ScenarioId = 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami';
 export type DevCard = 'knight' | 'victory' | 'roadBuilding' | 'yearOfPlenty' | 'monopoly';
 
 export interface Tile {
@@ -84,6 +84,10 @@ export interface Tile {
   start?: boolean;
   /** Constellations : force des pirates qui occupent la planète. */
   pirates?: number;
+  /** Hanami : nom de la gare, volcan, source chaude. */
+  station?: string;
+  volcano?: boolean;
+  spring?: boolean;
   /** Les six sommets, dans l'ordre des coins (0° puis tous les 60°). */
   vertices: number[];
   edges: number[];
@@ -145,6 +149,21 @@ export interface SpaceState {
   medals: Record<number, number>;
   /** Carte Hyperespace jouée ce tour. */
   hyper: boolean;
+}
+
+export interface HanamiState {
+  /** Tronçons posés, de case en case, dans l'ordre. */
+  track: { from: number; to: number; owner: number }[];
+  /** Cases des gares ouvertes. */
+  open: number[];
+  /** Chef de chaque gare : 1 point. */
+  masters: Record<number, number>;
+  /** Un tronçon a déjà été posé ce tour. */
+  laid: boolean;
+  smoke: number;
+  ash: boolean;
+  /** Cases dont la prochaine récolte est doublée. */
+  rich: number[];
 }
 
 export interface Building {
@@ -274,6 +293,7 @@ export interface GameState {
   ck?: CkState;
   /** Constellations. */
   space?: SpaceState;
+  hanami?: HanamiState;
   /** Partie en pause : chrono, bots et coups arrêtés. */
   paused?: { at: number; by: number } | null;
 }
@@ -289,6 +309,8 @@ export type Action =
   | { type: 'buildShip'; vertex: number }
   | { type: 'flyShip'; ship: number; to: number }
   | { type: 'upgrade'; kind: 'engine' | 'shield' }
+  // ───── Hanami ─────
+  | { type: 'layTrack'; from: number; to: number }
   | { type: 'buildCity'; vertex: number }
   | { type: 'buyDev' }
   | { type: 'playDev'; card: Exclude<DevCard, 'victory'>; resources?: Resource[]; resource?: Resource }
@@ -333,6 +355,9 @@ export type GameEvent =
   | { type: 'fly'; ship: number; path: number[]; player: number }
   | { type: 'chase'; tile: number; player: number }
   | { type: 'upgrade'; kind: 'engine' | 'shield'; player: number }
+  | { type: 'track'; from: number; to: number; player: number }
+  | { type: 'station'; tile: number; player: number }
+  | { type: 'volcano'; smoke: number; ash: boolean }
   | { type: 'event'; event: Track | 'barbarian'; red: number }
   | { type: 'barbarians'; won: boolean }
   | { type: 'robber'; tile: number; player: number; victim: number | null }

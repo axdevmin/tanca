@@ -5,7 +5,10 @@ import type { GameEvent, GameView } from '../shared/types';
 
 export type Effect =
   | 'dice' | 'gain' | 'road' | 'settlement' | 'city' | 'ship' | 'wall' | 'knight' | 'card' | 'coins'
-  | 'robber' | 'reveal' | 'horn' | 'drums' | 'lost' | 'offer' | 'turn' | 'win' | 'end' | 'fly' | 'chase' | 'upgrade';
+  | 'robber' | 'reveal' | 'horn' | 'drums' | 'lost' | 'offer' | 'turn' | 'win' | 'end' | 'fly' | 'chase' | 'upgrade' | 'rail' | 'train' | 'smoke' | 'eruption';
+
+/** Ambiance : l'espace n'a ni vagues ni oiseaux, Hanami a sa propre musique. */
+export type Mood = 'space' | 'hanami' | null;
 
 export interface Cue {
   effect: Effect;
@@ -31,6 +34,9 @@ export function cuesFor(events: GameEvent[], me: number | null, calm = false): C
       if (n) out.push({ effect: 'gain', at: after + (calm ? 0 : 0.6), level: 1, n });
     } else if (e.type === 'build') out.push({ effect: e.kind, at: 0.15, level });
     else if (e.type === 'fly' || e.type === 'chase' || e.type === 'upgrade') out.push({ effect: e.type, at: e.type === 'chase' ? 0.5 : 0, level });
+    else if (e.type === 'track') out.push({ effect: 'rail', at: 0.1, level });
+    else if (e.type === 'station') out.push({ effect: 'train', at: 0.45, level: 1 });
+    else if (e.type === 'volcano') out.push({ effect: e.ash ? 'eruption' : 'smoke', at: after, level: 1 });
     else if (e.type === 'reveal' && !out.some((c) => c.effect === 'reveal')) out.push({ effect: 'reveal', at: 0.3, level });
     else if (e.type === 'robber') out.push({ effect: 'robber', at: 0, level: e.victim === me ? 1 : level });
     else if (e.type === 'dev') out.push({ effect: 'card', at: 0, level });
@@ -68,6 +74,7 @@ export class Synth {
   private bar = 0;
   private nextBar = 0;
   private nextGull = 0;
+  private spring = false;
 
   constructor(readonly ctx: BaseAudioContext) {
     const limit = ctx.createDynamicsCompressor();
@@ -196,6 +203,26 @@ export class Synth {
         this.wood(t, 210, 0.42, to);
         this.wood(t + 0.13, 250, 0.3, to);
         break;
+      case 'rail':
+        // Le rail se pose, puis deux coups de masse.
+        this.wood(t, 170, 0.3, to, 0.14);
+        for (const d of [0.16, 0.36]) this.metal(t + d, 1050 + d * 300, 0.13, to, 0.3);
+        break;
+      case 'train':
+        // Le train entre en gare : roulement qui ralentit, deux notes de sifflet, carillon.
+        for (const d of [0, 0.14, 0.32, 0.46, 0.7, 0.86]) this.wood(t + d, 150, 0.2, to, 0.05);
+        for (const [d, l] of [[0.1, 0.16], [0.34, 0.5]]) for (const f of [740, 932]) this.tone('triangle', f, t + d, l + 0.2, this.env(t + d, 0.05, 0.03, l, to));
+        [74, 79, 81, 86].forEach((m, i) => this.pluck(m, t + 1 + i * 0.13, 0.18, to, 1.6));
+        break;
+      case 'smoke':
+        this.hiss(t, 1.2, 'lowpass', 180, 0.8, this.env(t, 0.8, 0.3, 0.8, to), 420);
+        this.pluck(46, t + 0.1, 0.2, to, 1.6);
+        break;
+      case 'eruption':
+        this.hiss(t, 2.6, 'lowpass', 240, 0.7, this.env(t, 1.3, 0.12, 2.3, to), 90);
+        this.tone('sine', 58, t, 2, this.env(t, 0.4, 0.05, 1.8, to), 34);
+        for (const d of [0.05, 0.4, 0.62, 1.05]) this.drum(t + d, 0.32, to);
+        break;
       case 'fly':
         // Poussée du réacteur, qui s'éloigne.
         this.hiss(t, 1.3, 'lowpass', 420, 0.9, this.env(t, 0.8, 0.16, 1.05, to), 1500);
@@ -285,7 +312,9 @@ export class Synth {
   }
 
   /** Vagues : deux nappes de bruit qui montent et descendent à leur rythme. */
-  startSea(t = this.ctx.currentTime, space = false) {
+  startSea(t = this.ctx.currentTime, mood: Mood = null) {
+    const space = mood === 'space';
+    this.spring = mood === 'hanami';
     this.nextBar = t + 2;
     // Dans l'espace : ni vagues ni oiseaux, la musique seule.
     this.nextGull = space ? Infinity : t + 9;
@@ -337,6 +366,7 @@ export class Synth {
   }
 
   private measure(t: number, len: number, k: number) {
+    if (this.spring) return this.breeze(t, len, k);
     const [bass, ...chord] = [[48, 64, 67, 72], [45, 64, 69, 72], [41, 65, 69, 72], [43, 62, 67, 71]][k % 4];
     // Nappe chaude, à peine audible.
     const pad = this.gain(0, this.bed);
@@ -347,6 +377,24 @@ export class Synth {
     this.pluck(bass + 12, t, 0.06, this.bed, 2.4);
     const scale = [...chord, ...chord.map((m) => m + 12)];
     for (let i = 1; i < 8; i++) if (Math.random() < (i % 2 ? 0.32 : 0.62)) this.pluck(scale[Math.floor(Math.random() * scale.length)], t + (i * len) / 8 + Math.random() * 0.03, 0.028 + Math.random() * 0.022, this.bed, 1.9);
+  }
+
+  /** Hanami : peu de notes, sur cinq degrés, comme des cordes pincées qui se répondent. */
+  private breeze(t: number, len: number, k: number) {
+    const bass = [50, 43, 46, 45][k % 4];
+    const pad = this.env(t, 0.026, len * 0.4, len * 0.9, this.bed);
+    for (const m of [bass, bass + 7]) this.tone('triangle', hz(m), t, len * 1.3, pad);
+    this.pluck(bass + 12, t, 0.055, this.bed, 3);
+    const scale = [62, 63, 67, 69, 70, 74, 75, 79, 81];
+    let at = 2 + Math.floor(Math.random() * 5);
+    for (const beat of k % 2 ? [1, 2.5, 3] : [1.5, 2, 4, 5.5]) {
+      if (Math.random() < 0.2) continue;
+      at = Math.max(0, Math.min(scale.length - 1, at + Math.floor(Math.random() * 5) - 2));
+      const s = t + (beat * len) / 7;
+      // De temps en temps, une petite note glisse avant la vraie.
+      if (Math.random() < 0.3 && at) this.pluck(scale[at - 1], s - 0.09, 0.02, this.bed, 0.5);
+      this.pluck(scale[at], s, 0.045, this.bed, 2.6);
+    }
   }
 
   private gull(t: number) {
@@ -378,7 +426,7 @@ export class Synth {
 const KEY = 'tanca.son';
 let live: { ctx: AudioContext; synth: Synth; timer: ReturnType<typeof setInterval> } | null = null;
 let playing = false;
-let stars = false;
+let mood: Mood = null;
 
 export const soundOn = () => localStorage.getItem(KEY) === 'oui';
 
@@ -401,7 +449,7 @@ function start() {
   const synth = new Synth(ctx);
   synth.out.gain.setValueAtTime(0, ctx.currentTime);
   synth.out.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.2);
-  synth.startSea(undefined, stars);
+  synth.startSea(undefined, mood);
   synth.score(ctx.currentTime + 4);
   live = { ctx, synth, timer: setInterval(() => ctx.state === 'running' && synth.score(ctx.currentTime + 4), 1500) };
   addEventListener('pointerdown', wake);
@@ -423,8 +471,8 @@ function stop() {
 }
 
 /** À l'ouverture d'une partie ; rend de quoi tout arrêter en la quittant. */
-export function enterGame(space = false) {
-  stars = space;
+export function enterGame(m: Mood = null) {
+  mood = m;
   playing = true;
   if (soundOn()) start();
   return () => {

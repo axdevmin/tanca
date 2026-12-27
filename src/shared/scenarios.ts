@@ -11,6 +11,7 @@
 //   I  terre d'île, tirée dans la réserve I
 //   G  rivière d'or sur une île
 //   A  terre de départ tirée dans la réserve A (îles toutes habitables)
+//   S  source chaude (Hanami)
 //   ?  case sous le brouillard, tirée dans la réserve « ? »
 
 import { buildGraph, hexCenter, placeNumbers, Rng, SQ3 } from './board';
@@ -104,6 +105,33 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     islandBonus: 0,
     discoveryBonus: true,
   },
+  // Règles dans hanami.ts.
+  hanami: {
+    id: 'hanami',
+    name: 'Hanami',
+    summary: 'Un archipel en fleurs, une ligne de train construite à plusieurs, et un volcan qui se réveille.',
+    vp: 12,
+    maxPlayers: 4,
+    rows: [
+      '.......',
+      '....MM.',
+      '...MMS.',
+      '.......',
+      '...MMM.',
+      '..MMMM.',
+      '..MDM..',
+      '.MMMM..',
+      '.......',
+      '.SMM...',
+      '.MM....',
+      '.......',
+    ],
+    pools: { M: T({ forest: 5, pasture: 4, fields: 5, hills: 3, mountains: 4 }) },
+    numbers: [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 11, 12],
+    ports: 7,
+    islandBonus: 0,
+    discoveryBonus: false,
+  },
   // Carte et règles dans space.ts.
   stars: {
     id: 'stars',
@@ -149,6 +177,10 @@ export function generateScenarioBoard(rng: Rng, id: ScenarioId): { board: Board;
           terrain = 'desert';
           start = true;
           break;
+        case 'S':
+          terrain = 'desert';
+          start = true;
+          break;
         case 'G':
           terrain = 'gold';
           break;
@@ -169,8 +201,8 @@ export function generateScenarioBoard(rng: Rng, id: ScenarioId): { board: Board;
       }
       const id2 = tiles.length;
       if (ch === '~') pirateTile = id2;
-      if (terrain === 'desert' && robberTile < 0) robberTile = id2;
-      tiles.push({ id: id2, q, r, x: c.x, y: c.y, terrain, number: null, vertices: [], edges: [], hidden, start, island: null });
+      if (terrain === 'desert' && ch !== 'S' && robberTile < 0) robberTile = id2;
+      tiles.push({ id: id2, q, r, x: c.x, y: c.y, terrain, number: null, vertices: [], edges: [], hidden, start, island: null, ...(ch === 'S' ? { spring: true } : ch === 'D' && id === 'hanami' ? { volcano: true } : {}) });
     });
   });
 
@@ -210,6 +242,8 @@ export function generateScenarioBoard(rng: Rng, id: ScenarioId): { board: Board;
   const sy = startTiles.reduce((n, t) => n + t.y, 0) / startTiles.length;
   const coastal = edges
     .filter((e) => e.tiles.some((i) => tiles[i].start) && e.tiles.some((i) => tiles[i].terrain === 'sea' && !tiles[i].hidden))
+    // Hanami : les détroits restent libres pour les viaducs.
+    .filter((e) => id !== 'hanami' || e.tiles.every((i) => tiles[i].terrain !== 'sea' || new Set(tiles.filter((t) => t.island !== null && adj(t, tiles[i])).map((t) => t.island)).size < 2))
     .map((e) => {
       const va = vertices[e.a];
       const vb = vertices[e.b];
@@ -250,4 +284,4 @@ export function generateScenarioBoard(rng: Rng, id: ScenarioId): { board: Board;
 }
 
 /** Nom complet, tel qu'on le montre au joueur. */
-export const scenarioName = (id: ScenarioId) => (id === 'stars' ? SCENARIOS[id].name : `Archipel : ${SCENARIOS[id].name}`);
+export const scenarioName = (id: ScenarioId) => (id === 'stars' || id === 'hanami' ? SCENARIOS[id].name : `Archipel : ${SCENARIOS[id].name}`);
