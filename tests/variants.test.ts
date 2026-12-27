@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { generateBoard, Rng, tilesAdjacent } from '../src/shared/board';
 import { applyAction, createGame, robberSpots, sheltered } from '../src/shared/engine';
+import { botMove } from '../src/shared/bots';
+import { isLand } from '../src/shared/scenarios';
 import { simulate } from './simulate';
 
 const players = [0, 1, 2].map((seat) => ({ seat, name: `J${seat}`, color: '#fff' }));
@@ -68,6 +70,21 @@ describe('Brume clémente', () => {
     one.forEach((v, i) => (s.buildings[v] = { owner: 1 + (i % 19), kind: 'settlement' }));
     s.buildings = Object.fromEntries(Object.entries(s.buildings).filter(([, b]) => b.owner !== 9 || one.length === 0));
     expect(robberSpots(s, 0).length).toBe(s.board.tiles.length - 1);
+  });
+
+  it('laisse toujours une terre à la brume, même quand seule la mer est libre', () => {
+    const s = createGame(players, 3, 0, { gentle: true, scenario: 'unknown' });
+    // Chaque terre connue touche une colonie d'un joueur protégé (la règle des distances ne compte pas ici).
+    s.players = Array.from({ length: 41 }, (_, i) => ({ ...s.players[0], seat: i }));
+    s.board.tiles.filter(isLand).forEach((t, i) => (s.buildings[t.vertices[0]] = { owner: 1 + i, kind: 'settlement' }));
+    const spots = robberSpots(s, 0).map((id) => s.board.tiles[id]);
+    expect(spots.some(isLand)).toBe(true);
+    s.phase = 'main';
+    s.setup = null;
+    s.current = 0;
+    s.rolled = true;
+    s.pending = { kind: 'robber', reason: 'seven' };
+    expect(botMove(s, 0, 'hard', new Rng(1))?.type).toBe('moveRobber');
   });
 
   it('parties entières de bots avec la règle, dans tous les modes', () => {

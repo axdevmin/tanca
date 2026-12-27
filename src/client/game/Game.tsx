@@ -175,7 +175,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   const mode: Mode = useMemo(() => {
     if (boardPick)
       return boardPick.kind === 'vertex'
-        ? { kind: 'vertex', vertices: boardPick.options, high: boardPick.high }
+        ? { kind: 'vertex', vertices: boardPick.options, high: boardPick.high, idle: boardPick.idle }
         : boardPick.kind === 'edge'
           ? { kind: 'road', edges: boardPick.options }
           : { kind: 'robber', tiles: boardPick.options };
@@ -714,7 +714,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
           )}
         </div>
         )}
-        {call && !aim && !victims && !paused && (
+        {call && !aim && !victims && !paused && !(tile && boardPick?.idle) && (
           <div className={`floating board-call ${view.ck ? 'low' : ''}`} role="status" style={{ '--c': meP!.color } as CSSProperties}>
             <strong>{call.title}</strong>
             {call.hint && <span>{call.hint}</span>}
@@ -991,7 +991,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         />
       )}
       {modal === 'trade' && <TradeDialog view={view} act={act} notify={notify} onClose={() => setModal(null)} defaultAuto={!live} />}
-      {modal === 'rules' && <RulesDialog onClose={() => setModal(null)} />}
+      {modal === 'rules' && <RulesDialog config={view.config} onClose={() => setModal(null)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
       {view.phase === 'ended' && result && <Victory view={view} onClose={() => setResult(false)} />}
       {/* Une réponse attendue tout de suite passe avant le résumé. */}

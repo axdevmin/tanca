@@ -67,51 +67,44 @@ export function demand(g: Land, p: number): ResMap {
 }
 
 export interface Stop {
+  at: number;
   d: number;
-  prev: number | null;
+  prev: Stop | null;
   /** Joueurs à qui payer un péage pour venir jusqu'ici. */
   tolls: number[];
 }
 
-/** Où un convoi peut aller par les routes, et à quel prix. Un trajet sans péage passe avant un trajet payant. */
+/** Où un convoi peut aller par les routes, et à quel prix : le moins de péages d'abord, puis le plus court. */
 export function convoyMap(g: Land, p: number, max: number, purse = Infinity): Map<number, Stop> {
   const c = g.crossing!.convoys[p];
-  const run = (free: boolean) => {
-    const out = new Map<number, Stop>([[c.at, { d: 0, prev: null, tolls: [] }]]);
-    const queue = [c.at];
-    while (queue.length) {
-      const v = queue.shift()!;
-      const here = out.get(v)!;
-      if (here.d >= max) continue;
-      for (const e of g.board.vertices[v].edges) {
-        const owner = g.roads[e];
-        if (owner === undefined) continue;
-        const due = owner !== p && !c.paid.includes(owner) && !here.tolls.includes(owner);
-        if (due && (free || here.tolls.length >= purse)) continue;
-        const edge = g.board.edges[e];
-        const to = edge.a === v ? edge.b : edge.a;
-        if (out.has(to)) continue;
-        out.set(to, { d: here.d + 1, prev: v, tolls: due ? [...here.tolls, owner] : here.tolls });
-        queue.push(to);
-      }
+  const start: Stop = { at: c.at, d: 0, prev: null, tolls: [] };
+  // Une même intersection peut servir plusieurs fois : un détour coûte parfois moins cher pour la suite.
+  const known = new Map<number, Stop[]>([[c.at, [start]]]);
+  const queue = [start];
+  for (const here of queue) {
+    if (here.d >= max) continue;
+    for (const e of g.board.vertices[here.at].edges) {
+      const owner = g.roads[e];
+      if (owner === undefined) continue;
+      const due = owner !== p && !c.paid.includes(owner) && !here.tolls.includes(owner);
+      if (due && here.tolls.length >= purse) continue;
+      const edge = g.board.edges[e];
+      const at = edge.a === here.at ? edge.b : edge.a;
+      const tolls = due ? [...here.tolls, owner] : here.tolls;
+      const seen = known.get(at) ?? [];
+      // Déjà atteinte en moins d'étapes sans payer personne de plus : ce chemin n'apporte rien.
+      if (seen.some((x) => x.tolls.every((o) => tolls.includes(o)))) continue;
+      const stop: Stop = { at, d: here.d + 1, prev: here, tolls };
+      known.set(at, [...seen, stop]);
+      queue.push(stop);
     }
-    return out;
-  };
-  const all = run(false);
-  // Le trajet gratuit garde ses propres étapes : on ne mélange pas les deux cartes.
-  const free = run(true);
-  const best = new Map<number, Stop>();
-  for (const v of all.keys()) best.set(v, free.get(v) ?? all.get(v)!);
-  routes.set(best, { free, all });
-  return best;
+  }
+  return new Map([...known].map(([v, list]) => [v, list.reduce((a, b) => (b.tolls.length < a.tolls.length ? b : a))]));
 }
-const routes = new WeakMap<Map<number, Stop>, { free: Map<number, Stop>; all: Map<number, Stop> }>();
 
 export function convoyPath(map: Map<number, Stop>, to: number): number[] {
-  const { free, all } = routes.get(map)!;
-  const from = free.has(to) ? free : all;
-  const path = [to];
-  while (from.get(path[0])!.prev !== null) path.unshift(from.get(path[0])!.prev!);
+  const path: number[] = [];
+  for (let x: Stop | null = map.get(to)!; x; x = x.prev) path.unshift(x.at);
   return path;
 }
 

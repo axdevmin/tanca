@@ -33,8 +33,8 @@ export type Mode =
   | { kind: 'road'; edges: number[]; shipEdges?: number[]; lay?: boolean }
   /** Choix d'une case ; `carry` : c'est la brume (ou le corsaire) qu'on déplace. */
   | { kind: 'robber'; tiles: number[]; carry?: boolean }
-  /** Choix libre d'un sommet (chevaliers, remparts…) ; `high` : au-dessus des pièces. */
-  | { kind: 'vertex'; vertices: number[]; high?: boolean };
+  /** Choix libre d'un sommet (chevaliers, remparts…) ; `high` : au-dessus des pièces ; `idle` : simple proposition, les cases se touchent toujours. */
+  | { kind: 'vertex'; vertices: number[]; high?: boolean; idle?: boolean };
 
 export interface BoardHandlers {
   /** `touch` : au doigt, l'interface demande de confirmer avant de poser. */
@@ -2569,7 +2569,7 @@ export class BoardView {
         }
       }
       if (best) return best;
-      if (this.mode.kind !== 'robber') return null;
+      if (this.mode.kind !== 'robber' && !(this.mode.kind === 'vertex' && this.mode.idle)) return null;
     }
     const targets = this.tiles.flatMap((t) => t.lift.children.filter((c) => c.userData.kind === 'tile'));
     const hits = this.raycaster.intersectObjects(targets, false);

@@ -555,12 +555,14 @@ function doSetup(ctx: Ctx, action: Action) {
     parkConvoy(s, player, action.vertex);
     if (st.round === 2) {
       const gain: Partial<ResMap> = {};
-      for (const t of s.board.vertices[action.vertex].tiles) {
+      // Une case encore sous la brume garde son secret, et ne donne rien.
+      const near = s.board.vertices[action.vertex].tiles.filter((t) => !s.board.tiles[t].hidden);
+      for (const t of near) {
         const res = TERRAIN_RESOURCE[s.board.tiles[t].terrain];
         if (res) gain[res] = (gain[res] ?? 0) + 1;
       }
       give(s, player, gain);
-      ctx.ev.push({ type: 'produce', tiles: s.board.vertices[action.vertex].tiles, gains: { [player]: gain } });
+      ctx.ev.push({ type: 'produce', tiles: near, gains: { [player]: gain } });
       log(s, now, `${name(s, player)} pose ${s.space ? 'sa station' : city ? 'sa ville' : 'sa seconde colonie'} et reçoit ${fmtRes(gain, s)}.`, { player });
       const gold = s.board.vertices[action.vertex].tiles.filter((t) => s.board.tiles[t].terrain === 'gold' && isLand(s.board.tiles[t])).length;
       if (gold) addGold(ctx, player, gold);
@@ -953,8 +955,8 @@ export function robberSpots(s: Parameters<typeof sheltered>[0] & { robber: numbe
   const all = s.board.tiles.filter((t) => (isLand(t) && !t.town && t.id !== s.robber) || (pirate && isSea(t) && t.id !== s.pirate));
   const safe = sheltered(s, player);
   const open = all.filter((t) => !(isSea(t) ? t.edges.map((e) => s.ships?.[e]) : t.vertices.map((v) => s.buildings[v]?.owner)).some((o) => o !== undefined && safe.includes(o)));
-  // Aucune case libre de joueur protégé : la règle s'efface, la brume doit bouger.
-  return (open.length ? open : all).map((t) => t.id);
+  // Plus aucune terre libre de joueur protégé : la règle s'efface à terre, la brume doit pouvoir bouger.
+  return (open.some(isLand) ? open : all.filter((t) => isLand(t) || open.includes(t))).map((t) => t.id);
 }
 
 export function robberVictims(s: BoardLike & { players: { resources?: ResMap | null; resourceCount?: number }[] }, tile: number, player: number): number[] {

@@ -69,6 +69,8 @@ export type BotLevel = 'easy' | 'medium' | 'hard';
 export const BOT_LEVEL_LABEL: Record<BotLevel, string> = { easy: 'facile', medium: 'moyen', hard: 'difficile' };
 
 const pips = (n: number | null) => (n === null ? 0 : 6 - Math.abs(7 - n));
+/** Ce qu'une case rapporte encore : rien si la mer l'a prise. */
+const worth = (t: { number: number | null; flooded?: boolean }) => (t.flooded ? 0 : pips(t.number));
 
 /** Prochaine action du bot `p`, ou null s'il n'a rien à faire maintenant. */
 export function botMove(s: GameState, p: number, level: BotLevel, rng: Rng): Action | null {
@@ -130,7 +132,7 @@ function resourceWeights(s: GameState, level: BotLevel): ResMap {
   const supply: ResMap = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
   for (const t of s.board.tiles) {
     const r = TERRAIN_RESOURCE[t.terrain];
-    if (r) supply[r] += pips(t.number);
+    if (r) supply[r] += worth(t);
   }
   const avg = RESOURCES.reduce((n, r) => n + supply[r], 0) / 5;
   for (const r of RESOURCES) w[r] = Math.min(1.6, Math.max(0.7, avg / Math.max(1, supply[r])));
@@ -147,7 +149,7 @@ function myProduction(s: GameState, p: number): ResMap {
     for (const t of s.board.vertices[Number(v)].tiles) {
       const tile = s.board.tiles[t];
       const r = TERRAIN_RESOURCE[tile.terrain];
-      if (r) prod[r] += pips(tile.number) * (b.kind === 'city' ? 2 : 1);
+      if (r) prod[r] += worth(tile) * (b.kind === 'city' ? 2 : 1);
     }
   }
   return prod;
@@ -170,7 +172,7 @@ function vertexScore(s: GameState, p: number, v: number, level: BotLevel): numbe
       continue;
     }
     const r = TERRAIN_RESOURCE[tile.terrain];
-    if (!r) continue;
+    if (!r || tile.flooded) continue;
     let val = pips(tile.number) * w[r];
     if (tile.id === s.robber) val *= 0.4;
     // Une ressource qu'on ne produit pas encore vaut davantage.
@@ -349,7 +351,7 @@ function chooseRobber(s: GameState, p: number, level: BotLevel, rng: Rng): Actio
         if (!b) continue;
         let w = b.kind === 'city' ? 2 : 1;
         if (level === 'hard' && points[b.owner] === leader) w *= 1.8;
-        sc += w * pips(t.number);
+        sc += w * worth(t);
       }
       if (sc > best) {
         best = sc;

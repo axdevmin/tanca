@@ -72,6 +72,35 @@ describe('Grande traversée', () => {
     expect([total(0), total(1), s.crossing!.convoys[0].at]).toEqual([18, 21, line[0]]);
   });
 
+  it('choisit le trajet qui paie le moins de péages, même un peu plus long', () => {
+    const s = fresh();
+    const hex = s.board.tiles.find((t) => t.start && t.terrain !== 'desert')!;
+    const [a, , c, d] = hex.vertices;
+    const side = (i: number) => s.board.edges.find((e) => [e.a, e.b].includes(hex.vertices[i]) && [e.a, e.b].includes(hex.vertices[(i + 1) % 6]))!.id;
+    // a-c par le joueur 1 puis d chez le joueur 2 ; ou le tour par ses propres routes, puis d.
+    for (const i of [0, 1]) s.roads[side(i)] = 1;
+    s.roads[side(2)] = 2;
+    for (const i of [5, 4]) s.roads[side(i)] = 0;
+    s.roads[side(3)] = 2;
+    parkConvoy(s, 0, a);
+    expect(convoyMap(s, 0, 3).get(d)).toMatchObject({ d: 3, tolls: [2] });
+    expect(convoyMap(s, 0, 4, 1).get(c)).toMatchObject({ d: 2, tolls: [1] });
+    s.crossing!.convoys[0].paid = [2];
+    expect(convoyMap(s, 0, 4, 1).get(c)).toMatchObject({ d: 4, tolls: [] });
+  });
+
+  it('ne donne rien d’une case encore sous la brume à la mise en place', () => {
+    for (let seed = 1; seed < 12; seed++) {
+      let s = createGame([0, 1].map((i) => ({ seat: i, name: `J${i}`, color: '#fff' })), seed, 0, { scenario: 'crossing' });
+      const spot = s.board.vertices.find((v) => v.tiles.some((t) => s.board.tiles[t].start && s.board.tiles[t].number) && v.tiles.some((t) => s.board.tiles[t].hidden))!;
+      Object.assign(s.setup!, { round: 2 });
+      const known = spot.tiles.filter((t) => !s.board.tiles[t].hidden && s.board.tiles[t].number).length;
+      const { state, events } = applyAction(s, 0, { type: 'placeSettlement', vertex: spot.id }, 1);
+      expect(RESOURCES.reduce((n, r) => n + state.players[0].resources[r], 0)).toBe(known);
+      expect(events.flatMap((e) => (e.type === 'produce' ? e.tiles : [])).some((t) => s.board.tiles[t].hidden)).toBe(false);
+    }
+  });
+
   it('donne 2 points au premier convoi sur la côte est', () => {
     let s = fresh();
     const v = eastShore(s.board)[0];

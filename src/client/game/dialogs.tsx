@@ -431,7 +431,7 @@ export function StatsPanel({ view, onClose }: { view: GameView; onClose: () => v
 }
 
 const SPACE_RULES: [string, string][] = [
-  ['Le but', 'Atteindre 12 points pendant ton tour. Base 1, station orbitale 2, pirates chassés 1, Grand explorateur 2, Escorte 2, carte point de victoire 1.'],
+  ['Le but', 'Atteindre {vp} points pendant ton tour. Base 1, station orbitale 2, pirates chassés 1, Grand explorateur 2, Escorte 2, carte point de victoire 1.'],
   ['Mise en place', 'Chacun fonde une base dans un système connu, puis, dans l’ordre inverse, une station orbitale. La station rapporte une ressource de chaque planète voisine et part avec un premier vaisseau.'],
   ['Ton tour', 'Lance les dés : chaque planète portant ce numéro produit 1 ressource par base voisine et 2 par station. Ensuite, vole, construis et échange dans l’ordre que tu veux.'],
   ['Voler', `Un vaisseau avance de ${BASE_RANGE} pas par tour, d’un point lumineux à l’autre. Il survole tout le monde, mais ne s’arrête ni sur un autre vaisseau ni chez un rival. Le trou de ver relie les deux bouts de la carte en 1 pas.`],
@@ -443,7 +443,7 @@ const SPACE_RULES: [string, string][] = [
 ];
 
 const HANAMI_RULES: [string, string][] = [
-  ['Le but', 'Atteindre 12 points pendant ton tour. Colonie 1, ville 2, chef de gare 1 par gare, Maître du rail 2, armée la plus puissante 2, carte point de victoire 1.'],
+  ['Le but', 'Atteindre {vp} points pendant ton tour. Colonie 1, ville 2, chef de gare 1 par gare, Maître du rail 2, armée la plus puissante 2, carte point de victoire 1.'],
   ['Mise en place', 'Chacun pose une colonie et une route, puis, dans l’ordre inverse, une seconde colonie et une seconde route. La seconde colonie rapporte une ressource de chaque case voisine.'],
   ['Ton tour', 'Lance les dés : chaque case portant ce numéro produit 1 ressource par colonie voisine et 2 par ville. Ensuite, construis et échange dans l’ordre que tu veux.'],
   ['Construire', 'Route : bois + argile. Colonie : bois + argile + laine + riz, à deux intersections au moins de toute autre. Ville : 2 riz + 3 minerai. Carte développement : laine + riz + minerai.'],
@@ -456,7 +456,7 @@ const HANAMI_RULES: [string, string][] = [
 ];
 
 const ENERGY_RULES: [string, string][] = [
-  ['Le but', 'Atteindre 10 points pendant ton tour. Colonie 1, ville 2, Ciel clair 2, route la plus longue 2, armée la plus puissante 2, carte point de victoire 1.'],
+  ['Le but', 'Atteindre {vp} points pendant ton tour. Colonie 1, ville 2, Ciel clair 2, route la plus longue 2, armée la plus puissante 2, carte point de victoire 1.'],
   ['Mise en place', 'Chacun pose une colonie et une route, puis, dans l’ordre inverse, une seconde colonie et une seconde route. La seconde colonie rapporte une ressource de chaque case voisine.'],
   ['Ton tour', 'Lance les dés : chaque case portant ce numéro produit 1 ressource par colonie voisine et 2 par ville. Ensuite, construis et échange dans l’ordre que tu veux.'],
   ['Construire', 'Route : bois + argile. Colonie : bois + argile + laine + blé, à deux intersections au moins de toute autre. Ville : 2 blé + 3 minerai. Carte développement : laine + blé + minerai.'],
@@ -470,7 +470,7 @@ const ENERGY_RULES: [string, string][] = [
 ];
 
 const CROSSING_RULES: [string, string][] = [
-  ['Le but', 'Atteindre 14 points pendant ton tour. Colonie 1, ville 2, bourg livré 2 si tu es le premier, 1 sinon, Bout du monde 2, route la plus longue 2, armée la plus puissante 2, carte point de victoire 1.'],
+  ['Le but', 'Atteindre {vp} points pendant ton tour. Colonie 1, ville 2, bourg livré 2 si tu es le premier, 1 sinon, Bout du monde 2, route la plus longue 2, armée la plus puissante 2, carte point de victoire 1.'],
   ['Mise en place', 'Tout le monde part de l’ouest. Chacun pose une colonie et une route, puis, dans l’ordre inverse, une seconde colonie et une seconde route. Ton convoi attend devant ta première colonie.'],
   ['Ton tour', 'Lance les dés : chaque case portant ce numéro produit 1 ressource par colonie voisine et 2 par ville. Ensuite, construis, roule et échange dans l’ordre que tu veux.'],
   ['Construire', `Route : 1 bois seulement, et tu en as ${CROSSING_ROADS}. Elle part de ton réseau, ou de l’endroit où se trouve ton convoi. Colonie : bois + argile + laine + blé. Ville : 2 blé + 3 minerai. Carte développement : laine + blé + minerai.`],
@@ -483,16 +483,25 @@ const CROSSING_RULES: [string, string][] = [
   ['Le 7 et la brume', 'Sur un 7, ceux qui ont plus de 7 cartes en main en défaussent la moitié ; le chargement du convoi est à l’abri. Le joueur déplace la brume, qui bloque une case, et vole une carte à un voisin.'],
 ];
 
-export function RulesDialog({ onClose }: { onClose: () => void }) {
+/** Brume clémente, dite avec les mots du mode. */
+const GentleRule = () => (
+  <p style={{ margin: 0 }}>
+    <strong>{inSpace() ? 'Trou noir clément' : 'Brume clémente'}.</strong> {inSpace() ? 'Il' : 'Elle'} ne peut pas viser un joueur qui n’a encore que ses points de départ. Si aucune case ne convient, la règle s’efface.
+  </p>
+);
+
+export function RulesDialog({ config, onClose }: { config: GameView['config']; onClose: () => void }) {
+  const quick = config.board === 'small';
   if (inSpace() || inHanami() || inEnergies() || inCrossing())
     return (
       <Modal title={inSpace() ? 'Règles de Constellations' : inHanami() ? 'Règles d’Hanami' : inCrossing() ? 'Règles de la Grande traversée' : 'Règles d’Énergies'} onClose={onClose} wide>
         <div className="rules">
           {(inSpace() ? SPACE_RULES : inHanami() ? HANAMI_RULES : inCrossing() ? CROSSING_RULES : ENERGY_RULES).map(([title, text]) => (
             <p key={title} style={{ margin: 0 }}>
-              <strong>{title}.</strong> {text}
+              <strong>{title}.</strong> {text.replace('{vp}', String(config.vpToWin))}
             </p>
           ))}
+          {config.gentle && <GentleRule />}
         </div>
       </Modal>
     );
@@ -504,9 +513,10 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
           joue à sa place : il lance les dés, défausse au hasard si besoin et passe la main.
         </p>
         <p style={{ margin: 0 }}>
-          <strong>Mise en place.</strong> Chacun pose une colonie et une route, puis dans l'ordre inverse une seconde colonie et une seconde route. La seconde colonie rapporte une
-          ressource de chaque case voisine.
+          <strong>Mise en place.</strong> Chacun pose une colonie et une route, puis dans l'ordre inverse {quick ? 'une ville' : 'une seconde colonie'} et une seconde route.{' '}
+          {quick ? 'La ville' : 'La seconde colonie'} rapporte une ressource de chaque case voisine.
         </p>
+        {config.gentle && <GentleRule />}
         <p style={{ margin: 0 }}>
           <strong>Ton tour.</strong> Lance les dés : chaque case portant ce numéro produit pour les colonies (1) et villes (2) qui la touchent. Ensuite construis, échange avec la
           banque (4:1, 3:1 ou 2:1 avec un port) ou avec les joueurs, puis termine ton tour.
@@ -520,7 +530,7 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
           une carte à un voisin. Un chevalier fait de même.
         </p>
         <p style={{ margin: 0 }}>
-          <strong>Victoire.</strong> Le nombre de points du salon (10 par défaut), atteint pendant ton tour : colonie 1, ville 2, route la plus longue (5+) 2, armée la plus
+          <strong>Victoire.</strong> {config.vpToWin} points, atteints pendant ton tour : colonie 1, ville 2, route la plus longue (5+) 2, armée la plus
           puissante (3 chevaliers+) 2, carte point de victoire 1.
         </p>
         <p style={{ margin: 0 }}>
