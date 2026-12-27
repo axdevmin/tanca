@@ -49,21 +49,21 @@ function mesa(seed: number) {
 function cactus() {
   const k = new Kit();
   const green = fade('#3f7a48', '#7db35c', 0, 0.2);
-  k.add(new THREE.CapsuleGeometry(0.022, 0.15, 4, 9), green, 0, 0.095, 0);
+  k.add(new THREE.CapsuleGeometry(0.022, 0.15, 2, 8), green, 0, 0.095, 0);
   for (const [s, y, h] of [[1, 0.09, 0.05], [-1, 0.07, 0.07]]) {
-    k.add(new THREE.CapsuleGeometry(0.014, 0.03, 4, 8), green, s * 0.03, y, 0, 0, 0, Math.PI / 2);
-    k.add(new THREE.CapsuleGeometry(0.014, h, 4, 8), green, s * 0.052, y + h / 2 + 0.006, 0);
+    k.add(new THREE.CapsuleGeometry(0.014, 0.03, 1, 6), green, s * 0.03, y, 0, 0, 0, Math.PI / 2);
+    k.add(new THREE.CapsuleGeometry(0.014, h, 2, 6), green, s * 0.052, y + h / 2 + 0.006, 0);
   }
-  k.add(new THREE.SphereGeometry(0.012, 7, 6), '#f0729a', 0, 0.198, 0);
+  k.add(new THREE.IcosahedronGeometry(0.012, 0), '#f0729a', 0, 0.198, 0);
   return k.merge();
 }
 
 function sunflower() {
   const k = new Kit();
-  k.add(new THREE.CylinderGeometry(0.006, 0.008, 0.15, 5), '#6d9440', 0, 0.075, 0);
-  for (const s of [1, -1]) k.add(new THREE.SphereGeometry(0.02, 6, 4).scale(1.4, 0.25, 0.7), '#7fae48', s * 0.022, 0.07, 0, 0, 0, s * 0.5);
-  k.add(new THREE.CylinderGeometry(0.036, 0.03, 0.01, 11), '#ffbf00', 0, 0.156, 0.012, 1.05);
-  k.add(new THREE.CylinderGeometry(0.017, 0.017, 0.014, 9), '#6b4325', 0, 0.158, 0.015, 1.05);
+  k.add(new THREE.CylinderGeometry(0.006, 0.008, 0.15, 4, 1, true), '#6d9440', 0, 0.075, 0);
+  for (const s of [1, -1]) k.add(new THREE.OctahedronGeometry(0.022, 0).scale(1.4, 0.25, 0.7), '#7fae48', s * 0.022, 0.07, 0, 0, 0, s * 0.5);
+  k.add(new THREE.CylinderGeometry(0.036, 0.03, 0.01, 9), '#ffbf00', 0, 0.156, 0.012, 1.05);
+  k.add(new THREE.CylinderGeometry(0.017, 0.017, 0.014, 7, 1), '#6b4325', 0, 0.158, 0.015, 1.05);
   return k.merge();
 }
 

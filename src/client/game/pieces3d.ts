@@ -6,7 +6,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Un seul pan d’arrondi : à cette taille, davantage ne se voit pas et triple le poids des maisons. */
-export const box = (x: number, y: number, z: number, r = 0.012) => new RoundedBoxGeometry(x, y, z, 1, Math.min(r, x / 2.1, y / 2.1, z / 2.1));
+export const box = (x: number, y: number, z: number, r = 0.012) => {
+  const round = Math.min(r, x / 2.1, y / 2.1, z / 2.1);
+  // Un arrondi de moins de quatre millièmes ne se voit pas : une boîte simple a neuf fois moins de triangles.
+  return round < 0.004 ? new THREE.BoxGeometry(x, y, z) : new RoundedBoxGeometry(x, y, z, 1, round);
+};
 
 /** Une couleur unie, ou une couleur calculée en chaque point de la forme (dégradés, neige, strates). */
 export type Paint = THREE.ColorRepresentation | ((x: number, y: number, z: number) => THREE.Color);

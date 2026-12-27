@@ -197,7 +197,23 @@ function hullOf(geo: THREE.BufferGeometry) {
   if (!g) {
     const bare = geo.clone();
     for (const k of Object.keys(bare.attributes)) if (k !== 'position') bare.deleteAttribute(k);
+    // Une silhouette n'a pas besoin des petits détails : les points voisins des pions très fournis se confondent.
+    if (geo.getAttribute('surf')) {
+      const q = bare.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < q.count; i++) q.setXYZ(i, ...([q.getX(i), q.getY(i), q.getZ(i)].map((c) => Math.round(c / 0.016) * 0.016) as [number, number, number]));
+    }
     g = mergeVertices(bare, 1e-3);
+    const ix = g.index!;
+    const kept: number[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < ix.count; i += 3) {
+      const t = [ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)];
+      const [a, b, c] = [...t].sort((x, y) => x - y);
+      if (a === b || b === c || seen.has(`${a},${b},${c}`)) continue;
+      seen.add(`${a},${b},${c}`);
+      kept.push(...t);
+    }
+    g.setIndex(kept);
     g.computeVertexNormals();
     const p = g.getAttribute('position');
     const n = g.getAttribute('normal');
@@ -2851,7 +2867,7 @@ export class BoardView {
     // Pendant qu'on tourne la vue, l'affichage simple baisse la finesse ; elle revient dès qu'on s'arrête.
     if (this.light) this.setRatio(now < this.turningUntil ? 1 : 1.5);
     this.frame++;
-    this.renderer.shadowMap.needsUpdate = this.light ? !busy || (this.tweens.length > 0 && this.frame % 2 === 0) : this.tweens.length > 0 || this.frame % 3 === 0;
+    this.renderer.shadowMap.needsUpdate = this.light ? !busy || (this.tweens.length > 0 && this.frame % 2 === 0) : this.tweens.length > 0 || this.frame % (this.touch ? 6 : 3) === 0;
     this.controls.update();
     this.holdView();
     this.renderer.render(this.scene, this.camera);

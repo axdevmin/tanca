@@ -30,7 +30,7 @@ export const SPA_TINT = { top: '#c2ccb4', side: '#76695a' };
 function cherry(pink: string) {
   const k = new Kit();
   k.add(turned([[0.045, 0], [0.028, 0.04], [0.022, 0.13], [0.016, 0.2], [0, 0.21]], 8), '#5a3d38', 0, 0, 0, 0, 0, 0.1);
-  for (const [ry, rz] of [[0.3, -0.85], [2.4, -0.75], [4.4, -0.9]]) k.add(new THREE.CylinderGeometry(0.008, 0.014, 0.15, 6).translate(0, 0.075, 0), '#5a3d38', -0.012, 0.13, 0, 0, ry, rz);
+  for (const [ry, rz] of [[0.3, -0.85], [2.4, -0.75], [4.4, -0.9]]) k.add(new THREE.CylinderGeometry(0.008, 0.014, 0.15, 5, 1, true).translate(0, 0.075, 0), '#5a3d38', -0.012, 0.13, 0, 0, ry, rz);
   // Une couronne large et basse, comme un nuage.
   const cloud: [number, number, number, number, number][] = [[0.105, 3, 0, 0.27, 0], [0.085, 14, 0.12, 0.225, 0.03], [0.082, 21, -0.12, 0.23, 0.035], [0.078, 8, 0.03, 0.225, -0.11], [0.074, 30, -0.03, 0.225, 0.11], [0.064, 12, 0.07, 0.31, -0.04]];
   for (const [r, seed, x, y, z] of cloud) k.add(puff(r, seed), fade(shade(pink, 0.8), new THREE.Color(pink).lerp(new THREE.Color('#ffffff'), 0.45), -r, r * 0.8), x, y, z);
@@ -38,20 +38,20 @@ function cherry(pink: string) {
   const rng = new Rng(7);
   for (let i = 0; i < 12; i++) {
     const [a, r] = [rng.next() * 6.3, 0.05 + rng.next() * 0.13];
-    k.add(new THREE.CylinderGeometry(0.011, 0.011, 0.004, 5), '#fbd3df', Math.cos(a) * r, 0.004, Math.sin(a) * r);
+    k.add(new THREE.CircleGeometry(0.011, 5).rotateX(-Math.PI / 2), '#fbd3df', Math.cos(a) * r, 0.006, Math.sin(a) * r);
   }
   return k.merge();
 }
 
 function bamboo() {
   const k = new Kit();
-  const leaf = new THREE.ConeGeometry(0.024, 0.12, 4).scale(1, 1, 0.4);
+  const leaf = new THREE.ConeGeometry(0.024, 0.12, 4, 1, true).scale(1, 1, 0.4);
   for (const [i, [x, z, h, lean]] of ([[0, 0, 0.5, 0.05], [0.055, 0.03, 0.42, -0.1], [-0.05, 0.035, 0.46, 0.12], [0.015, -0.055, 0.38, -0.05], [-0.04, -0.045, 0.34, 0.16]] as const).entries()) {
-    const n = 5;
+    const n = 4;
     for (let j = 0; j < n; j++) {
       const y = (j + 0.5) * (h / n);
-      k.add(new THREE.CylinderGeometry(0.0135, 0.0145, h / n - 0.006, 7), j % 2 ? '#93c84a' : '#b0d862', x - lean * y, y, z, 0, 0, lean);
-      k.add(new THREE.CylinderGeometry(0.0165, 0.0165, 0.007, 7), '#5c8a35', x - lean * y, y + h / n / 2, z, 0, 0, lean);
+      k.add(new THREE.CylinderGeometry(0.0135, 0.0145, h / n - 0.006, 4, 1, true), j % 2 ? '#93c84a' : '#b0d862', x - lean * y, y, z, 0, 0, lean);
+      k.add(new THREE.CylinderGeometry(0.0125, 0.0172, 0.011, 4, 1, true), '#5c8a35', x - lean * y, y + h / n / 2, z, 0, 0, lean);
     }
     for (let j = 0; j < 7; j++) {
       const a = j * 0.9 + i;

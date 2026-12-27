@@ -46,7 +46,7 @@ export function turned(profile: [number, number][], segments: number, bend?: (a:
 }
 
 /** Boule de feuillage ou de laine, un peu irrégulière. */
-export function puff(r: number, seed: number, detail = 2) {
+export function puff(r: number, seed: number, detail = r > 0.08 ? 2 : 1) {
   const g = mergeVertices(new THREE.IcosahedronGeometry(r, detail).deleteAttribute('normal').deleteAttribute('uv'));
   const p = g.getAttribute('position') as THREE.BufferAttribute;
   const rng = new Rng(seed);
@@ -226,11 +226,11 @@ function sheep() {
   wool(0.026, 10, 0.092, 0.137, 0);
   wool(0.02, 11, -0.1, 0.1, 0);
   const skin = '#5d4a44';
-  k.add(new THREE.CapsuleGeometry(0.0245, 0.026, 4, 10), skin, 0.112, 0.108, 0, 0, 0, 0.75);
+  k.add(new THREE.CapsuleGeometry(0.0245, 0.026, 2, 8), skin, 0.112, 0.108, 0, 0, 0, 0.75);
   for (const s of [-1, 1]) {
-    k.add(new THREE.CapsuleGeometry(0.0085, 0.02, 3, 6), skin, 0.098, 0.124, s * 0.032, s * 1.25);
-    k.add(new THREE.SphereGeometry(0.0055, 6, 5), '#fff6e4', 0.124, 0.12, s * 0.018);
-    for (const x of [-0.045, 0.045]) k.add(new THREE.CylinderGeometry(0.0095, 0.008, 0.055, 6), skin, x, 0.028, s * 0.03);
+    k.add(new THREE.CapsuleGeometry(0.0085, 0.02, 1, 5), skin, 0.098, 0.124, s * 0.032, s * 1.25);
+    k.add(new THREE.IcosahedronGeometry(0.0055, 0), '#fff6e4', 0.124, 0.12, s * 0.018);
+    for (const x of [-0.045, 0.045]) k.add(new THREE.CylinderGeometry(0.0095, 0.008, 0.055, 5, 1, true), skin, x, 0.028, s * 0.03);
   }
   return k.merge();
 }
