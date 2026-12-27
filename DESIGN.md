@@ -98,3 +98,9 @@ Tous fabriqués par `src/client/sound.ts` (aucun fichier audio, donc aucune lice
 ## Affichage simple
 
 Pour les téléphones qui peinent : même plateau, mêmes couleurs, mais la mer est une image fixe, sans oiseaux, nuages ni fumée, et rien n'est redessiné tant que rien ne bouge (une image par seconde au repos). Il s'active seul quand le plateau descend durablement sous 25 images par seconde ; le bouton « Affichage simple / complet » du menu l'emporte toujours, et le choix est gardé par appareil (`src/client/display.ts`). Un nouveau décor animé doit s'éteindre dans `BoardView.setLight`.
+
+## Constellations
+
+- Même interface claire que les autres modes ; seuls les couleurs des ressources, les icônes (`art/space/`) et les noms changent (`src/client/skin.ts`, classe `.game.space`).
+- Le ciel est calculé une fois au départ (voiles violets, turquoise et roses sur bleu nuit), puis à peine animé. Les planètes gardent chacune une teinte et un décor : forêts, îlots, géante à anneaux, cristaux, mines, vestiges.
+- La vie autour du plateau (raies stellaires, comètes) passe sous les planètes et ne couvre jamais un numéro. L'affichage simple la retire.

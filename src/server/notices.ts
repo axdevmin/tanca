@@ -19,7 +19,7 @@ export function tradeNotices(prev: GameState | null, next: GameState, events: Ga
   if (t && !same) {
     // Ceux qui n'ont pas de quoi payer ne peuvent qu'attendre : inutile de les déranger.
     return next.players.flatMap((p, i) =>
-      i !== t.from && hasRes(p.resources, t.get) ? [{ player: i, offer: true, body: `${next.players[t.from].name} te propose ${fmtRes(t.give)} contre ${fmtRes(t.get)}.` }] : [],
+      i !== t.from && hasRes(p.resources, t.get) ? [{ player: i, offer: true, body: `${next.players[t.from].name} te propose ${fmtRes(t.give, next)} contre ${fmtRes(t.get, next)}.` }] : [],
     );
   }
   if (before?.auto && !t) {

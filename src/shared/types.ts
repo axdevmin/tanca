@@ -65,7 +65,7 @@ export interface CkState {
 
 export type Terrain = 'forest' | 'hills' | 'pasture' | 'fields' | 'mountains' | 'desert' | 'sea' | 'gold' | 'fog';
 /** Scénarios de l'extension Archipel. */
-export type ScenarioId = 'shores' | 'fourIslands' | 'unknown';
+export type ScenarioId = 'shores' | 'fourIslands' | 'unknown' | 'stars';
 export type DevCard = 'knight' | 'victory' | 'roadBuilding' | 'yearOfPlenty' | 'monopoly';
 
 export interface Tile {
@@ -82,6 +82,8 @@ export interface Tile {
   island?: number | null;
   /** Archipel : case où l'on peut s'installer pendant la mise en place. */
   start?: boolean;
+  /** Constellations : force des pirates qui occupent la planète. */
+  pirates?: number;
   /** Les six sommets, dans l'ordre des coins (0° puis tous les 60°). */
   vertices: number[];
   edges: number[];
@@ -121,6 +123,28 @@ export interface Board {
   ports: Port[];
   /** Archipel : la mise en place est limitée aux cases `start`. */
   zoned?: boolean;
+  /** Constellations : les deux bouches du trou de ver. */
+  wormhole?: [number, number];
+}
+
+/** Constellations : un vaisseau, à une intersection. */
+export interface SpaceShip {
+  id: number;
+  owner: number;
+  at: number;
+  /** Pas déjà faits ce tour. */
+  used: number;
+}
+
+export interface SpaceState {
+  ships: SpaceShip[];
+  nextShip: number;
+  engines: Record<number, number>;
+  shields: Record<number, number>;
+  /** Pirates chassés : 1 point chacun. */
+  medals: Record<number, number>;
+  /** Carte Hyperespace jouée ce tour. */
+  hyper: boolean;
 }
 
 export interface Building {
@@ -248,6 +272,8 @@ export interface GameState {
   homeIslands?: Record<number, number[]>;
   /** Cités et Remparts. */
   ck?: CkState;
+  /** Constellations. */
+  space?: SpaceState;
   /** Partie en pause : chrono, bots et coups arrêtés. */
   paused?: { at: number; by: number } | null;
 }
@@ -259,6 +285,10 @@ export type Action =
   | { type: 'placeShip'; edge: number }
   | { type: 'moveShip'; from: number; to: number }
   | { type: 'pickGold'; resources: Partial<ResMap> }
+  // ───── Constellations ─────
+  | { type: 'buildShip'; vertex: number }
+  | { type: 'flyShip'; ship: number; to: number }
+  | { type: 'upgrade'; kind: 'engine' | 'shield' }
   | { type: 'buildCity'; vertex: number }
   | { type: 'buyDev' }
   | { type: 'playDev'; card: Exclude<DevCard, 'victory'>; resources?: Resource[]; resource?: Resource }
@@ -300,6 +330,9 @@ export type GameEvent =
   | { type: 'produce'; tiles: number[]; gains: Record<number, Partial<ResMap>> }
   | { type: 'build'; kind: 'road' | 'settlement' | 'city' | 'ship'; at: number; player: number }
   | { type: 'reveal'; tile: number; player: number }
+  | { type: 'fly'; ship: number; path: number[]; player: number }
+  | { type: 'chase'; tile: number; player: number }
+  | { type: 'upgrade'; kind: 'engine' | 'shield'; player: number }
   | { type: 'event'; event: Track | 'barbarian'; red: number }
   | { type: 'barbarians'; won: boolean }
   | { type: 'robber'; tile: number; player: number; victim: number | null }

@@ -12,9 +12,12 @@ import { SEA_GLSL } from '../seaGlsl';
 import { cloudShadows, Gulls } from './life3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
+import { asteroids, blackHole, deadStar, domeMesh, flame, groundGlow, heavens, laneDots, laneLines, nebula, PLANET_R, planetMesh, rocketMesh, saucerMesh, siteRing, SKY, stationMesh, trailPuff, wormholeMesh } from './space3d';
 import { Rng } from '../../shared/board';
+import { isSite } from '../../shared/space';
+import { resLabel } from '../../shared/engine';
 import type { Board, GameEvent, GameView, Resource, Terrain } from '../../shared/types';
-import { RESOURCE_COLOR, RESOURCE_LABEL, TERRAIN_RESOURCE, TRACKS } from '../../shared/types';
+import { RESOURCE_COLOR, TERRAIN_RESOURCE, TRACKS } from '../../shared/types';
 
 export type Mode =
   | { kind: 'none' }
@@ -135,6 +138,7 @@ const GEO = {
   target: new THREE.CylinderGeometry(0.3, 0.3, 0.7, 10),
   tileRing: hexRing(0.93, 0.83),
   tileRingEdge: hexRing(0.955, 0.805),
+  voidHex: hexPrism(0.98, 0.02),
 };
 
 /** Déforme légèrement une géométrie, sommets fusionnés, pour un rendu moins « primitive ». */
@@ -565,14 +569,17 @@ export class BoardView {
     private el: HTMLElement,
     private handlers: BoardHandlers,
     light = false,
+    /** Constellations : le ciel remplace la mer. */
+    private space = false,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.setClearColor('#5fb6c4');
-    this.scene.fog = new THREE.Fog('#5fb6c4', 60, 160);
+    const far = space ? SKY : '#5fb6c4';
+    this.renderer.setClearColor(far);
+    this.scene.fog = new THREE.Fog(far, 60, 160);
     el.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.touchAction = 'none';
@@ -599,7 +606,7 @@ export class BoardView {
 
     this.buildEnvironment();
     this.scene.add(this.world);
-    if (!this.calm) this.world.add(this.smoke.points);
+    if (!this.calm && !space) this.world.add(this.smoke.points);
     this.world.add(this.pieces, this.markers, this.fx, this.robber, this.pirate, this.ghosts.land, this.ghosts.sea);
     this.buildPirate();
     this.buildRobber();
@@ -639,6 +646,8 @@ export class BoardView {
     this.sun.shadow.mapSize.setScalar(on ? 1024 : 2048);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
+    this.plain();
+    if (this.space) return void (this.pace = { from: 0, last: 0, frames: 0, bad: 0 });
     this.clouds.visible = this.gulls.group.visible = this.smoke.points.visible = !on;
     this.sea.material = on ? this.seas.light : this.seas.full;
     this.bakeSea();
@@ -702,6 +711,7 @@ export class BoardView {
     free(this.seas.full);
     free(this.seas.light);
     free(this.seaBake);
+    this.heaven?.dispose();
     free(this.scene.environment);
     free(this.scene.background);
   }
@@ -729,7 +739,7 @@ export class BoardView {
     const [x0, x1, z0, z1] = [Math.min(...xs) - 1.3, Math.max(...xs) + 1.3, Math.min(...zs) - 1.3, Math.max(...zs) + 1.3];
     const free = this.free;
     const narrow = free.aspect < 0.9;
-    const side = narrow && x1 - x0 > (z1 - z0) * 1.15;
+    const side = narrow ? x1 - x0 > (z1 - z0) * 1.15 : this.space && z1 - z0 > (x1 - x0) * 1.15;
     const tilt = narrow ? 0.52 : 0.7;
     const dir = new THREE.Vector3(side ? Math.sin(tilt) : 0, Math.cos(tilt), side ? 0 : Math.sin(tilt));
     const target = new THREE.Vector3((x0 + x1) / 2, 0, (z0 + z1) / 2);
@@ -737,6 +747,8 @@ export class BoardView {
       [[1.3, 0], [-1.3, 0], [0.65, 1.1], [-0.65, 1.1], [0.65, -1.1], [-0.65, -1.1]].map(([dx, dz]) => new THREE.Vector3(t.x + dx, TOP, t.y + dz)),
     );
     for (const p of this.board?.ports ?? []) points.push(...(narrow ? [-0.72, 0.72] : [-0.5, 0.5]).map((d) => new THREE.Vector3(berth(p).ship.x + (side ? 0 : d), TOP, berth(p).ship.z + (side ? d : 0))));
+    // Constellations : on vole aussi dans la bande de vide, elle doit rester à l'écran.
+    if (this.space) points.push(...(this.board?.vertices ?? []).map((q) => new THREE.Vector3(q.x, TOP, q.y)));
     // Dichotomie sur la distance, puis recentrage de ce que la perspective décale.
     const probe = this.camera.clone();
     const v = new THREE.Vector3();
@@ -781,7 +793,7 @@ export class BoardView {
 
   private buildEnvironment() {
     // Plein jour : un soleil franc, et le bleu du ciel dans les ombres.
-    this.scene.add(new THREE.HemisphereLight('#e9f6ff', '#b99a72', 1.7));
+    this.scene.add(this.space ? new THREE.HemisphereLight('#eef0ff', '#8a6fd0', 1.75) : new THREE.HemisphereLight('#e9f6ff', '#b99a72', 1.7));
     const sun = new THREE.DirectionalLight('#fff0d2', 2.75);
     sun.position.set(-8, 12, 5);
     sun.shadow.radius = 4;
@@ -805,7 +817,13 @@ export class BoardView {
     this.clouds = cloudShadows(this.seaUniforms.uTime);
     this.sea.position.y = -0.06;
     this.sea.receiveShadow = true;
-    this.scene.add(this.sea, this.clouds, this.gulls.group);
+    if (this.space) {
+      this.heaven = heavens(this.renderer);
+      this.heaven.life.visible = !this.light;
+      this.scene.add(this.heaven.group, this.lanes);
+      sc.left = sc.bottom = -12;
+      sc.right = sc.top = 12;
+    } else this.scene.add(this.sea, this.clouds, this.gulls.group);
     this.gulls.update(0);
   }
 
@@ -848,7 +866,7 @@ export class BoardView {
 
   /** Peint la mer de l'affichage simple, avec sa houle et ses reflets figés. */
   private bakeSea() {
-    if (!this.light || !this.board) return;
+    if (this.space || !this.light || !this.board) return;
     this.seaBake ??= new THREE.WebGLRenderTarget(1536, 1536, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.uSea.value = this.seaBake.texture;
     const quad = new THREE.Mesh(
@@ -881,8 +899,43 @@ export class BoardView {
     quad.material.dispose();
   }
 
+  /** Points de passage, places à prendre et bouches du trou de ver. */
+  /** Affichage simple : le ciel et les planètes restent, les parures s'en vont. */
+  private plain() {
+    if (!this.heaven) return;
+    this.heaven.life.visible = !this.light;
+    this.scene.traverse((o) => void (o.userData.fancy && (o.visible = !this.light)));
+  }
+  private heaven: ReturnType<typeof heavens> | null = null;
+  private lanes = new THREE.Group();
+  private spinners: THREE.Object3D[] = [];
+  private mapLanes(board: Board) {
+    this.lanes.clear();
+    this.spinners = [];
+    const at = (v: number) => board.vertices[v];
+    this.lanes.add(laneLines(board.edges.map((e) => [at(e.a), at(e.b)]), TOP - 0.02));
+    const empty = board.tiles.filter((t) => t.terrain === 'sea' && t.id % 3 === 0);
+    const rocks = asteroids(empty, TOP);
+    rocks.visible = !this.light;
+    this.lanes.add(rocks);
+    this.lanes.add(laneDots(board.vertices.filter((v) => !isSite({ board } as GameView, v.id)), TOP));
+    for (const v of board.vertices) {
+      if (!isSite({ board } as GameView, v.id)) continue;
+      const r = siteRing();
+      r.position.set(v.x, TOP, v.y);
+      this.lanes.add(r);
+    }
+    for (const id of board.wormhole ?? []) {
+      const w = wormholeMesh();
+      w.position.set(board.vertices[id].x, TOP - 0.05, board.vertices[id].y);
+      this.spinners.push(w.userData.spin);
+      this.lanes.add(w);
+    }
+  }
+
   /** Distance de chaque point de la mer à la terre la plus proche. */
   private mapCoast(board: Board) {
+    if (this.space) return this.mapLanes(board);
     const { uCoast, uSpan, uCentre } = this.seaUniforms;
     const land = board.tiles.filter((t) => t.terrain !== 'sea');
     const [xs, zs] = [land.map((t) => t.x), land.map((t) => t.y)];
@@ -945,6 +998,18 @@ export class BoardView {
   }
 
   private buildRobber() {
+    if (this.space) {
+      const hole = blackHole();
+      hole.position.z = -0.5;
+      this.robber.add(hole);
+      this.robber.userData.spin = hole.userData.spin;
+      this.robber.visible = false;
+      const shade = blackHole();
+      shade.position.z = -0.5;
+      this.ghosts.land.add(shade);
+      this.ghosts.land.visible = this.ghosts.sea.visible = false;
+      return;
+    }
     const prowler = prowlerMesh();
     prowler.scale.setScalar(1.25);
     // Debout au fond du jeton : le groupe suit la caméra, le numéro bloqué reste donc lisible à ses pieds.
@@ -972,7 +1037,7 @@ export class BoardView {
   // ───────────────────── Plateau ─────────────────────
 
   setBoard(board: Board) {
-    const tileKey = (t: Board['tiles'][number]) => `${t.terrain}${t.number}`;
+    const tileKey = (t: Board['tiles'][number]) => `${t.terrain}${t.number}${t.pirates ?? ''}`;
     const layout = board.tiles.map((t) => `${t.q},${t.r}`).join(';') + board.ports.map((p) => p.kind + p.edge).join(',');
     const key = layout + '|' + board.tiles.map(tileKey).join(',');
     if (key === this.boardKey) return;
@@ -984,7 +1049,7 @@ export class BoardView {
       board.tiles.forEach((t, i) => {
         if (tileKey(t) === tileKey(old.tiles[i])) return;
         this.world.remove(this.tiles[i].group);
-        const obj = this.buildTile(t.id, t.terrain, t.number);
+        const obj = this.buildTile(t.id, t.terrain, t.number, t.pirates);
         obj.group.position.set(t.x, -0.8, t.y);
         this.tween(700, (k) => (obj.group.position.y = -0.8 + 0.8 * easeOutBack(k)));
         this.world.add(obj.group);
@@ -1005,7 +1070,7 @@ export class BoardView {
     this.pieceKeys.clear();
 
     board.tiles.forEach((t, i) => {
-      const obj = this.buildTile(t.id, t.terrain, t.number);
+      const obj = this.buildTile(t.id, t.terrain, t.number, t.pirates);
       obj.group.position.set(t.x, 0, t.y);
       // Entrée en scène : les cases montent de la mer l'une après l'autre.
       const delay = i * 35;
@@ -1025,7 +1090,8 @@ export class BoardView {
     for (const p of board.ports) this.buildPort(board, p.id);
   }
 
-  private buildTile(id: number, terrain: Terrain, num: number | null): TileObj {
+  private buildTile(id: number, terrain: Terrain, num: number | null, pirates?: number): TileObj {
+    if (this.space) return this.buildPlanet(id, terrain, num, pirates);
     const pal = PALETTE[terrain];
     const group = new THREE.Group();
     const lift = new THREE.Group();
@@ -1075,24 +1141,26 @@ export class BoardView {
       lift.add(mist);
     }
 
-    let token: THREE.Group | null = null;
-    if (num !== null) {
-      token = new THREE.Group();
-      const disc = new THREE.Mesh(GEO.token, mat('#7a5539', { flatShading: false }));
-      disc.position.y = -0.04;
-      const plate = new THREE.Mesh(GEO.tokenTop, mat('#fbf0d8', { flatShading: false }));
-      plate.receiveShadow = true;
-      disc.castShadow = true;
-      const face = new THREE.Mesh(GEO.tokenFace, new THREE.MeshBasicMaterial({ map: tokenTexture(num), transparent: true }));
-      face.rotation.x = -Math.PI / 2;
-      face.position.y = 0.043;
-      token.add(disc, plate, face);
-      token.userData.face = face;
-      token.position.y = TOP + 0.08;
-      lift.add(token);
-    }
+    const token = num === null ? null : this.buildToken(num);
+    if (token) lift.add(token);
     const sails = deco.children.find((c) => c.userData.spin) ?? null;
     return { group, lift, top, token, mist, sails, flues: deco.userData.flues ?? [], hover: 0, liftTarget: 0 };
+  }
+
+  private buildToken(num: number) {
+    const token = new THREE.Group();
+    const disc = new THREE.Mesh(GEO.token, mat('#7a5539', { flatShading: false }));
+    disc.position.y = -0.04;
+    const plate = new THREE.Mesh(GEO.tokenTop, mat('#fbf0d8', { flatShading: false }));
+    plate.receiveShadow = true;
+    disc.castShadow = true;
+    const face = new THREE.Mesh(GEO.tokenFace, new THREE.MeshBasicMaterial({ map: tokenTexture(num), transparent: true }));
+    face.rotation.x = -Math.PI / 2;
+    face.position.y = 0.043;
+    token.add(disc, plate, face);
+    token.userData.face = face;
+    token.position.y = TOP + 0.08;
+    return token;
   }
 
   /** Décors (modèles de `decor3d.ts`), placés en couronne pour laisser le jeton visible. */
@@ -1354,6 +1422,7 @@ export class BoardView {
       this.addPiece(key, this.makeBuilding(Number(vid), b.kind, this.colors[b.owner]));
     }
     if (view.ck) this.syncCk(view, seen);
+    if (view.space) this.syncFleet(view, seen);
     for (const [key, obj] of this.pieceKeys) {
       if (!seen.has(key)) {
         this.pieces.remove(obj);
@@ -1403,8 +1472,90 @@ export class BoardView {
     }
   }
 
+  /** Où se tient un vaisseau : à l'intersection, ou à quai près de sa base. */
+  private berthOf(view: GameView, ship: { id: number; at: number }) {
+    const v = view.board.vertices[ship.at];
+    if (!view.buildings[ship.at]) return new THREE.Vector3(v.x, TOP + 0.02, v.y);
+    const mates = view.space!.ships.filter((x) => x.at === ship.at).map((x) => x.id);
+    const a = 0.75 + mates.indexOf(ship.id) * 1.5;
+    return new THREE.Vector3(v.x + Math.cos(a) * 0.62, TOP + 0.2, v.y + Math.sin(a) * 0.62);
+  }
+
+  private flying = new Set<number>();
+  private syncFleet(view: GameView, seen: Set<string>) {
+    for (const s of view.space!.ships) {
+      const key = `v${s.id}`;
+      seen.add(key);
+      const at = this.berthOf(view, s);
+      let g = this.pieceKeys.get(key);
+      if (!g) {
+        g = new THREE.Group();
+        const hull = rocketMesh(this.colors[s.owner]);
+        outline(hull, this.colors[s.owner]);
+        hull.scale.setScalar(1.75);
+        hull.rotation.y = 0.5;
+        hull.add(flame());
+        g.add(hull);
+        g.position.copy(at);
+        this.addPiece(key, g);
+      } else if (!this.flying.has(s.id)) g.position.copy(at);
+    }
+  }
+
+  /** Suit la route, intersection par intersection ; le trou de ver avale et recrache. */
+  private fly(view: GameView, id: number, path: number[]) {
+    const g = this.pieceKeys.get(`v${id}`);
+    const ship = view.space!.ships.find((s) => s.id === id);
+    if (!g || !ship || path.length < 2) return;
+    const spots = path.map((v) => new THREE.Vector3(view.board.vertices[v].x, TOP + 0.1, view.board.vertices[v].y));
+    spots[spots.length - 1] = this.berthOf(view, ship);
+    const hull = g.children[0];
+    this.flying.add(id);
+    // Traînée lumineuse : des lueurs qui suivent avec retard, puis s'éteignent.
+    const trail = this.calm || this.light ? [] : Array.from({ length: 16 }, () => trailPuff(this.colors[ship.owner]));
+    for (const p of trail) this.world.add(p);
+    const past: THREE.Vector3[] = [];
+    this.tween(
+      this.calm ? 1 : 420 * (path.length - 1),
+      (k) => {
+        const x = easeInOut(k) * (spots.length - 1);
+        const i = Math.min(spots.length - 2, Math.floor(x));
+        const [a, b] = [spots[i], spots[i + 1]];
+        const f = x - i;
+        const jump = a.distanceTo(b) > 1.6;
+        if (jump) {
+          g.position.copy(f < 0.5 ? a : b);
+          g.scale.setScalar(Math.max(0.02, Math.abs(1 - f * 2)));
+          return;
+        }
+        g.scale.setScalar(1);
+        g.position.lerpVectors(a, b, f);
+        g.position.y += Math.sin(k * Math.PI) * 0.35;
+        hull.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+        past.unshift(g.position.clone().setY(g.position.y + 0.15));
+        trail.forEach((p, n) => {
+          const spot = past[Math.min(past.length - 1, 3 + n * 2)];
+          const fresh = 1 - n / trail.length;
+          p.position.copy(spot);
+          p.scale.setScalar(0.12 + fresh * 0.34);
+          (p.material as THREE.SpriteMaterial).opacity = past.length > 3 + n * 2 ? fresh * 0.7 : 0;
+        });
+      },
+      () => {
+        this.flying.delete(id);
+        for (const p of trail) {
+          p.removeFromParent();
+          (p.material as THREE.Material).dispose();
+        }
+        g.scale.setScalar(1);
+        g.position.copy(spots[spots.length - 1]);
+      },
+    );
+  }
+
   /** Une fumée par cheminée : hameaux du décor, colonies et villes. */
   private lightFires(view: GameView) {
+    if (this.space) return;
     const key = this.boardKey + Object.entries(view.buildings).map(([v, b]) => v + b.kind).join();
     if (key === this.flueKey) return;
     this.flueKey = key;
@@ -1416,6 +1567,57 @@ export class BoardView {
     }
     this.smoke.setFlues(flues);
   }
+
+  /** Une planète, le numéro posé sur son sommet ; une nébuleuse tant qu'elle est inconnue. */
+  private buildPlanet(id: number, terrain: Terrain, num: number | null, pirates?: number): TileObj {
+    const group = new THREE.Group();
+    const lift = new THREE.Group();
+    group.add(lift);
+    const ground = new THREE.MeshStandardMaterial({ roughness: 0.9, emissive: '#000000' });
+    const base = { group, lift, mist: null as THREE.Object3D | null, sails: null as THREE.Object3D | null, flues: [], hover: 0, liftTarget: 0 };
+    if (terrain === 'sea' || terrain === 'fog' || terrain === 'desert') {
+      // Cible invisible : le vide se touche aussi, pour fermer la fiche d'une planète.
+      const top = new THREE.Mesh(GEO.voidHex, ground);
+      top.visible = false;
+      top.userData = { kind: 'tile', id };
+      lift.add(top);
+      if (terrain === 'fog') {
+        base.mist = nebula(id);
+        lift.add(base.mist);
+      } else if (terrain === 'desert') {
+        const star = deadStar();
+        star.position.y = TOP - 0.35;
+        lift.add(star);
+        base.sails = star.userData.clouds;
+      }
+      return { ...base, top, token: null };
+    }
+    const planet = planetMesh(terrain, id, ground);
+    planet.position.y = TOP + 0.02 - PLANET_R;
+    const top = planet.children[0] as THREE.Mesh;
+    top.userData = { kind: 'tile', id };
+    lift.add(planet);
+    const token = num === null ? null : this.buildToken(num);
+    if (token) lift.add(token);
+    if (pirates) {
+      const gang = new THREE.Group();
+      const s = saucerMesh();
+      outline(s, '#ffffff');
+      s.scale.setScalar(1.25);
+      s.position.set(0, TOP + 0.38, -0.42);
+      const tag = textSprite(`Pirates ${pirates}`, '#fff4ea', { bg: '#9c2b2b', size: 0.26 });
+      tag.position.set(0, TOP + 0.72, -0.5);
+      this.keepLegible(tag, 14);
+      gang.add(s, tag);
+      // Tourné vers le joueur, comme les numéros.
+      gang.userData.faces = true;
+      lift.add(gang);
+      this.gangs.push(gang);
+    }
+    if (this.light) planet.traverse((o) => void (o.userData.fancy && (o.visible = false)));
+    return { ...base, sails: planet.userData.clouds ?? null, top, token };
+  }
+  private gangs: THREE.Group[] = [];
 
   /** Garde une étiquette au-dessus de `min` pixels de haut, même quand la carte est vue de loin. */
   private keepLegible(sprite: THREE.Sprite, min: number) {
@@ -1548,11 +1750,12 @@ export class BoardView {
   private makeBuilding(vertex: number, kind: 'settlement' | 'city', color: string) {
     const v = this.board!.vertices[vertex];
     const g = new THREE.Group();
-    g.add(buildingMesh(kind, color));
+    g.add(!this.space ? buildingMesh(kind, color) : kind === 'city' ? stationMesh(color) : domeMesh(color));
     outline(g, color);
+    if (this.space) g.add(groundGlow(color));
     // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
-    g.rotation.y = kind === 'settlement' ? -0.55 : 0;
-    g.scale.setScalar(BUILDING_SCALE[kind]);
+    g.rotation.y = kind === 'settlement' && !this.space ? -0.55 : 0;
+    g.scale.setScalar(this.space ? (kind === 'city' ? 1.2 : 1.4) : BUILDING_SCALE[kind]);
     g.position.set(v.x, TOP, v.y);
     return g;
   }
@@ -1706,14 +1909,16 @@ export class BoardView {
     // Rien ne dévoile le résultat avant que les dés de l'interface s'arrêtent.
     const wait = !this.calm && events.some((e) => e.type === 'roll') ? 600 : 0;
     for (const ev of events) {
-      if (ev.type === 'produce') {
+      if (ev.type === 'fly') this.fly(view, ev.ship, ev.path);
+      else if (ev.type === 'chase') this.floatText('+1 point', '#ffb938', view.board.tiles[ev.tile].x, view.board.tiles[ev.tile].y, 500);
+      else if (ev.type === 'produce') {
         for (const tid of ev.tiles) this.tween(1, () => {}, () => this.pulseTile(tid), wait);
         for (const [p, gains] of Object.entries(ev.gains)) {
           for (const [res, n] of Object.entries(gains)) {
             const tid = n ? sourceOf(view, ev.tiles, Number(p), res) : undefined;
             if (tid === undefined) continue;
             const t = view.board.tiles[tid];
-            this.floatText(`+${n} ${RESOURCE_LABEL[res as Resource]}`, view.players[Number(p)].color, t.x, t.y, wait);
+            this.floatText(`+${n} ${resLabel(view, res as Resource)}`, view.players[Number(p)].color, t.x, t.y, wait);
           }
         }
       } else if (ev.type === 'roll') {
@@ -1858,6 +2063,7 @@ export class BoardView {
     const fov = this.free.aspect < 0.9 ? 30 : 22;
     this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) / this.free.h));
     this.camera.updateProjectionMatrix();
+    this.heaven?.scale((h * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))));
     if (!this.moved) this.resetCamera(false);
   }
 
@@ -1961,7 +2167,10 @@ export class BoardView {
         obj.mist.position.y = TOP + Math.sin(t * 0.7 + i * 1.3) * 0.02;
         obj.mist.rotation.y = Math.sin(t * 0.22 + i) * 0.09;
       }
-      if (obj.sails && !still) obj.sails.rotation.z = -t * obj.sails.userData.spin;
+      if (obj.sails && !still) {
+        if (this.space) obj.sails.rotation.y = t * 0.05 + i;
+        else obj.sails.rotation.z = -t * obj.sails.userData.spin;
+      }
       const robberable = this.mode.kind === 'robber' && this.mode.tiles.includes(i);
       const target = i === this.selectedTile || (robberable && i === this.aim) ? 0.2 : i === hoverTile && (this.mode.kind === 'none' || robberable) ? 0.14 : robberable ? 0.05 : 0;
       obj.hover += (target - obj.hover) * 0.18;
@@ -2021,6 +2230,23 @@ export class BoardView {
       this.robber.position.y += (goal - this.robber.position.y) * 0.18;
     }
 
+    if (this.space) {
+      // Base et station ne bougent pas ; ce qui tourne le fait lentement.
+      this.gangs = this.gangs.filter((g) => g.parent?.parent?.parent);
+      for (const g of this.gangs) g.rotation.y = facing;
+      for (const [k, o] of this.pieceKeys) if (/^(city|settlement)/.test(k)) o.rotation.y = facing;
+      if (!still) {
+        for (const w of this.spinners) w.rotation.y = -t * 0.7;
+        this.heaven!.update(t);
+        (this.robber.userData.spin as THREE.Object3D).rotation.y = t * 0.9;
+        for (const [k, o] of this.pieceKeys) if (/^v\d/.test(k)) {
+          const hull = o.children[0];
+          hull.position.y = Math.sin(t * 1.7 + o.id) * 0.03;
+          const jet = hull.children.at(-1)!;
+          jet.scale.x = (this.flying.has(Number(k.slice(1))) ? 2.1 : 0.62) * (1 + Math.sin(t * 31 + o.id) * 0.16);
+        }
+      }
+    }
     // La brume tourne lentement.
     this.robber.children.forEach((c) => {
       if (c.userData.phase === undefined) return;

@@ -2,7 +2,7 @@
 
 import type { RoomSummary } from '../../shared/api';
 import { CK_VP } from '../../shared/ck';
-import { SCENARIOS } from '../../shared/scenarios';
+import { SCENARIOS, scenarioName } from '../../shared/scenarios';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS, type ScenarioId } from '../../shared/types';
 import { Icon } from '../ui';
 
@@ -174,7 +174,7 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
             {seats.length > 4 && ' Grande tablée : plateau de 30 cases et phase de construction spéciale après chaque tour.'}
             {v.dice === 'deck' && ' Paquet du destin : 36 cartes réparties comme deux dés, rebattues à la carte Nouvel An.'}
             {v.ck && ' Cités et Remparts : marchandises, chevaliers contre les barbares, améliorations de ville et cartes progrès (4 joueurs au plus).'}
-            {v.scenario && ` Archipel, ${SCENARIOS[v.scenario].name} : ${SCENARIOS[v.scenario].summary} (4 joueurs au plus)`}
+            {v.scenario && ` ${scenarioName(v.scenario)} : ${SCENARIOS[v.scenario].summary} (4 joueurs au plus)`}
           </span>
         </div>
 
@@ -184,9 +184,9 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
             <select id="rx" className="input" value={v.ck ? 'ck' : v.scenario} onChange={(e) => pickExtension(e.target.value as ScenarioId | '' | 'ck')}>
               <option value="">Jeu de base</option>
               <option value="ck">Cités et Remparts</option>
-              {(Object.keys(SCENARIOS) as ScenarioId[]).map((k) => (
+              {(Object.keys(SCENARIOS) as ScenarioId[]).sort((a, b) => Number(b === 'stars') - Number(a === 'stars')).map((k) => (
                 <option key={k} value={k}>
-                  Archipel : {SCENARIOS[k].name}
+                  {scenarioName(k)}
                 </option>
               ))}
             </select>

@@ -1,12 +1,13 @@
 import { Fragment, type ReactNode } from 'react';
-import { CARDS, PLAYER_COLORS, RESOURCE_LABEL, type GameView, type LogEntry } from '../../shared/types';
+import { CARDS, PLAYER_COLORS, type GameView, type LogEntry } from '../../shared/types';
+import { artOf, inSpace, label } from '../skin';
 
 /** Couleur d'un nom sur fond clair : la teinte du joueur, assez foncée pour se lire. Le blanc se lit dans un cadre. */
 /** Couleurs des joueurs, foncées pour rester lisibles en texte sur le volet transparent. */
 const INK: Record<string, string> = { [PLAYER_COLORS[0]]: '#7429c2', [PLAYER_COLORS[1]]: '#0f56a6', [PLAYER_COLORS[3]]: '#b3192a', [PLAYER_COLORS[5]]: '#a82468' };
 const WHITE = PLAYER_COLORS[2];
 
-const cardOf = Object.fromEntries(CARDS.map((c) => [RESOURCE_LABEL[c].toLowerCase(), c]));
+const cards = () => Object.fromEntries(CARDS.map((c) => [label(c).toLowerCase(), c]));
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Ce que raconte la ligne, en image. L'ordre compte : la première règle qui convient l'emporte. */
@@ -19,13 +20,22 @@ const PICTURES: [RegExp, string][] = [
   [/rempart/, 'wall'],
   [/carte développement|carte progrès|joue «|pioch|révèle|vole une carte|volée|prend 2 cartes/, 'card'],
 ];
+const SPACE_PICTURES: [RegExp, string][] = [
+  [/pirates|boucliers|Escorte/, 'shield'],
+  [/moteurs/, 'engine'],
+  [/station/, 'city'],
+  [/base/, 'settlement'],
+  [/vaisseau|système|explorateur/, 'ship'],
+  [/carte|joue «|pioch|volée/, 'card'],
+];
 /** Ce qu'il ne faut pas manquer : points gagnés, vols, attaques, victoire. */
-const BIG = /\+\d+ points?|vole une carte|volée|prend 2 cartes|la plus longue|la plus puissante|barbares attaquent|remporte|redevient une colonie/;
+const BIG = /\+\d+ points?|vole une carte|volée|prend 2 cartes|la plus longue|la plus puissante|barbares attaquent|remporte|redevient une colonie|découvre un système|chasse les pirates|devient Grand explorateur/;
 
 /** Noms à la couleur du joueur, ressources avec leur image. */
 function rich(text: string, view: GameView): ReactNode[] {
+  const cardOf = cards();
   const names = view.players.map((p) => p.name).sort((a, b) => b.length - a.length);
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:(${names.map(escape).join('|')})|(\\d+) (${Object.keys(cardOf).join('|')})|(\\+\\d+ points?)|(?<=: )(${CARDS.map((c) => RESOURCE_LABEL[c]).join('|')}))(?![\\p{L}\\p{N}])`, 'gu');
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:(${names.map(escape).join('|')})|(\\d+) (${Object.keys(cardOf).join('|')})|(\\+\\d+ points?)|(?<=: )(${CARDS.map(label).join('|')}))(?![\\p{L}\\p{N}])`, 'gu');
   const out: ReactNode[] = [];
   let at = 0;
   for (const m of text.matchAll(re)) {
@@ -43,7 +53,7 @@ function rich(text: string, view: GameView): ReactNode[] {
     } else if (m[3] || m[5])
       out.push(
         <span key={m.index} className="got">
-          <img src={`/art/${cardOf[(m[3] ?? m[5]).toLowerCase()]}.webp`} alt="" />
+          <img src={artOf(cardOf[(m[3] ?? m[5]).toLowerCase()])} alt="" />
           {m[0]}
         </span>,
       );
@@ -91,10 +101,10 @@ function Line({ l, view, me, time }: { l: LogEntry; time: string; view: GameView
         <span>{rich(l.text, view)}</span>
       </>
     );
-  const picture = PICTURES.find(([re]) => re.test(l.text))?.[1];
+  const picture = (inSpace() ? SPACE_PICTURES : PICTURES).find(([re]) => re.test(l.text))?.[1];
   return (
     <>
-      <span className={`pic ${picture === 'card' ? '' : 'plain'}`}>{picture && <img src={`/art/${picture}.webp`} alt="" />}</span>
+      <span className={`pic ${picture === 'card' ? '' : 'plain'}`}>{picture && <img src={artOf(picture)} alt="" />}</span>
       <span>{rich(l.text, view)}</span>
     </>
   );

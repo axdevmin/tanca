@@ -104,6 +104,20 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     islandBonus: 0,
     discoveryBonus: true,
   },
+  // Carte et règles dans space.ts.
+  stars: {
+    id: 'stars',
+    name: 'Constellations',
+    summary: 'Pas de routes : tes vaisseaux voyagent entre les étoiles, dévoilent des systèmes cachés et y fondent des bases.',
+    vp: 12,
+    maxPlayers: 4,
+    rows: [],
+    pools: {},
+    numbers: [],
+    ports: 0,
+    islandBonus: 0,
+    discoveryBonus: false,
+  },
 };
 
 export const isLand = (t: Tile) => !t.hidden && t.terrain !== 'sea' && t.terrain !== 'fog';
@@ -234,3 +248,6 @@ export function generateScenarioBoard(rng: Rng, id: ScenarioId): { board: Board;
   if (robberTile < 0) robberTile = tiles.find((t) => t.terrain === 'desert')?.id ?? tiles.find((t) => t.terrain !== 'sea' && !t.hidden)!.id;
   return { board: { tiles, vertices, edges, ports, zoned: true }, robber: robberTile, pirate: pirateTile };
 }
+
+/** Nom complet, tel qu'on le montre au joueur. */
+export const scenarioName = (id: ScenarioId) => (id === 'stars' ? SCENARIOS[id].name : `Archipel : ${SCENARIOS[id].name}`);

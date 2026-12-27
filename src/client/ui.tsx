@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { CARDS, RESOURCE_LABEL, type Card, type ResMap } from '../shared/types';
+import { CARDS, type Card, type ResMap } from '../shared/types';
+import { artOf, label } from './skin';
 
 const PATHS: Record<string, ReactNode> = {
   board: (
@@ -119,9 +120,9 @@ export function Cost({ cost }: { cost: Partial<ResMap> }) {
   const list = CARDS.filter((r) => cost[r]);
   if (!list.length) return null;
   return (
-    <span className="cost" role="img" aria-label={list.map((r) => `${cost[r]} ${RESOURCE_LABEL[r].toLowerCase()}`).join(', ')}>
+    <span className="cost" role="img" aria-label={list.map((r) => `${cost[r]} ${label(r).toLowerCase()}`).join(', ')}>
       {list.map((r) => (
-        <span key={r} title={RESOURCE_LABEL[r]}>
+        <span key={r} title={label(r)}>
           {cost[r]}
           <Swatch r={r} />
         </span>
@@ -131,10 +132,10 @@ export function Cost({ cost }: { cost: Partial<ResMap> }) {
 }
 
 /** Illustration rendue avec le moteur du plateau (scripts/illustrations.ts). */
-export const Art = ({ name }: { name: string }) => <img src={`/art/${name}.webp`} alt="" draggable={false} />;
+export const Art = ({ name }: { name: string }) => <img src={artOf(name)} alt="" draggable={false} />;
 
 /** Une ressource ou une marchandise ; son nom est toujours écrit à côté. */
-export const Swatch = ({ r }: { r: Card }) => <img className="res-swatch" src={`/art/${r}.webp`} alt="" draggable={false} />;
+export const Swatch = ({ r }: { r: Card }) => <img className="res-swatch" src={artOf(r)} alt="" draggable={false} />;
 
 export function Stepper({ value, onChange, max = 19, min = 0, what = '' }: { what?: string; value: number; onChange: (n: number) => void; max?: number; min?: number }) {
   return (

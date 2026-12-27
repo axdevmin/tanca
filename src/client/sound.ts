@@ -5,7 +5,7 @@ import type { GameEvent, GameView } from '../shared/types';
 
 export type Effect =
   | 'dice' | 'gain' | 'road' | 'settlement' | 'city' | 'ship' | 'wall' | 'knight' | 'card' | 'coins'
-  | 'robber' | 'reveal' | 'horn' | 'drums' | 'lost' | 'offer' | 'turn' | 'win' | 'end';
+  | 'robber' | 'reveal' | 'horn' | 'drums' | 'lost' | 'offer' | 'turn' | 'win' | 'end' | 'fly' | 'chase' | 'upgrade';
 
 export interface Cue {
   effect: Effect;
@@ -30,7 +30,8 @@ export function cuesFor(events: GameEvent[], me: number | null, calm = false): C
       const n = me === null ? 0 : Object.values(e.gains[me] ?? {}).reduce((a, b) => a + (b ?? 0), 0);
       if (n) out.push({ effect: 'gain', at: after + (calm ? 0 : 0.6), level: 1, n });
     } else if (e.type === 'build') out.push({ effect: e.kind, at: 0.15, level });
-    else if (e.type === 'reveal') out.push({ effect: 'reveal', at: 0.3, level });
+    else if (e.type === 'fly' || e.type === 'chase' || e.type === 'upgrade') out.push({ effect: e.type, at: e.type === 'chase' ? 0.5 : 0, level });
+    else if (e.type === 'reveal' && !out.some((c) => c.effect === 'reveal')) out.push({ effect: 'reveal', at: 0.3, level });
     else if (e.type === 'robber') out.push({ effect: 'robber', at: 0, level: e.victim === me ? 1 : level });
     else if (e.type === 'dev') out.push({ effect: 'card', at: 0, level });
     else if (e.type === 'trade') out.push({ effect: 'coins', at: 0, level: e.a === me || e.b === me ? 1 : 0.5 });
@@ -195,6 +196,20 @@ export class Synth {
         this.wood(t, 210, 0.42, to);
         this.wood(t + 0.13, 250, 0.3, to);
         break;
+      case 'fly':
+        // Poussée du réacteur, qui s'éloigne.
+        this.hiss(t, 1.3, 'lowpass', 420, 0.9, this.env(t, 0.8, 0.16, 1.05, to), 1500);
+        this.tone('sine', 90, t, 1.2, this.env(t, 0.2, 0.12, 1, to), 210);
+        break;
+      case 'chase':
+        this.tone('triangle', 1300, t, 0.3, this.env(t, 0.12, 0.004, 0.24, to), 300);
+        this.tone('triangle', 1500, t + 0.18, 0.3, this.env(t + 0.18, 0.12, 0.004, 0.24, to), 320);
+        [72, 76, 79, 84].forEach((m, i) => this.pluck(m, t + 0.5 + i * 0.07, 0.18, to));
+        break;
+      case 'upgrade':
+        this.metal(t, 900, 0.1, to, 0.25);
+        [67, 74, 79].forEach((m, i) => this.pluck(m, t + 0.12 + i * 0.08, 0.18, to));
+        break;
       case 'wall':
         this.wood(t, 120, 0.3, to, 0.16);
         this.wood(t + 0.17, 105, 0.34, to, 0.2);
@@ -270,7 +285,11 @@ export class Synth {
   }
 
   /** Vagues : deux nappes de bruit qui montent et descendent à leur rythme. */
-  startSea(t = this.ctx.currentTime) {
+  startSea(t = this.ctx.currentTime, space = false) {
+    this.nextBar = t + 2;
+    // Dans l'espace : ni vagues ni oiseaux, la musique seule.
+    this.nextGull = space ? Infinity : t + 9;
+    if (space) return;
     for (const [type, f, q, v, period, pan] of [
       ['lowpass', 480, 0.4, 0.075, 11, -0.25],
       ['bandpass', 1150, 0.5, 0.04, 7.3, 0.3],
@@ -292,8 +311,6 @@ export class Synth {
       lfo.start(t);
       this.loops.push(s, lfo);
     }
-    this.nextBar = t + 2;
-    this.nextGull = t + 9;
   }
 
   private pan(x: number): AudioNode {
@@ -361,6 +378,7 @@ export class Synth {
 const KEY = 'tanca.son';
 let live: { ctx: AudioContext; synth: Synth; timer: ReturnType<typeof setInterval> } | null = null;
 let playing = false;
+let stars = false;
 
 export const soundOn = () => localStorage.getItem(KEY) === 'oui';
 
@@ -383,7 +401,7 @@ function start() {
   const synth = new Synth(ctx);
   synth.out.gain.setValueAtTime(0, ctx.currentTime);
   synth.out.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.2);
-  synth.startSea();
+  synth.startSea(undefined, stars);
   synth.score(ctx.currentTime + 4);
   live = { ctx, synth, timer: setInterval(() => ctx.state === 'running' && synth.score(ctx.currentTime + 4), 1500) };
   addEventListener('pointerdown', wake);
@@ -405,7 +423,8 @@ function stop() {
 }
 
 /** À l'ouverture d'une partie ; rend de quoi tout arrêter en la quittant. */
-export function enterGame() {
+export function enterGame(space = false) {
+  stars = space;
   playing = true;
   if (soundOn()) start();
   return () => {

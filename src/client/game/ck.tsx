@@ -41,6 +41,11 @@ export interface BoardPick {
   high?: boolean;
   /** Étape intermédiaire : rien n'est encore joué, inutile de confirmer. */
   step?: boolean;
+  /** Proposé de lui-même, sans que rien ne l'ait ouvert. */
+  idle?: boolean;
+  hint?: string;
+  /** Texte du bouton qui confirme, au doigt. */
+  go?: string;
   onPick: (id: number) => void;
 }
 

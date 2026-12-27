@@ -176,7 +176,7 @@ export function Lobby() {
   );
 }
 
-const extensionOf = (r: RoomSummary) => (r.ck ? 'Cités et Remparts' : r.scenario ? 'Archipel' : null);
+const extensionOf = (r: RoomSummary) => (r.ck ? 'Cités et Remparts' : r.scenario === 'stars' ? 'Constellations' : r.scenario ? 'Archipel' : null);
 
 const SeatDots = ({ r }: { r: RoomSummary }) => (
   <span className="seat-dots" aria-hidden="true">

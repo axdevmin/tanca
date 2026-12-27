@@ -10,6 +10,7 @@
 import { Rng } from './board';
 import {
   COSTS,
+  costsOf,
   countPieces,
   LIMITS,
   publicPoints,
@@ -27,6 +28,7 @@ import {
   validSettlements,
 } from './engine';
 import { isLand, isSea } from './scenarios';
+import { flightMap, flightsOf, isSite, MAX_UPGRADE, shipsOf, shipyards, SPACE_COSTS, SPACE_LIMITS, spaceRange, stepsLeft } from './space';
 import {
   canAct,
   canImprove,
@@ -52,6 +54,7 @@ import {
   type GameState,
   type ProgressCard,
   type ResMap,
+  type SpaceShip,
   type Resource,
   type Track,
 } from './types';
@@ -109,6 +112,7 @@ export function botMove(s: GameState, p: number, level: BotLevel, rng: Rng): Act
     const a = ckMainMove(s, p, level, rng);
     if (a) return a;
   }
+  if (s.space) return spacePhase(s, p, level, rng, playable);
   return mainPhase(s, p, level, rng, playable);
 }
 
@@ -371,6 +375,12 @@ function missing(hand: ResMap, cost: Partial<ResMap>): Partial<ResMap> {
 function goals(s: GameState, p: number): Goal[] {
   const pieces = countPieces(s, p);
   const list: Goal[] = [];
+  if (s.space) {
+    if (pieces.cities < SPACE_LIMITS.city && pieces.settlements) list.push('city');
+    if (pieces.ships < 2 && pieces.settlements + pieces.ships < SPACE_LIMITS.settlement) list.push('ship');
+    if (s.devDeck.length) list.push('dev');
+    return list;
+  }
   if (pieces.cities < LIMITS.city && validCities(s, p).length) list.push('city');
   if (pieces.settlements < LIMITS.settlement && validSettlements(s, p).length) list.push('settlement');
   else if (pieces.settlements < LIMITS.settlement) {
@@ -463,10 +473,116 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
   return { type: 'endTurn' };
 }
 
+// ───────────────────────── Constellations ─────────────────────────
+
+/** Intérêt d'une destination : une base possible, un repaire à prendre, un système à dévoiler. */
+function spotScore(s: GameState, p: number, v: number, level: BotLevel): number {
+  if (s.buildings[v] || s.board.vertices[v].neighbors.some((n) => s.buildings[n])) return 0;
+  const tiles = s.board.vertices[v].tiles.map((t) => s.board.tiles[t]);
+  if (tiles.some((t) => t.hidden)) return 9;
+  const lair = tiles.find((t) => t.pirates);
+  const shield = s.space!.shields[p] ?? 0;
+  if (lair) return shield >= lair.pirates! ? 14 : 0;
+  if (!isSite(s, v)) return 0;
+  const mine = new Set(shipyards(s, p).flatMap((x) => s.board.vertices[x].tiles.map((t) => s.board.tiles[t].island)));
+  // S'installer dans un nouveau système rapproche du Grand explorateur.
+  const fresh = tiles.some((t) => t.island !== null && !mine.has(t.island)) ? (level === 'hard' ? 3 : 1.5) : 0;
+  return 3 + vertexScore(s, p, v, level) + fresh;
+}
+
+function flyTowardBest(s: GameState, p: number, ship: SpaceShip, level: BotLevel, rng: Rng, taken: Set<number>): Action | null {
+  const stops = flightsOf(s, ship);
+  if (!stops.length) return null;
+  if (level === 'easy') {
+    const sites = stops.filter((v) => isSite(s, v) && !s.buildings[v]);
+    return { type: 'flyShip', ship: ship.id, to: rng.pick(sites.length ? sites : stops) };
+  }
+  const range = spaceRange(s, p);
+  let best = { v: -1, sc: 0 };
+  for (const [v, { d }] of flightMap(s.board, ship.at)) {
+    if (taken.has(v)) continue;
+    const w = spotScore(s, p, v, level);
+    if (!w) continue;
+    const sc = w - Math.max(0, Math.ceil((d - stepsLeft(s, ship)) / range)) * 3.5;
+    if (best.v < 0 || sc > best.sc) best = { v, sc };
+  }
+  if (best.v < 0) return null;
+  taken.add(best.v);
+  if (best.v === ship.at) return null;
+  const back = flightMap(s.board, best.v);
+  const here = back.get(ship.at)?.d ?? Infinity;
+  const to = stops.reduce((a, b) => ((back.get(b)?.d ?? Infinity) < (back.get(a)?.d ?? Infinity) ? b : a));
+  return (back.get(to)?.d ?? Infinity) < here ? { type: 'flyShip', ship: ship.id, to } : null;
+}
+
+function spacePhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable: (c: string) => boolean): Action {
+  const hand = s.players[p].resources;
+  const pieces = countPieces(s, p);
+  const sp = s.space!;
+  const can = (cost: Partial<ResMap>) => RESOURCES.every((r) => hand[r] >= (cost[r] ?? 0));
+
+  const sites = pieces.settlements < SPACE_LIMITS.settlement ? validSettlements(s, p) : [];
+  if (sites.length) return { type: 'placeSettlement', vertex: chooseSettlement(s, p, level, rng, sites) };
+
+  if (level !== 'easy' || rng.next() < 0.5) {
+    const waiting = shipsOf(s, p).some((x) => !flightsOf(s, x).some((v) => isSite(s, v) && !s.buildings[v]));
+    if (playable('roadBuilding') && pieces.ships && waiting) return { type: 'playDev', card: 'roadBuilding' };
+    if (playable('yearOfPlenty')) {
+      for (const g of ['city', 'ship'] as const) {
+        if (!goals(s, p).includes(g)) continue;
+        const miss = missing(hand, SPACE_COSTS[g]);
+        if (resTotal(miss) === 2 && RESOURCES.every((r) => s.bank[r] >= (miss[r] ?? 0))) return { type: 'playDev', card: 'yearOfPlenty', resources: RESOURCES.flatMap((r) => Array<Resource>(miss[r] ?? 0).fill(r)) };
+      }
+    }
+    if (level === 'hard' && playable('monopoly')) {
+      const miss = missing(hand, SPACE_COSTS.city);
+      const r = RESOURCES.find((x) => (miss[x] ?? 0) >= 2);
+      if (r && s.players.some((o, i) => i !== p && resTotal(o.resources) >= 4)) return { type: 'playDev', card: 'monopoly', resource: r };
+    }
+    if (playable('knight') && (level !== 'hard' || wouldTakeArmy(s, p))) return { type: 'playDev', card: 'knight' };
+  }
+
+  const taken = new Set<number>();
+  for (const ship of shipsOf(s, p)) {
+    if (!stepsLeft(s, ship)) continue;
+    const a = flyTowardBest(s, p, ship, level, rng, taken);
+    if (a) return a;
+  }
+
+  if (can(SPACE_COSTS.city) && pieces.cities < SPACE_LIMITS.city) {
+    const options = validCities(s, p);
+    if (options.length) return { type: 'buildCity', vertex: level === 'easy' ? rng.pick(options) : options.reduce((a, b) => (vertexScore(s, p, b, level) > vertexScore(s, p, a, level) ? b : a)) };
+  }
+  if (can(SPACE_COSTS.ship) && goals(s, p).includes('ship')) {
+    // Le chantier le plus proche d'une belle place.
+    const yards = shipyards(s, p);
+    const worth = (y: number) => Math.max(0, ...[...flightMap(s.board, y, 8)].map(([v, { d }]) => spotScore(s, p, v, level) - d));
+    return { type: 'buildShip', vertex: level === 'easy' ? rng.pick(yards) : yards.reduce((a, b) => (worth(b) > worth(a) ? b : a)) };
+  }
+  // Boucliers : s'il reste des pirates connus qu'on pourrait chasser au prochain niveau.
+  const shield = sp.shields[p] ?? 0;
+  const prey = s.board.tiles.some((t) => t.pirates && !t.hidden && t.pirates > shield);
+  if (level !== 'easy' && prey && shield < MAX_UPGRADE && can(SPACE_COSTS.shield)) return { type: 'upgrade', kind: 'shield' };
+  if ((sp.engines[p] ?? 0) < (level === 'easy' ? MAX_UPGRADE : 2) && can(SPACE_COSTS.engine) && (level !== 'easy' || rng.next() < 0.4)) return { type: 'upgrade', kind: 'engine' };
+  if (can(SPACE_COSTS.dev) && s.devDeck.length) {
+    const cityClose = level === 'hard' && pieces.settlements > 0 && resTotal(missing(hand, SPACE_COSTS.city)) <= 1;
+    if (!cityClose) return { type: 'buyDev' };
+  }
+  if (level !== 'easy') {
+    const trade = bankTradeFor(s, p, level);
+    if (trade) return trade;
+  } else if (resTotal(hand) > 7) {
+    const give = RESOURCES.find((r) => hand[r] >= 4);
+    const get = RESOURCES.filter((r) => r !== give && s.bank[r] > 0);
+    if (give && get.length) return { type: 'bankTrade', give, get: rng.pick(get) };
+  }
+  return { type: 'endTurn' };
+}
+
 function bankTradeFor(s: GameState, p: number, level: BotLevel): Action | null {
   const hand = s.players[p].resources;
   for (const g of goals(s, p)) {
-    const cost = COSTS[g];
+    const cost = costsOf(s)[g];
     const miss = missing(hand, cost);
     const need = RESOURCES.find((r) => (miss[r] ?? 0) > 0 && s.bank[r] > 0);
     if (!need) continue;
@@ -485,7 +601,7 @@ function bankTradeFor(s: GameState, p: number, level: BotLevel): Action | null {
 
 function chooseDiscard(s: GameState, p: number, n: number, level: BotLevel, rng: Rng): Partial<ResMap> {
   const hand = { ...s.players[p].resources };
-  const keep: Partial<ResMap> = level === 'easy' ? {} : goals(s, p).includes('city') ? COSTS.city : COSTS.settlement;
+  const keep: Partial<ResMap> = level === 'easy' ? {} : goals(s, p).includes('city') ? costsOf(s).city : costsOf(s).settlement;
   const drop: Partial<ResMap> = {};
   for (let i = 0; i < n; i++) {
     const options = CARDS.filter((r) => (hand[r] ?? 0) > 0);
@@ -505,7 +621,7 @@ function chooseGold(s: GameState, p: number, n: number, level: BotLevel, rng: Rn
   const hand = { ...s.players[p].resources };
   const bank = { ...s.bank };
   const out: Partial<ResMap> = {};
-  const target = level === 'easy' ? {} : goals(s, p).includes('city') ? COSTS.city : COSTS.settlement;
+  const target = level === 'easy' ? {} : goals(s, p).includes('city') ? costsOf(s).city : costsOf(s).settlement;
   const prod = myProduction(s, p);
   for (let i = 0; i < want; i++) {
     const avail = RESOURCES.filter((r) => bank[r] > 0);
@@ -530,7 +646,7 @@ function acceptTrade(s: GameState, p: number, level: BotLevel, rng: Rng): boolea
   if (COMMODITIES.some((c) => (t.get[c] ?? 0) > 0) && level !== 'easy') return false;
   if (level === 'easy') return rng.next() < 0.35;
   // Ce que je reçois (t.give) doit m'aider, ce que je cède (t.get) doit être du surplus.
-  const target = goals(s, p).includes('city') ? COSTS.city : COSTS.settlement;
+  const target = goals(s, p).includes('city') ? costsOf(s).city : costsOf(s).settlement;
   const helps = RESOURCES.some((r) => (t.give[r] ?? 0) > 0 && hand[r] < (target[r as keyof typeof target] ?? 0));
   const surplus = RESOURCES.every((r) => !(t.get[r] ?? 0) || hand[r] - (t.get[r] ?? 0) >= (target[r as keyof typeof target] ?? 0));
   const fair = resTotal(t.give) >= resTotal(t.get);

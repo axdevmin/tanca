@@ -39,6 +39,9 @@ const actionUnion = z.discriminatedUnion('type', [
   z.object({ type: z.literal('placeShip'), edge: id }),
   z.object({ type: z.literal('moveShip'), from: id, to: id }),
   z.object({ type: z.literal('pickGold'), resources: resMap }),
+  z.object({ type: z.literal('buildShip'), vertex: id }),
+  z.object({ type: z.literal('flyShip'), ship: id, to: id }),
+  z.object({ type: z.literal('upgrade'), kind: z.enum(['engine', 'shield']) }),
   z.object({ type: z.literal('buildWall'), vertex: id }),
   z.object({ type: z.literal('improve'), track }),
   z.object({ type: z.literal('recruitKnight'), vertex: id }),
@@ -82,7 +85,7 @@ const settings = {
   turnSeconds,
   board: z.enum(['random', 'classic']),
   dice: z.enum(['dice', 'deck']).default('dice'),
-  scenario: z.enum(['shores', 'fourIslands', 'unknown']).nullable().default(null),
+  scenario: z.enum(['shores', 'fourIslands', 'unknown', 'stars']).nullable().default(null),
   ck: z.boolean().default(false),
   vp: z.number().int().min(5).max(20),
 };
@@ -98,7 +101,7 @@ interface Combo {
 /** Réglages incompatibles entre eux ; null si tout va bien. */
 function comboError(r: Combo): string | null {
   if (!r.kinds.includes('human')) return 'Il faut au moins un joueur humain.';
-  if (r.scenario && r.kinds.length > 4) return "L'Archipel se joue à 4 au plus.";
+  if (r.scenario && r.kinds.length > 4) return r.scenario === 'stars' ? 'Constellations se joue à 4 au plus.' : "L'Archipel se joue à 4 au plus.";
   if (r.ck && (r.kinds.length > 4 || r.scenario || r.dice !== 'dice')) return 'Cités et Remparts se joue à 4 au plus, aux dés, sans Archipel.';
   if (r.mode === 'live' ? r.turnSeconds > 600 : r.turnSeconds < 3600) return 'Durée de tour incohérente avec le mode.';
   return null;

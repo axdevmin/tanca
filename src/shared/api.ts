@@ -21,7 +21,7 @@ export interface RoomSummary {
   board: 'random' | 'classic';
   vp: number;
   dice: 'dice' | 'deck';
-  scenario: 'shores' | 'fourIslands' | 'unknown' | null;
+  scenario: 'shores' | 'fourIslands' | 'unknown' | 'stars' | null;
   /** Protégé par un mot de passe. */
   locked: boolean;
   /** Extension Cités et Remparts. */

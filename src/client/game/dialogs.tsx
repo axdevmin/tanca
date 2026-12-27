@@ -1,11 +1,9 @@
 import { Fragment, useState } from 'react';
-import { COSTS, tradeRate } from '../../shared/engine';
+import { costsOf, tradeRate } from '../../shared/engine';
 import { handLimit } from '../../shared/ck';
+import { BASE_RANGE, EXPLORER_MIN, MAX_UPGRADE } from '../../shared/space';
 import type { Ack } from '../../shared/api';
 import {
-  DEV_HELP,
-  DEV_LABEL,
-  RESOURCE_LABEL,
   RESOURCES,
   emptyRes,
   resTotal,
@@ -18,6 +16,7 @@ import {
   type Resource,
 } from '../../shared/types';
 import { Cost, Icon, Modal, Stepper, Swatch } from '../ui';
+import { devHelp, devName, inSpace, label } from '../skin';
 
 type Act = (a: Action) => Promise<Ack>;
 
@@ -31,7 +30,7 @@ export function ResPicker<T extends Card = Resource>({ value, onPick, disabled, 
       {list.map((r) => (
         <button key={r} type="button" aria-pressed={value === r} className={value === r ? 'on' : ''} onClick={() => onPick(r)} disabled={disabled?.(r)}>
           <Swatch r={r} />
-          {RESOURCE_LABEL[r]}
+          {label(r)}
           {note && <small>{note(r)}</small>}
         </button>
       ))}
@@ -45,7 +44,7 @@ export function DiscardDialog({ view, need, act }: { view: GameView; need: numbe
   const [err, setErr] = useState('');
   const total = resTotal(pick);
   return (
-    <Modal title={`La brume se lève : défausse ${need} cartes`}>
+    <Modal title={`${inSpace() ? 'Trou noir' : 'La brume se lève'} : défausse ${need} cartes`}>
       <p className="muted" style={{ margin: 0 }}>
         Tu as plus de {handLimit(view, view.me!)} cartes en main. Choisis celles que tu rends à la banque.
       </p>
@@ -54,9 +53,9 @@ export function DiscardDialog({ view, need, act }: { view: GameView; need: numbe
           <div key={r} className="res-row">
             <Swatch r={r} />
             <span className="grow">
-              {RESOURCE_LABEL[r]} <span className="faint">({hand[r] ?? 0})</span>
+              {label(r)} <span className="faint">({hand[r] ?? 0})</span>
             </span>
-            <Stepper what={RESOURCE_LABEL[r]} value={pick[r] ?? 0} max={Math.min(hand[r] ?? 0, need - total + (pick[r] ?? 0))} onChange={(n) => setPick({ ...pick, [r]: n })} />
+            <Stepper what={label(r)} value={pick[r] ?? 0} max={Math.min(hand[r] ?? 0, need - total + (pick[r] ?? 0))} onChange={(n) => setPick({ ...pick, [r]: n })} />
           </div>
         ))}
       </div>
@@ -92,9 +91,9 @@ export function GoldDialog({ view, need, act }: { view: GameView; need: number; 
           <div key={r} className="res-row">
             <Swatch r={r} />
             <span className="grow">
-              {RESOURCE_LABEL[r]} <span className="faint">(banque : {view.bank[r]})</span>
+              {label(r)} <span className="faint">(banque : {view.bank[r]})</span>
             </span>
-            <Stepper what={RESOURCE_LABEL[r]} value={pick[r]} max={Math.min(view.bank[r], want - total + pick[r])} onChange={(n) => setPick({ ...pick, [r]: n })} />
+            <Stepper what={label(r)} value={pick[r]} max={Math.min(view.bank[r], want - total + pick[r])} onChange={(n) => setPick({ ...pick, [r]: n })} />
           </div>
         ))}
       </div>
@@ -150,7 +149,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
     <Modal title="Échanger" onClose={onClose} wide>
       <div className="tabs" style={{ padding: 0 }}>
         <button aria-pressed={tab === 'bank'} className={`tab ${tab === 'bank' ? 'on' : ''}`} onClick={() => setTab('bank')}>
-          Banque et ports
+          {inSpace() ? 'Banque' : 'Banque et ports'}
         </button>
         <button aria-pressed={tab === 'players'} className={`tab ${tab === 'players' ? 'on' : ''}`} onClick={() => setTab('players')} disabled={others === 0}>
           Avec les joueurs
@@ -163,7 +162,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
             <span className="legend">Je donne</span>
             <ResPicker note={(r) => `${tradeRate(view, me, r)} pour 1`} kinds={kinds} value={give} onPick={(r) => (setGive(r), setCount(1))} disabled={(r) => (hand[r] ?? 0) < tradeRate(view, me, r)} />
             <span className="faint" style={{ fontSize: 15 }}>
-              {kinds.some((r) => (hand[r] ?? 0) >= tradeRate(view, me, r)) ? 'Un port rend l’échange moins cher.' : 'Tu n’as pas assez de cartes identiques pour échanger avec la banque. Essaie avec les joueurs.'}
+              {kinds.some((r) => (hand[r] ?? 0) >= tradeRate(view, me, r)) ? inSpace() ? '4 cartes identiques contre 1 au choix.' : 'Un port rend l’échange moins cher.' : 'Tu n’as pas assez de cartes identiques pour échanger avec la banque. Essaie avec les joueurs.'}
             </span>
           </div>
           <div className="field">
@@ -172,7 +171,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
           </div>
           <div className="row">
             <span className="grow muted">
-              {give && get ? `${rate * count} ${RESOURCE_LABEL[give].toLowerCase()} → ${count} ${RESOURCE_LABEL[get].toLowerCase()}` : 'Choisis les deux ressources.'}
+              {give && get ? `${rate * count} ${label(give).toLowerCase()} → ${count} ${label(get).toLowerCase()}` : 'Choisis les deux ressources.'}
             </span>
             <Stepper what="nombre d’échanges" value={count} min={1} max={maxCount} onChange={setCount} />
           </div>
@@ -202,11 +201,11 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
                 <span className="name">
                   <Swatch r={r} />
                   <span>
-                    {RESOURCE_LABEL[r]} <span className="faint">({hand[r] ?? 0})</span>
+                    {label(r)} <span className="faint">({hand[r] ?? 0})</span>
                   </span>
                 </span>
-                <Stepper what={`${RESOURCE_LABEL[r]} à donner`} value={offerGive[r] ?? 0} max={offerGet[r] ? 0 : (hand[r] ?? 0)} onChange={(n) => setOfferGive({ ...offerGive, [r]: n })} />
-                <Stepper what={`${RESOURCE_LABEL[r]} à recevoir`} value={offerGet[r] ?? 0} max={offerGive[r] ? 0 : 9} onChange={(n) => setOfferGet({ ...offerGet, [r]: n })} />
+                <Stepper what={`${label(r)} à donner`} value={offerGive[r] ?? 0} max={offerGet[r] ? 0 : (hand[r] ?? 0)} onChange={(n) => setOfferGive({ ...offerGive, [r]: n })} />
+                <Stepper what={`${label(r)} à recevoir`} value={offerGet[r] ?? 0} max={offerGive[r] ? 0 : 9} onChange={(n) => setOfferGet({ ...offerGet, [r]: n })} />
               </Fragment>
             ))}
           </div>
@@ -329,27 +328,27 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
     } else notify(r.error ?? 'Erreur', true);
   };
   const hand = view.players[me].resources!;
-  const affordable = RESOURCES.every((r) => hand[r] >= (COSTS.dev[r as keyof typeof COSTS.dev] ?? 0));
+  const affordable = RESOURCES.every((r) => hand[r] >= (costsOf(view).dev[r] ?? 0));
 
   return (
     <div className="floating popover">
       <div className="row">
         <h2 className="grow" >
-          Cartes développement
+          {inSpace() ? 'Cartes mission' : 'Cartes développement'}
         </h2>
         <button className="btn ghost icon sm" onClick={onClose} aria-label="Fermer">
           <Icon name="x" size={18} />
         </button>
       </div>
-      {cards.length === 0 && <span className="muted">Aucune carte. Une carte coûte 1 laine, 1 blé et 1 minerai.</span>}
+      {cards.length === 0 && <span className="muted">Aucune carte. Une carte coûte {RESOURCES.filter((r) => costsOf(view).dev[r]).map((r) => `1 ${label(r).toLowerCase()}`).join(', ')}.</span>}
       {[...groups.entries()].map(([card, g]) => (
         <div key={card} className="dev-card">
           <div className="grow">
             <div style={{ fontWeight: 600 }}>
-              {DEV_LABEL[card]} {g.total > 1 && <span className="faint">×{g.total}</span>}
+              {devName(card)} {g.total > 1 && <span className="faint">×{g.total}</span>}
             </div>
             <div className="muted" style={{ fontSize: 15 }}>
-              {DEV_HELP[card]}
+              {devHelp(card)}
             </div>
           </div>
           {card !== 'victory' && (
@@ -367,7 +366,7 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
       <div className="row faint" style={{ fontSize: 15 }}>
         <span className="grow">Pioche : {view.devDeckCount} cartes</span>
         <button className="btn sm" disabled={!canAct || !view.rolled || !!view.pending || !affordable || view.devDeckCount === 0} onClick={() => act({ type: 'buyDev' }).then((r) => !r.ok && notify(r.error ?? 'Erreur', true))}>
-          Acheter <Cost cost={COSTS.dev} />
+          Acheter <Cost cost={costsOf(view).dev} />
         </button>
       </div>
 
@@ -380,10 +379,10 @@ export function DevCardsPanel({ view, act, notify, onClose, canAct }: { view: Ga
         </Modal>
       )}
       {picking === 'yearOfPlenty' && (
-        <Modal title="Abondance : choisis deux ressources" onClose={() => setPicking(null)}>
+        <Modal title={`${devName('yearOfPlenty')} : choisis deux ressources`} onClose={() => setPicking(null)}>
           <ResPicker<Resource> value={null} onPick={(r) => setYop((y) => [...y, r].slice(-2))} disabled={(r) => view.bank[r] === 0} />
           <div className="row">
-            <span className="grow muted">{yop.length ? yop.map((r) => RESOURCE_LABEL[r]).join(' + ') : 'Aucune sélection'}</span>
+            <span className="grow muted">{yop.length ? yop.map((r) => label(r)).join(' + ') : 'Aucune sélection'}</span>
             <button className="btn sm ghost" onClick={() => setYop([])}>
               Effacer
             </button>
@@ -421,13 +420,37 @@ export function StatsPanel({ view, onClose }: { view: GameView; onClose: () => v
         ))}
       </div>
       <span className="faint" style={{ fontSize: 15 }}>
-        {total} lancers · banque : {kindsOf(view).map((r) => `${RESOURCE_LABEL[r]} ${view.bank[r] ?? 0}`).join(', ')}
+        {total} lancers · banque : {kindsOf(view).map((r) => `${label(r)} ${view.bank[r] ?? 0}`).join(', ')}
       </span>
     </div>
   );
 }
 
+const SPACE_RULES: [string, string][] = [
+  ['Le but', 'Atteindre 12 points pendant ton tour. Base 1, station orbitale 2, pirates chassés 1, Grand explorateur 2, Escorte 2, carte point de victoire 1.'],
+  ['Mise en place', 'Chacun fonde une base dans un système connu, puis, dans l’ordre inverse, une station orbitale. La station rapporte une ressource de chaque planète voisine et part avec un premier vaisseau.'],
+  ['Ton tour', 'Lance les dés : chaque planète portant ce numéro produit 1 ressource par base voisine et 2 par station. Ensuite, vole, construis et échange dans l’ordre que tu veux.'],
+  ['Voler', `Un vaisseau avance de ${BASE_RANGE} pas par tour, d’un point lumineux à l’autre. Il survole tout le monde, mais ne s’arrête ni sur un autre vaisseau ni chez un rival. Le trou de ver relie les deux bouts de la carte en 1 pas.`],
+  ['Fonder', 'Arrivé entre deux planètes connues et sans pirates, sans base juste à côté, ton vaisseau peut devenir une base. C’est gratuit. Tu as 3 vaisseaux en vol au plus, 7 bases et 4 stations.'],
+  ['Explorer', 'Le premier vaisseau qui frôle une nébuleuse dévoile tout le système et rapporte une ressource au choix. Une planète rare produit la ressource de ton choix.'],
+  ['Améliorer', `Moteurs : 1 pas de plus par niveau. Boucliers : pour chasser les pirates, il faut un niveau au moins égal à leur force, et un vaisseau à côté. ${MAX_UPGRADE} niveaux chacun.`],
+  ['Le 7 et le trou noir', 'Sur un 7, ceux qui ont plus de 7 cartes en défaussent la moitié. Le joueur déplace le trou noir : la planète ne produit plus, et il vole une carte à un voisin. Une patrouille fait de même.'],
+  ['Titres', `Grand explorateur : le plus de systèmes habités, à partir de ${EXPLORER_MIN}. Escorte : le plus de patrouilles jouées, à partir de 3. Il faut dépasser pour prendre un titre.`],
+];
+
 export function RulesDialog({ onClose }: { onClose: () => void }) {
+  if (inSpace())
+    return (
+      <Modal title="Règles de Constellations" onClose={onClose} wide>
+        <div className="rules">
+          {SPACE_RULES.map(([title, text]) => (
+            <p key={title} style={{ margin: 0 }}>
+              <strong>{title}.</strong> {text}
+            </p>
+          ))}
+        </div>
+      </Modal>
+    );
   return (
     <Modal title="Règles de Tanca" onClose={onClose} wide>
       <div className="rules">

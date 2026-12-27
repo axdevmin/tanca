@@ -325,6 +325,10 @@ p { margin: 0; text-wrap: pretty; }
 .g-hand[inert] { opacity: .55; }
 .hand-res { display: flex; gap: 7px; }
 /* Une carte est une petite tuile : dessus clair, socle à la couleur de la ressource. */
+/* Constellations : bleu nuit autour du plateau, ressources aux couleurs des planètes. */
+.game.space { --r-wood: #5d9e3a; --r-brick: #e07a2c; --r-sheep: #2f97cb; --r-wheat: #cf5fb4; --r-ore: #7d7c8b; background: #1d1b47; }
+.landing { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; z-index: 2; box-shadow: var(--afloat); }
+.landing img { width: 34px; height: 34px; margin: -6px 0; }
 .res-card {
   position: relative; width: 80px; height: 58px; padding: 5px 8px 9px; border-radius: 13px; display: flex; flex-direction: column; justify-content: space-between;
   background: color-mix(in srgb, var(--c) 24%, #fff); box-shadow: inset 0 -5px 0 var(--c), 0 6px 13px -3px rgba(4, 44, 56, .42);
@@ -589,6 +593,8 @@ dialog.modal h2 { font-size: 24px; }
   .barb-badge.alert strong, .barb-badge.alert small { color: var(--danger); font-weight: 700; }
   /* Au-dessus du plateau, pour ne pas couvrir les actions. */
   .toast { inset: calc(130px + var(--safe-top)) auto auto 50%; }
+  /* Au-dessus des dés. */
+  .landing { bottom: 70px; }
   .board-call { left: 50%; translate: -50% 0; max-width: calc(100% - 160px); text-align: center; }
   .board-call.low { top: 70px; max-width: calc(100% - 24px); }
   .g-side .offer { display: none; }

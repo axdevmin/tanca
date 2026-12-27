@@ -18,7 +18,7 @@ export interface RoomRow {
   board: 'random' | 'classic';
   vp: number;
   dice: 'dice' | 'deck';
-  scenario: 'shores' | 'fourIslands' | 'unknown' | null;
+  scenario: 'shores' | 'fourIslands' | 'unknown' | 'stars' | null;
   /** Cités et Remparts (0 ou 1). */
   ck: number;
   status: 'waiting' | 'playing' | 'ended';

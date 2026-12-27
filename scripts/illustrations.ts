@@ -9,6 +9,7 @@ import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
 import { knightMesh } from '../src/client/game/pawns3d';
 import { buildingMesh, roadMesh } from '../src/client/game/pieces3d';
+import { domeMesh, rocketMesh, stationMesh } from '../src/client/game/space3d';
 
 const mat = (color: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
 const box = (x: number, y: number, z: number, r = 0.04) => new RoundedBoxGeometry(x, y, z, 4, r);
@@ -100,6 +101,77 @@ const MODELS: Record<string, (g: THREE.Group) => void> = {
   },
 };
 
+const lathe = (pts: [number, number][], n = 32) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n);
+
+/** Constellations : à ranger dans `art/space/`. */
+const SPACE_MODELS: Record<string, (g: THREE.Group) => void> = {
+  // Une jeune pousse sous sa cloche de serre.
+  wood(g) {
+    put(g, lathe([[0, 0], [0.4, 0], [0.46, 0.08], [0.44, 0.2], [0, 0.2]]), mat('#e9e2f2'), 0, 0, 0);
+    put(g, new THREE.CylinderGeometry(0.36, 0.36, 0.05, 28), mat('#7a5136'), 0, 0.21, 0);
+    put(g, new THREE.CylinderGeometry(0.03, 0.04, 0.4, 8), mat('#5d9e3a'), 0, 0.42, 0);
+    for (const [a, y, s] of [[0.3, 0.5, 1], [2.4, 0.46, 1.1], [4.5, 0.62, 0.9], [1.4, 0.68, 0.7]]) {
+      const leaf = put(g, new THREE.SphereGeometry(0.2 * s, 16, 10), mat(s > 1 ? '#4f8f33' : '#7cc04c'), Math.cos(a) * 0.19, y, Math.sin(a) * 0.19, 0, -a, 0.55);
+      leaf.scale.set(1, 0.3, 0.55);
+    }
+  },
+  // Un bidon.
+  brick(g) {
+    put(g, lathe([[0, 0], [0.33, 0], [0.37, 0.05], [0.37, 0.62], [0.3, 0.74], [0, 0.74]]), mat('#ee8a3c'));
+    for (const y of [0.16, 0.5]) put(g, new THREE.TorusGeometry(0.37, 0.028, 8, 32), mat('#b85a1c'), 0, y, 0, Math.PI / 2);
+    put(g, new THREE.CylinderGeometry(0.11, 0.13, 0.12, 20), mat('#584c66'), 0.1, 0.79, 0);
+    put(g, new THREE.TorusGeometry(0.12, 0.035, 8, 20, Math.PI), mat('#584c66'), -0.12, 0.74, 0);
+  },
+  sheep(g) {
+    const drop = lathe([[0, 0], [0.2, 0.03], [0.34, 0.14], [0.39, 0.3], [0.34, 0.48], [0.2, 0.7], [0.08, 0.9], [0, 1]], 40);
+    put(g, drop, mat('#3aa6d8', { roughness: 0.25 }));
+    put(g, new THREE.SphereGeometry(0.07, 14, 10), mat('#e8faff', { roughness: 0.2 }), 0.02, 0.5, 0.31).scale.set(0.8, 1.6, 0.4);
+  },
+  wheat(g) {
+    for (const [x, z, s, t, c] of [[0, 0, 1, 0, '#e07fc9'], [0.27, 0.1, 0.65, -0.4, '#f3a6e0'], [-0.27, 0.06, 0.7, 0.42, '#c85fb0'], [0.05, 0.28, 0.45, -0.1, '#ffc4f0']] as [number, number, number, number, string][])
+      put(g, new THREE.CylinderGeometry(0, 0.16, 0.3, 6).translate(0, 0.62, 0), mat(c, { flatShading: true, roughness: 0.3 }), x, 0, z, 0, 0.3, t).scale.setScalar(s),
+        put(g, new THREE.CylinderGeometry(0.16, 0.12, 0.47, 6).translate(0, 0.235, 0), mat(c, { flatShading: true, roughness: 0.3 }), x, 0, z, 0, 0.3, t).scale.setScalar(s);
+  },
+  // Trois lingots.
+  ore(g) {
+    const bar = new THREE.CylinderGeometry(0.2, 0.28, 0.24, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 2);
+    for (const [x, y, c] of [[-0.24, 0.12, '#8d8c9c'], [0.24, 0.12, '#a3a2b2'], [0, 0.36, '#bdbccb']] as [number, number, string][]) put(g, bar, mat(c, { flatShading: true, roughness: 0.45 }), x, y, 0);
+  },
+  settlement: (g) => void g.add(domeMesh('#c9462f')),
+  city: (g) => void g.add(stationMesh('#c9462f')),
+  ship: (g) => {
+    const r = rocketMesh('#c9462f');
+    r.rotation.set(0, 0.9, 0.6);
+    g.add(r);
+  },
+  engine(g) {
+    put(g, lathe([[0, 0.5], [0.2, 0.5], [0.3, 0.12], [0.36, 0], [0.4, 0.02], [0.25, 0.55], [0.25, 0.8], [0, 0.8]]), mat('#6f6680', { side: THREE.DoubleSide }), 0, 0.3, 0);
+    put(g, new THREE.TorusGeometry(0.25, 0.04, 8, 28), mat('#c9462f'), 0, 0.86, 0, Math.PI / 2);
+    put(g, lathe([[0, -0.75], [0.13, -0.42], [0.3, -0.08], [0.22, 0.16], [0, 0.2]]), mat('#ff9a3c', { emissive: '#ff7a1a', emissiveIntensity: 0.6 }), 0, 0.3, 0);
+    put(g, lathe([[0, -0.52], [0.08, -0.3], [0.17, -0.08], [0, 0.1]]), mat('#ffe38a', { emissive: '#ffd24a', emissiveIntensity: 0.7 }), 0, 0.28, 0.13);
+  },
+  shield(g) {
+    const s = (k: number) => {
+      const p = new THREE.Shape();
+      p.moveTo(0, 0.5 * k);
+      p.quadraticCurveTo(0.22 * k, 0.4 * k, 0.42 * k, 0.4 * k);
+      p.quadraticCurveTo(0.46 * k, -0.2 * k, 0, -0.52 * k);
+      p.quadraticCurveTo(-0.46 * k, -0.2 * k, -0.42 * k, 0.4 * k);
+      p.quadraticCurveTo(-0.22 * k, 0.4 * k, 0, 0.5 * k);
+      return p;
+    };
+    const cut = (k: number, d: number) => new THREE.ExtrudeGeometry(s(k), { depth: d, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 3 });
+    put(g, cut(1, 0.12), mat('#e9e2f2'), 0, 0.6, -0.06, -0.15, 0.35);
+    put(g, cut(0.76, 0.15), mat('#3f7fd6'), 0.01, 0.61, -0.03, -0.15, 0.35);
+    put(g, new THREE.OctahedronGeometry(0.15), mat('#ffcf5e'), 0.07, 0.63, 0.15, 0, 0.35).scale.set(1, 1.3, 0.4);
+  },
+  card(g) {
+    put(g, box(0.62, 0.9, 0.05, 0.02), mat('#3c3570'), -0.12, 0.5, -0.09, -0.1, 0.25, 0.16);
+    put(g, box(0.62, 0.9, 0.05, 0.02), mat('#f4effc'), 0.08, 0.5, 0.03, -0.1, 0.25, -0.06);
+    put(g, new THREE.OctahedronGeometry(0.2), mat('#7a5ad0'), 0.09, 0.52, 0.07, -0.1, 0.25).scale.set(0.8, 1.35, 0.25);
+  },
+};
+
 function lights(scene: THREE.Scene) {
   scene.add(new THREE.HemisphereLight('#fff4e2', '#c08c62', 2.1));
   const sun = new THREE.DirectionalLight('#ffe8c2', 2.6);
@@ -119,7 +191,7 @@ function draw() {
   r.shadowMap.enabled = true;
   r.setClearAlpha(0);
   r.setSize(160, 160, false);
-  for (const [name, build] of Object.entries(MODELS)) {
+  for (const [name, build] of [...Object.entries(MODELS), ...Object.entries(SPACE_MODELS).map(([k, f]) => [`space/${k}`, f] as const)]) {
     const scene = new THREE.Scene();
     lights(scene);
     const g = new THREE.Group();

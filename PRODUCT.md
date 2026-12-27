@@ -24,6 +24,7 @@ La même partie se joue en différé (un tour par jour, avec notification) ou en
 ## Capabilities and Constraints
 - 2 à 6 joueurs, humains ou bots ; salons ouverts ou protégés par mot de passe.
 - Extensions : Paquet du destin, Grande tablée, Archipel, Cités et Remparts. Ces noms sont choisis et ne changent pas ; les règles suivent les jeux officiels.
+- Modes propres à Tanca : Constellations (espace). Nom, carte, règles, dessins et textes sont les nôtres ; les suivants (cartes régionales) suivront la même règle.
 - Vocabulaire du jeu : colonie, ville, route, navire, brume, corsaire, rempart, chevalier, métropole, cratère.
 - Plateau 3D en Three.js. Les couleurs des joueurs et des ressources portent du sens et restent distinctes.
 - Interface en français, tutoiement.

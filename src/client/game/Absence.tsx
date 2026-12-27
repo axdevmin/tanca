@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { recap, type Recap, type Seen } from '../../shared/recap';
-import { RESOURCE_LABEL, type GameView } from '../../shared/types';
+import { type GameView } from '../../shared/types';
 import { ago } from '../api';
+import { label } from '../skin';
 import { Art, Modal } from '../ui';
 
 /** En deçà, on n'a pas vraiment quitté la table. */
@@ -92,7 +93,7 @@ export function AbsenceDialog({ view, recap: r, myCall, onClose }: { view: GameV
             <h3>Ta main</h3>
             <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
               {r.hand.map((h) => (
-                <span key={h.card} className={`gain ${h.n < 0 ? 'less' : ''}`} role="img" aria-label={`${h.n > 0 ? 'plus' : 'moins'} ${Math.abs(h.n)} ${RESOURCE_LABEL[h.card]}`}>
+                <span key={h.card} className={`gain ${h.n < 0 ? 'less' : ''}`} role="img" aria-label={`${h.n > 0 ? 'plus' : 'moins'} ${Math.abs(h.n)} ${label(h.card)}`}>
                   {h.n > 0 ? '+' : '−'}
                   {Math.abs(h.n)}
                   <Art name={h.card} />

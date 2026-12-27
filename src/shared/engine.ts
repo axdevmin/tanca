@@ -4,6 +4,7 @@
 
 import { generateBoard, Rng } from './board';
 import { generateScenarioBoard, isLand, isSea, SCENARIOS } from './scenarios';
+import { foundable, generateSpaceBoard, HYPER_BONUS, initSpace, launch, shipsOf, SPACE_COSTS, SPACE_DEV_LABEL, SPACE_LIMITS, spaceLabel, spaceMain, spaceNextTurn, spacePoints } from './space';
 import { CK_COSTS, ckAutoRespond, ckEndTurn, ckMain, ckPickFrom, ckPlaceKnight, ckPoints, ckRate, ckRespond, ckRoll, initCk } from './ck';
 import {
   de,
@@ -21,6 +22,7 @@ import {
   type GameView,
   type PlayerView,
   type ResMap,
+  type SpaceState,
   type Resource,
   type Tile,
   RESOURCES,
@@ -113,7 +115,8 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
   let board: Board;
   let robber: number;
   let pirate: number | null = null;
-  if (cfg.scenario) {
+  if (cfg.scenario === 'stars') ({ board, robber } = generateSpaceBoard(rng));
+  else if (cfg.scenario) {
     const sc = SCENARIOS[cfg.scenario];
     cfg.islandBonus ??= sc.islandBonus;
     cfg.discoveryBonus ??= sc.discoveryBonus;
@@ -154,9 +157,10 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
     log: [],
     fateDeck: cfg.dice === 'deck' ? shuffleFate(rng) : null,
     specialBuild: null,
-    ...(cfg.scenario ? { ships: {}, pirate, shipMoved: false, newShips: [], homeIslands: {} } : {}),
+    ...(cfg.scenario && cfg.scenario !== 'stars' ? { ships: {}, pirate, shipMoved: false, newShips: [], homeIslands: {} } : {}),
   };
   if (cfg.ck) initCk(state, rng);
+  if (cfg.scenario === 'stars') initSpace(state);
   state.rng = rng.state;
   log(state, now, `La partie commence. Ordre : ${state.players.map((p) => p.name).join(', ')}.`);
   return state;
@@ -174,6 +178,7 @@ export interface BoardLike {
   ships?: Record<number, number>;
   pirate?: number | null;
   ck?: Pick<CkState, 'knights'>;
+  space?: SpaceState;
 }
 
 /** Pièce adverse (bâtiment ou chevalier) qui coupe les routes. */
@@ -211,6 +216,7 @@ function otherEnd(board: Board, edge: number, v: number) {
 }
 
 export function settlementAllowed(g: BoardLike, player: number, v: number): boolean {
+  if (g.space) return foundable(g, player, v);
   if (g.buildings[v] || g.ck?.knights[v]) return false;
   const vert = g.board.vertices[v];
   if (vert.neighbors.some((n) => g.buildings[n])) return false;
@@ -220,6 +226,7 @@ export function settlementAllowed(g: BoardLike, player: number, v: number): bool
 }
 
 export function roadAllowed(g: BoardLike, player: number, edge: number): boolean {
+  if (g.space) return false;
   if (g.roads[edge] !== undefined || g.ships?.[edge] !== undefined) return false;
   if (!edgeRoadable(g, edge)) return false;
   const e = g.board.edges[edge];
@@ -317,6 +324,7 @@ export function countPieces(g: BoardLike, player: number) {
   let ships = 0;
   for (const p of Object.values(g.roads)) if (p === player) roads++;
   for (const p of Object.values(g.ships ?? {})) if (p === player) ships++;
+  if (g.space) ships = shipsOf(g, player).length;
   for (const b of Object.values(g.buildings)) {
     if (b.owner !== player) continue;
     if (b.kind === 'city') cities++;
@@ -360,10 +368,11 @@ export function publicPoints(
     players?: { bonusIslands?: number[] }[];
     config?: Pick<GameConfig, 'islandBonus'>;
     ck?: Pick<CkState, 'metropolis' | 'defender' | 'vpCards' | 'merchant'>;
+    space?: Pick<SpaceState, 'medals'>;
   },
   player: number,
 ): number {
-  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player);
+  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player) + spacePoints(s, player);
   for (const b of Object.values(s.buildings)) if (b.owner === player) pts += b.kind === 'city' ? 2 : 1;
   if (s.longestRoad?.player === player) pts += 2;
   if (s.largestArmy?.player === player) pts += 2;
@@ -451,8 +460,14 @@ export function log(s: GameState, now: number, text: string, extra: { to?: numbe
   if (s.log.length > LOG_MAX) s.log.splice(0, s.log.length - LOG_MAX);
 }
 
-export function fmtRes(r: Partial<ResMap>): string {
-  const parts = CARDS.filter((k) => (r[k] ?? 0) > 0).map((k) => `${r[k]} ${RESOURCE_LABEL[k].toLowerCase()}`);
+type World = { space?: unknown };
+export const resLabel = (s: World, k: Card) => (s.space ? spaceLabel(k) : RESOURCE_LABEL[k]);
+export const devLabel = (s: World, c: DevCard) => (s.space ? SPACE_DEV_LABEL[c] : DEV_LABEL[c]);
+export const costsOf = (s: World): Record<keyof typeof COSTS, Partial<ResMap>> => (s.space ? SPACE_COSTS : COSTS);
+export const limitsOf = (s: World) => (s.space ? SPACE_LIMITS : LIMITS);
+
+export function fmtRes(r: Partial<ResMap>, s: World = {}): string {
+  const parts = CARDS.filter((k) => (r[k] ?? 0) > 0).map((k) => `${r[k]} ${resLabel(s, k).toLowerCase()}`);
   return parts.length ? parts.join(', ') : 'rien';
 }
 
@@ -514,7 +529,7 @@ function doSetup(ctx: Ctx, action: Action) {
     assert(s.board.vertices[action.vertex], 'Emplacement inconnu.');
     assert(settlementAllowed(s, player, action.vertex), 'Emplacement interdit (règle de distance).');
     // Cités et Remparts : la seconde pièce de la mise en place est une ville.
-    const city = !!s.ck && st.round === 2;
+    const city = (!!s.ck || !!s.space) && st.round === 2;
     s.buildings[action.vertex] = { owner: player, kind: city ? 'city' : 'settlement' };
     ctx.ev.push({ type: 'build', kind: city ? 'city' : 'settlement', at: action.vertex, player });
     st.need = 'road';
@@ -527,16 +542,21 @@ function doSetup(ctx: Ctx, action: Action) {
       }
       give(s, player, gain);
       ctx.ev.push({ type: 'produce', tiles: s.board.vertices[action.vertex].tiles, gains: { [player]: gain } });
-      log(s, now, `${name(s, player)} pose ${city ? 'sa ville' : 'sa seconde colonie'} et reçoit ${fmtRes(gain)}.`, { player });
+      log(s, now, `${name(s, player)} pose ${s.space ? 'sa station' : city ? 'sa ville' : 'sa seconde colonie'} et reçoit ${fmtRes(gain, s)}.`, { player });
       const gold = s.board.vertices[action.vertex].tiles.filter((t) => s.board.tiles[t].terrain === 'gold' && isLand(s.board.tiles[t])).length;
       if (gold) addGold(ctx, player, gold);
     } else {
-      log(s, now, `${name(s, player)} pose une colonie.`, { player });
+      log(s, now, `${name(s, player)} pose une ${s.space ? 'base' : 'colonie'}.`, { player });
     }
     if (s.homeIslands) {
       const isl = islandOf(s, action.vertex);
       const home = (s.homeIslands[player] ??= []);
       if (isl !== null && !home.includes(isl)) home.push(isl);
+    }
+    // Constellations : pas de route à poser ; le premier vaisseau attend à la station.
+    if (s.space) {
+      if (st.round === 2) launch(ctx, action.vertex);
+      finishSetupRoad(ctx);
     }
     return;
   }
@@ -643,6 +663,7 @@ function doMain(ctx: Ctx, action: Action) {
 
   assert(s.rolled, "Lance d'abord les dés.");
   if (s.ck && ckMain(ctx, action)) return;
+  if (s.space && spaceMain(ctx, action)) return;
 
   switch (action.type) {
     case 'placeRoad': {
@@ -720,7 +741,7 @@ function doMain(ctx: Ctx, action: Action) {
       s.players[player].dev.push({ card, boughtOnTurn: s.turnNumber });
       ctx.ev.push({ type: 'dev', player, card: null });
       log(s, now, `${name(s, player)} achète une carte développement.`, { player });
-      log(s, now, `Tu as pioché : ${DEV_LABEL[card]}.`, { to: [player] });
+      log(s, now, `Tu as pioché : ${devLabel(s, card)}.`, { to: [player] });
       return;
     }
     case 'bankTrade': {
@@ -734,7 +755,7 @@ function doMain(ctx: Ctx, action: Action) {
       pay(s, player, { [action.give]: rate * count });
       give(s, player, { [action.get]: count });
       ctx.ev.push({ type: 'trade', a: player, b: 'bank' });
-      log(s, now, `${name(s, player)} échange ${rate * count} ${RESOURCE_LABEL[action.give].toLowerCase()} contre ${count} ${RESOURCE_LABEL[action.get].toLowerCase()} (${rate}:1).`, { player });
+      log(s, now, `${name(s, player)} échange ${rate * count} ${resLabel(s, action.give).toLowerCase()} contre ${count} ${resLabel(s, action.get).toLowerCase()} (${rate}:1).`, { player });
       return;
     }
     case 'offerTrade': {
@@ -744,7 +765,7 @@ function doMain(ctx: Ctx, action: Action) {
       assert(CARDS.every((k) => !(giveR[k] && getR[k])), 'Une même ressource ne peut pas être des deux côtés.');
       assert(hasRes(s.players[player].resources, giveR), "Tu n'as pas ces ressources.");
       s.trade = { from: player, give: giveR, get: getR, responses: {}, auto: !!action.auto };
-      log(s, now, `${name(s, player)} propose ${fmtRes(giveR)} contre ${fmtRes(getR)}${action.auto ? ' (conclu avec le premier qui accepte)' : ''}.`, { player });
+      log(s, now, `${name(s, player)} propose ${fmtRes(giveR, s)} contre ${fmtRes(getR, s)}${action.auto ? ' (conclu avec le premier qui accepte)' : ''}.`, { player });
       return;
     }
     case 'confirmTrade': {
@@ -788,7 +809,7 @@ function doRoll(ctx: Ctx) {
       const n = resTotal(p.resources);
       if (n > 7) amounts[i] = Math.floor(n / 2);
     });
-    log(s, now, `${name(s, player)} fait 7 : la brume se lève.`, { player });
+    log(s, now, `${name(s, player)} fait 7 : ${s.space ? 'le trou noir se réveille' : 'la brume se lève'}.`, { player });
     if (Object.keys(amounts).length) {
       s.pending = { kind: 'discard', amounts };
       log(s, now, `${Object.keys(amounts).map((i) => name(s, Number(i))).join(', ')} doi${Object.keys(amounts).length > 1 ? 'vent' : 't'} défausser la moitié de sa main.`);
@@ -824,7 +845,7 @@ function doRoll(ctx: Ctx) {
   }
   for (const [p, g] of Object.entries(gains)) give(s, Number(p), g);
   ctx.ev.push({ type: 'produce', tiles: tiles.map((t) => t.id), gains });
-  const parts = Object.entries(gains).map(([p, g]) => `${name(s, Number(p))} reçoit ${fmtRes(g)}`);
+  const parts = Object.entries(gains).map(([p, g]) => `${name(s, Number(p))} reçoit ${fmtRes(g, s)}`);
   // Rivières d'or : une ressource au choix par colonie, deux par ville.
   const gold: Record<number, number> = {};
   for (const t of tiles) {
@@ -834,7 +855,7 @@ function doRoll(ctx: Ctx) {
       if (b) gold[b.owner] = (gold[b.owner] ?? 0) + (b.kind === 'city' ? 2 : 1);
     }
   }
-  for (const [p, n] of Object.entries(gold)) parts.push(`${name(s, Number(p))} trouve ${n} pépite${n > 1 ? 's' : ''} d'or`);
+  for (const [p, n] of Object.entries(gold)) parts.push(`${name(s, Number(p))} ${s.space ? `choisit ${n} ressource${n > 1 ? 's' : ''} rare${n > 1 ? 's' : ''}` : `trouve ${n} pépite${n > 1 ? 's' : ''} d'or`}`);
   log(s, now, `${s.fateDeck ? 'Carte' : 'Dés'} : ${sum}. ${parts.length ? parts.join(' · ') + '.' : 'Personne ne produit.'}`, { player });
   for (const [p, n] of Object.entries(gold)) addGold(ctx, Number(p), n);
 }
@@ -875,7 +896,7 @@ function doMoveRobber(ctx: Ctx, tile: number, victim: number | null) {
   else s.robber = tile;
   s.pending = null;
   ctx.ev.push({ type: 'robber', tile, player, victim });
-  log(s, now, `${name(s, player)} déplace ${pirate ? 'le corsaire' : 'la brume'}${victim !== null ? ` et vole une carte à ${name(s, victim)}` : bishop && victims.length ? ` et vole une carte à ${victims.map((v) => name(s, v)).join(', ')}` : ''}.`, { player });
+  log(s, now, `${name(s, player)} déplace ${pirate ? 'le corsaire' : s.space ? 'le trou noir' : 'la brume'}${victim !== null ? ` et vole une carte à ${name(s, victim)}` : bishop && victims.length ? ` et vole une carte à ${victims.map((v) => name(s, v)).join(', ')}` : ''}.`, { player });
   for (const v of bishop ? victims : victim !== null ? [victim] : []) stealFrom(ctx, v);
 }
 
@@ -887,7 +908,7 @@ function stealFrom(ctx: Ctx, victim: number) {
   const stolen = rng.pick(hand);
   s.players[victim].resources[stolen] = (s.players[victim].resources[stolen] ?? 0) - 1;
   s.players[player].resources[stolen] = (s.players[player].resources[stolen] ?? 0) + 1;
-  log(s, now, `Carte volée à ${name(s, victim)} : ${RESOURCE_LABEL[stolen]}.`, { to: [player, victim] });
+  log(s, now, `Carte volée à ${name(s, victim)} : ${resLabel(s, stolen)}.`, { to: [player, victim] });
 }
 
 export function robberVictims(s: BoardLike & { players: { resources?: ResMap | null; resourceCount?: number }[] }, tile: number, player: number): number[] {
@@ -917,11 +938,17 @@ function doPlayDev(ctx: Ctx, action: Extract<Action, { type: 'playDev' }>) {
       me.knights++;
       s.pending = { kind: 'robber', reason: 'knight' };
       if (me.knights >= 3 && (!s.largestArmy || me.knights > s.largestArmy.size)) {
-        if (s.largestArmy?.player !== player) log(s, now, `${me.name} prend l'armée la plus puissante.`, { player });
+        if (s.largestArmy?.player !== player) log(s, now, `${me.name} ${s.space ? 'a la plus grande escorte' : "prend l'armée la plus puissante"}.`, { player });
         s.largestArmy = { player, size: me.knights };
       }
       break;
     case 'roadBuilding': {
+      if (s.space) {
+        assert(shipsOf(s, player).length > 0, 'Il te faut un vaisseau en vol.');
+        s.space.hyper = true;
+        log(s, now, `${me.name} ouvre l’hyperespace : ${HYPER_BONUS} pas de plus ce tour.`, { player });
+        break;
+      }
       assert(canPlaceFreeRoad(s, player), s.ships ? 'Aucune route ni aucun navire ne peut être posé.' : 'Aucune route ne peut être posée.');
       s.pending = { kind: 'roadBuilding', remaining: 2 };
       break;
@@ -933,7 +960,7 @@ function doPlayDev(ctx: Ctx, action: Extract<Action, { type: 'playDev' }>) {
       for (const r of list) want[r] = (want[r] ?? 0) + 1;
       assert(RESOURCES.every((k) => s.bank[k] >= (want[k] ?? 0)), 'La banque est à court.');
       give(s, player, want);
-      log(s, now, `${me.name} reçoit ${fmtRes(want)}.`, { player });
+      log(s, now, `${me.name} reçoit ${fmtRes(want, s)}.`, { player });
       break;
     }
     case 'monopoly': {
@@ -946,7 +973,7 @@ function doPlayDev(ctx: Ctx, action: Extract<Action, { type: 'playDev' }>) {
         p.resources[r] = 0;
       });
       me.resources[r] += total;
-      log(s, now, `${me.name} rafle ${total} ${RESOURCE_LABEL[r].toLowerCase()}.`, { player });
+      log(s, now, `${me.name} rafle ${total} ${resLabel(s, r).toLowerCase()}.`, { player });
       break;
     }
     default:
@@ -955,7 +982,7 @@ function doPlayDev(ctx: Ctx, action: Extract<Action, { type: 'playDev' }>) {
   me.dev.splice(idx, 1);
   s.devPlayedThisTurn = true;
   ctx.ev.push({ type: 'dev', player, card: action.card });
-  log(s, now, `${me.name} joue « ${DEV_LABEL[action.card]} ».`, { player });
+  log(s, now, `${me.name} joue « ${devLabel(s, action.card)} ».`, { player });
 }
 
 function executeTrade(ctx: Ctx, other: number) {
@@ -970,7 +997,7 @@ function executeTrade(ctx: Ctx, other: number) {
   }
   s.trade = null;
   ctx.ev.push({ type: 'trade', a: t.from, b: other });
-  log(s, now, `${name(s, t.from)} et ${name(s, other)} concluent l'échange : ${fmtRes(t.give)} contre ${fmtRes(t.get)}.`, { player: t.from });
+  log(s, now, `${name(s, t.from)} et ${name(s, other)} concluent l'échange : ${fmtRes(t.give, s)} contre ${fmtRes(t.get, s)}.`, { player: t.from });
 }
 
 function doRespondTrade(ctx: Ctx, accept: boolean) {
@@ -1033,6 +1060,7 @@ function startNextTurn(ctx: Ctx, next: number) {
   s.turnNumber++;
   s.rolled = false;
   s.devPlayedThisTurn = false;
+  spaceNextTurn(s);
   if (s.ships) {
     s.shipMoved = false;
     s.newShips = [];
@@ -1048,7 +1076,7 @@ export function canPlaceFreeRoad(s: GameState, player: number): boolean {
 }
 
 /** Ressources au choix à prendre (or) : s'ajoute à un choix déjà en attente. */
-function addGold(ctx: Ctx, player: number, n: number) {
+export function addGold(ctx: Ctx, player: number, n: number) {
   const { s } = ctx;
   const avail = RESOURCES.reduce((k, r) => k + s.bank[r], 0);
   if (avail <= 0) return;
@@ -1072,7 +1100,7 @@ function doPickGold(ctx: Ctx, resources: Partial<ResMap>) {
   give(s, player, r);
   delete p.amounts[player];
   ctx.ev.push({ type: 'produce', tiles: [], gains: { [player]: r } });
-  log(s, now, `${name(s, player)} change son or contre ${fmtRes(r)}.`, { player });
+  log(s, now, `${name(s, player)} ${s.space ? 'choisit' : 'change son or contre'} ${fmtRes(r, s)}.`, { player });
   if (Object.keys(p.amounts).length === 0) s.pending = null;
 }
 
@@ -1256,9 +1284,9 @@ export function viewFor(s: GameState, me: number | null): GameView {
       points: mine ? totalPoints(s, i) : publicPoints(s, i),
       lastActionAt: p.lastActionAt,
       roadsLeft: LIMITS.road - pieces.roads,
-      settlementsLeft: LIMITS.settlement - pieces.settlements,
-      citiesLeft: LIMITS.city - pieces.cities,
-      shipsLeft: s.ships ? LIMITS.ship - pieces.ships : 0,
+      settlementsLeft: limitsOf(s).settlement - pieces.settlements,
+      citiesLeft: limitsOf(s).city - pieces.cities,
+      shipsLeft: s.ships || s.space ? limitsOf(s).ship - pieces.ships : 0,
       bonusIslands: p.bonusIslands ?? [],
       progress: s.ck && mine ? s.ck.progress[i] : null,
       progressCount: s.ck?.progress[i].length ?? 0,
@@ -1276,7 +1304,7 @@ export function viewFor(s: GameState, me: number | null): GameView {
   }
   // Les cases sous le brouillard restent secrètes.
   const board = rest.board.tiles.some((t) => t.hidden)
-    ? { ...rest.board, tiles: rest.board.tiles.map((t) => (t.hidden ? { ...t, terrain: 'fog' as const, number: null, island: null } : t)) }
+    ? { ...rest.board, tiles: rest.board.tiles.map((t) => (t.hidden ? { ...t, terrain: 'fog' as const, number: null, pirates: undefined, island: s.space ? t.island : null } : t)) }
     : rest.board;
   // Une demande adressée à un autre ne montre ni ses cartes ni ses choix.
   if (rest.pending?.kind === 'respond') {
