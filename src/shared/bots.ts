@@ -17,6 +17,7 @@ import {
   edgeRoadable,
   edgeShippable,
   islandOf,
+  robberSpots,
   robberVictims,
   roadAllowed,
   settlementAllowed,
@@ -328,7 +329,8 @@ function wouldTakeArmy(s: GameState, p: number): boolean {
 }
 
 function chooseRobber(s: GameState, p: number, level: BotLevel, rng: Rng): Action {
-  const tiles = s.board.tiles.filter((t) => t.id !== s.robber && isLand(t));
+  const spots = robberSpots(s, p);
+  const tiles = s.board.tiles.filter((t) => isLand(t) && spots.includes(t.id));
   let tile = rng.pick(tiles);
   if (level !== 'easy') {
     const points = s.players.map((_, i) => publicPoints(s, i));

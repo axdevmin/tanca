@@ -10,17 +10,18 @@ const T0 = 1_700_000_000_000;
 export function simulate(
   levels: BotLevel[],
   seed: number,
-  board: 'random' | 'classic' = 'random',
+  board: 'random' | 'classic' | 'small' = 'random',
   vpToWin = 10,
   dice: 'dice' | 'deck' = 'dice',
   scenario: ScenarioId | null = null,
   ck = false,
+  gentle = false,
 ) {
   let s: GameState = createGame(
     levels.map((_, i) => ({ seat: i, name: `B${i}`, color: '#fff' })),
     seed,
     T0,
-    { board, vpToWin: scenario ? SCENARIOS[scenario].vp : vpToWin, dice, scenario, ck },
+    { board, vpToWin: scenario ? SCENARIOS[scenario].vp : vpToWin, dice, scenario, ck, gentle },
   );
   const level = (p: number) => levels[s.players[p].seat];
   const rng = new Rng(seed * 7 + 1);

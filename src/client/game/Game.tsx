@@ -1,7 +1,7 @@
 import { localNotify, pushOn, pushSupport, togglePush, usePushChoices } from '../pwa';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
-import { costsOf, movableShips, robberVictims, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
+import { costsOf, movableShips, robberSpots, robberVictims, sheltered, startsWithCity, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
 import { isLand, isSea } from '../../shared/scenarios';
 import { de, CARDS, RESOURCES, rollChance, TERRAIN_RESOURCE, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, navigate, remaining, turnLabel } from '../api';
@@ -150,18 +150,11 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     if (view.pending?.kind === 'gold') return { kind: 'none' };
     if (view.phase === 'setup') {
       return view.setup?.need === 'settlement'
-        ? { kind: 'settlement', vertices: validSettlements(view, me), city: (!!view.ck || !!view.space) && view.setup.round === 2 }
+        ? { kind: 'settlement', vertices: validSettlements(view, me), city: startsWithCity(view) && view.setup.round === 2 }
         : { kind: 'road', lay: true, edges: validRoads(view, me), shipEdges: validShips(view, me) };
     }
     const p = view.pending;
-    if (p?.kind === 'robber') {
-      const pirate = view.pirate !== null && view.pirate !== undefined;
-      return {
-        kind: 'robber',
-        carry: true,
-        tiles: view.board.tiles.filter((t) => (isLand(t) && t.id !== view.robber) || (pirate && isSea(t) && t.id !== view.pirate)).map((t) => t.id),
-      };
-    }
+    if (p?.kind === 'robber') return { kind: 'robber', carry: true, tiles: robberSpots(view, me) };
     if (p?.kind === 'roadBuilding') return { kind: 'road', lay: true, edges: meP!.roadsLeft > 0 ? validRoads(view, me) : [], shipEdges: meP!.shipsLeft > 0 ? validShips(view, me) : [] };
     if (p || !view.rolled || !build) return { kind: 'none' };
     if (build === 'road') return { kind: 'road', lay: true, edges: validRoads(view, me) };
@@ -384,7 +377,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     if (!myTurn) return `Au tour ${de(cur)}`;
     if (view.phase === 'setup') {
       const n = view.setup?.round === 1 ? 'première' : 'seconde';
-      if (view.ck && view.setup?.round === 2 && view.setup.need === 'settlement') return 'Pose ta ville de départ';
+      if (startsWithCity(view) && !view.space && view.setup?.round === 2 && view.setup.need === 'settlement') return 'Pose ta ville de départ';
       return view.setup?.need === 'settlement' ? `Pose ta ${n} colonie` : 'Pose une route qui part de cette colonie';
     }
     if (p?.kind === 'robber' && view.space) return 'Choisis où déplacer le trou noir';
@@ -404,6 +397,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     if (mode.kind === 'none' || me === null) return null;
     if (mode.kind === 'robber') {
       if (boardPick) return { title: boardPick.title, hint: 'Touche une case entourée.' };
+      const safe = sheltered(view, me).map((i) => view.players[i].name);
+      if (safe.length) return { title: view.space ? 'À toi de déplacer le trou noir' : 'À toi de déplacer la brume', hint: `Touche une case entourée. ${safe.join(', ')}\u00a0: ${safe.length > 1 ? 'protégés' : 'protégé'} pour l’instant.` };
       if (view.space) return { title: 'À toi de déplacer le trou noir', hint: 'Touche une planète\u00a0: elle ne produira plus.' };
       return view.pirate !== null && view.pirate !== undefined
         ? { title: 'À toi\u00a0: la brume ou le corsaire', hint: 'Touche une case entourée.' }

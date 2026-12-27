@@ -222,7 +222,8 @@ export interface LogEntry {
 export interface GameConfig {
   vpToWin: number;
   turnMs: number;
-  board: 'random' | 'classic';
+  /** « small » : petite île de la Partie éclair. */
+  board: 'random' | 'classic' | 'small';
   /** « deck » : Paquet du destin, 36 cartes à la place des dés. */
   dice?: 'dice' | 'deck';
   /** Extension Archipel : scénario joué. */
@@ -233,6 +234,8 @@ export interface GameConfig {
   discoveryBonus?: boolean;
   /** Extension Cités et Remparts. */
   ck?: boolean;
+  /** Brume clémente : elle épargne qui n'a que ses points de départ. */
+  gentle?: boolean;
 }
 
 /** Phase de construction spéciale (Grande tablée, 5-6 joueurs). */

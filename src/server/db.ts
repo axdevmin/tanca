@@ -15,12 +15,14 @@ export interface RoomRow {
   /** « live » : partie en direct, tours courts ; « async » : un tour par jour. */
   mode: 'live' | 'async';
   turn_seconds: number;
-  board: 'random' | 'classic';
+  board: 'random' | 'classic' | 'small';
   vp: number;
   dice: 'dice' | 'deck';
   scenario: 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami' | null;
   /** Cités et Remparts (0 ou 1). */
   ck: number;
+  /** Brume clémente (0 ou 1). */
+  gentle: number;
   status: 'waiting' | 'playing' | 'ended';
   state: string | null;
   /** Échéance pour laquelle le rappel est déjà parti. */
@@ -155,6 +157,11 @@ export class Store {
       if (!rooms.includes('reminded_for')) this.db.exec(`ALTER TABLE rooms ADD COLUMN reminded_for INTEGER`);
       this.db.exec('PRAGMA user_version = 8');
     }
+    if (version < 9) {
+      const rooms = (this.db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map((c) => c.name);
+      if (!rooms.includes('gentle')) this.db.exec(`ALTER TABLE rooms ADD COLUMN gentle INTEGER NOT NULL DEFAULT 0`);
+      this.db.exec('PRAGMA user_version = 9');
+    }
   }
 
   addPush(roomId: string, seat: number, sub: PushSub) {
@@ -187,10 +194,10 @@ export class Store {
   createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at' | 'reminded_for'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
     this.db
       .prepare(
-        `INSERT INTO rooms (id, name, password_hash, owner_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, status, state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
+        `INSERT INTO rooms (id, name, password_hash, owner_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, gentle, status, state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
       )
-      .run(r.id, r.name, r.password_hash, r.owner_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.dice, r.scenario, r.ck, r.created_at, r.created_at);
+      .run(r.id, r.name, r.password_hash, r.owner_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.dice, r.scenario, r.ck, r.gentle, r.created_at, r.created_at);
     const ins = this.db.prepare(`INSERT INTO seats (room_id, idx, color, name, token_hash, claimed_at, bot) VALUES (?, ?, ?, ?, ?, ?, ?)`);
     for (let i = 0; i < r.seats_count; i++) {
       const b = bots[i];
@@ -211,7 +218,7 @@ export class Store {
     return this.db.prepare(`SELECT * FROM rooms WHERE id = ?`).get(id) as unknown as RoomRow | undefined;
   }
 
-  updateRoom(id: string, r: Partial<Pick<RoomRow, 'name' | 'password_hash' | 'mode' | 'turn_seconds' | 'turn_hours' | 'board' | 'vp' | 'dice' | 'scenario' | 'ck' | 'seats_count'>>) {
+  updateRoom(id: string, r: Partial<Pick<RoomRow, 'name' | 'password_hash' | 'mode' | 'turn_seconds' | 'turn_hours' | 'board' | 'vp' | 'dice' | 'scenario' | 'ck' | 'gentle' | 'seats_count'>>) {
     const keys = Object.keys(r) as (keyof typeof r)[];
     if (!keys.length) return;
     this.db.prepare(`UPDATE rooms SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => r[k] ?? null), Date.now(), id);

@@ -84,10 +84,11 @@ const settings = {
   name: roomName,
   mode: z.enum(['live', 'async']),
   turnSeconds,
-  board: z.enum(['random', 'classic']),
+  board: z.enum(['random', 'classic', 'small']),
   dice: z.enum(['dice', 'deck']).default('dice'),
   scenario: z.enum(['shores', 'fourIslands', 'unknown', 'stars', 'hanami']).nullable().default(null),
   ck: z.boolean().default(false),
+  gentle: z.boolean().default(false),
   vp: z.number().int().min(5).max(20),
 };
 
@@ -98,12 +99,14 @@ interface Combo {
   dice: 'dice' | 'deck';
   scenario: string | null;
   ck: boolean;
+  board: 'random' | 'classic' | 'small';
 }
 /** Réglages incompatibles entre eux ; null si tout va bien. */
 function comboError(r: Combo): string | null {
   if (!r.kinds.includes('human')) return 'Il faut au moins un joueur humain.';
   if (r.scenario && r.kinds.length > 4) return r.scenario === 'stars' ? 'Constellations se joue à 4 au plus.' : r.scenario === 'hanami' ? 'Hanami se joue à 4 au plus.' : "L'Archipel se joue à 4 au plus.";
   if (r.ck && (r.kinds.length > 4 || r.scenario || r.dice !== 'dice')) return 'Cités et Remparts se joue à 4 au plus, aux dés, sans Archipel.';
+  if (r.board === 'small' && (r.kinds.length > 4 || r.scenario || r.ck)) return 'La Partie éclair se joue à 4 au plus, en mode Classique.';
   if (r.mode === 'live' ? r.turnSeconds > 600 : r.turnSeconds < 3600) return 'Durée de tour incohérente avec le mode.';
   return null;
 }

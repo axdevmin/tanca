@@ -9,6 +9,7 @@ import { Icon } from '../ui';
 
 export type SeatKind = 'human' | 'easy' | 'medium' | 'hard';
 const SEAT_LABEL: Record<SeatKind, string> = { human: 'Joueur', easy: 'Bot facile', medium: 'Bot moyen', hard: 'Bot difficile' };
+const QUICK_VP = 7;
 const LIVE_TIMES = [60, 90, 120, 180, 300];
 const ASYNC_TIMES = [4, 12, 24, 48, 72];
 
@@ -29,10 +30,12 @@ export interface RoomSettings {
   mode: 'live' | 'async';
   liveTime: number;
   asyncTime: number;
-  board: 'random' | 'classic';
+  /** « small » : Partie éclair. */
+  board: 'random' | 'classic' | 'small';
   dice: 'dice' | 'deck';
   scenario: ScenarioId | '';
   ck: boolean;
+  gentle: boolean;
   vp: number;
   /** `from` : siège d'origine à l'administration ; `player` : joueur déjà assis. */
   seats: { from: number | null; kind: SeatKind; player?: string }[];
@@ -46,6 +49,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   dice: 'dice',
   scenario: '',
   ck: false,
+  gentle: false,
   vp: 10,
   seats: Array.from({ length: 4 }, () => ({ from: null, kind: 'human' as const })),
 };
@@ -59,6 +63,7 @@ export function settingsOf(room: RoomSummary): RoomSettings {
     dice: room.dice,
     scenario: room.scenario ?? '',
     ck: room.ck,
+    gentle: room.gentle,
     vp: room.vp,
     seats: room.seats.map((s) => ({ from: s.idx, kind: s.bot ?? 'human', player: s.claimed && !s.bot ? (s.name ?? undefined) : undefined })),
   };
@@ -75,6 +80,7 @@ export const settingsBody = (v: RoomSettings) => ({
   dice: v.dice,
   scenario: v.scenario || null,
   ck: v.ck,
+  gentle: v.gentle,
 });
 
 /** Garde une durée hors liste (salon réglé autrement) parmi les choix. */
@@ -110,6 +116,7 @@ export function ModeField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSe
       ck,
       scenario,
       dice: ck ? 'dice' : v.dice,
+      board: v.board === 'small' ? 'random' : v.board,
       vp: ck ? CK_VP : scenario ? SCENARIOS[scenario].vp : 10,
       seats: x && v.seats.length > 4 ? v.seats.slice(0, 4) : v.seats,
     });
@@ -147,7 +154,8 @@ export function ModeField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSe
 export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void }) {
   const seats = v.seats;
   const setSeats = (s: RoomSettings['seats']) => set({ seats: s });
-  const maxSeats = v.scenario || v.ck ? 4 : 6;
+  const quick = v.board === 'small';
+  const maxSeats = v.scenario || v.ck || quick ? 4 : 6;
   const humans = seats.filter((s) => s.kind === 'human').length;
   return (
     <>
@@ -210,8 +218,24 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
           </span>
         </div>
 
+        <div className="field">
+          <span className="legend">Variantes</span>
+          <div className="segmented" role="group" aria-label="Variantes">
+            {!v.scenario && !v.ck && (
+              <button type="button" aria-pressed={quick} className={quick ? 'on' : ''} disabled={seats.length > 4} onClick={() => set(quick ? { board: 'random', vp: 10 } : { board: 'small', vp: QUICK_VP })}>
+                <strong>Partie éclair</strong>
+                <span>{seats.length > 4 ? 'À 4 joueurs au plus.' : `Petite île, une ville dès le départ, ${QUICK_VP} points pour gagner.`}</span>
+              </button>
+            )}
+            <button type="button" aria-pressed={v.gentle} className={v.gentle ? 'on' : ''} onClick={() => set({ gentle: !v.gentle })}>
+              <strong>{v.scenario === 'stars' ? 'Trou noir clément' : 'Brume clémente'}</strong>
+              <span>{v.scenario === 'stars' ? 'Il' : 'Elle'} épargne ceux qui n’ont encore que leurs points de départ.</span>
+            </button>
+          </div>
+        </div>
+
         <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          {!v.scenario && (
+          {!v.scenario && !quick && (
           <div className="field grow" style={{ minWidth: 160 }}>
             <label htmlFor="rb">Plateau</label>
             <select id="rb" className="input" value={seats.length > 4 ? 'random' : v.board} disabled={seats.length > 4} onChange={(e) => set({ board: e.target.value as 'random' | 'classic' })}>

@@ -18,7 +18,7 @@ export interface RoomSummary {
   status: 'waiting' | 'playing' | 'ended';
   mode: 'live' | 'async';
   turnSeconds: number;
-  board: 'random' | 'classic';
+  board: 'random' | 'classic' | 'small';
   vp: number;
   dice: 'dice' | 'deck';
   scenario: 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami' | null;
@@ -26,6 +26,8 @@ export interface RoomSummary {
   locked: boolean;
   /** Extension Cités et Remparts. */
   ck: boolean;
+  /** Variante Brume clémente. */
+  gentle: boolean;
   seats: SeatInfo[];
   createdAt: number;
   updatedAt: number;

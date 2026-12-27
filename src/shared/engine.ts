@@ -165,6 +165,7 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
   if (cfg.scenario === 'stars') initSpace(state);
   if (cfg.scenario === 'hanami') initHanami(state);
   state.rng = rng.state;
+  if (cfg.gentle) log(state, now, 'Brume clémente : elle épargne les joueurs qui n’ont que leurs points de départ.');
   log(state, now, `La partie commence. Ordre : ${state.players.map((p) => p.name).join(', ')}.`);
   return state;
 }
@@ -533,8 +534,7 @@ function doSetup(ctx: Ctx, action: Action) {
     assert(st.need === 'settlement', "Pose d'abord ta route.");
     assert(s.board.vertices[action.vertex], 'Emplacement inconnu.');
     assert(settlementAllowed(s, player, action.vertex), 'Emplacement interdit (règle de distance).');
-    // Cités et Remparts : la seconde pièce de la mise en place est une ville.
-    const city = (!!s.ck || !!s.space) && st.round === 2;
+    const city = startsWithCity(s) && st.round === 2;
     s.buildings[action.vertex] = { owner: player, kind: city ? 'city' : 'settlement' };
     ctx.ev.push({ type: 'build', kind: city ? 'city' : 'settlement', at: action.vertex, player });
     st.need = 'road';
@@ -894,6 +894,7 @@ function doMoveRobber(ctx: Ctx, tile: number, victim: number | null) {
     assert(s.pirate !== undefined && s.pirate !== null, 'La brume ne va pas en mer.');
     assert(tile !== s.pirate, 'Le corsaire doit changer de case.');
   } else assert(tile !== s.robber, 'La brume doit changer de case.');
+  assert(robberSpots(s, player).includes(tile), 'Brume clémente : cette case touche un joueur protégé.');
   const victims = robberVictims(s, tile, player);
   const bishop = s.pending?.kind === 'robber' && s.pending.reason === 'bishop';
   if (bishop) victim = null;
@@ -917,6 +918,26 @@ function stealFrom(ctx: Ctx, victim: number) {
   s.players[victim].resources[stolen] = (s.players[victim].resources[stolen] ?? 0) - 1;
   s.players[player].resources[stolen] = (s.players[player].resources[stolen] ?? 0) + 1;
   log(s, now, `Carte volée à ${name(s, victim)} : ${resLabel(s, stolen)}.`, { to: [player, victim] });
+}
+
+/** Cités et Remparts, Constellations, Partie éclair : la seconde pièce de la mise en place est une ville. */
+export const startsWithCity = (s: { ck?: unknown; space?: unknown; config: GameConfig }) => !!s.ck || !!s.space || s.config.board === 'small';
+
+/** Joueurs que la Brume clémente protège de `player` : ceux qui n'ont que leurs points de départ. */
+export function sheltered(s: BoardLike & Parameters<typeof publicPoints>[0] & { config: GameConfig; players: unknown[] }, player: number): number[] {
+  if (!s.config.gentle) return [];
+  const start = startsWithCity(s) ? 3 : 2;
+  return s.players.flatMap((_, i) => (i !== player && publicPoints(s, i) <= start ? [i] : []));
+}
+
+/** Cases où `player` peut mener la brume (ou le corsaire). */
+export function robberSpots(s: Parameters<typeof sheltered>[0] & { robber: number }, player: number): number[] {
+  const pirate = s.pirate !== undefined && s.pirate !== null;
+  const all = s.board.tiles.filter((t) => (isLand(t) && t.id !== s.robber) || (pirate && isSea(t) && t.id !== s.pirate));
+  const safe = sheltered(s, player);
+  const open = all.filter((t) => !(isSea(t) ? t.edges.map((e) => s.ships?.[e]) : t.vertices.map((v) => s.buildings[v]?.owner)).some((o) => o !== undefined && safe.includes(o)));
+  // Aucune case libre de joueur protégé : la règle s'efface, la brume doit bouger.
+  return (open.length ? open : all).map((t) => t.id);
 }
 
 export function robberVictims(s: BoardLike & { players: { resources?: ResMap | null; resourceCount?: number }[] }, tile: number, player: number): number[] {
@@ -1237,7 +1258,8 @@ export function autoPlay(prev: GameState, now: number): ApplyResult {
     }
     if (p?.kind === 'robber') {
       const me = s.current;
-      const land = s.board.tiles.filter((t) => isLand(t) && t.id !== s.robber);
+      const spots = robberSpots(s, me);
+      const land = s.board.tiles.filter((t) => isLand(t) && spots.includes(t.id));
       const options = land.filter((t) => !t.vertices.some((v) => s.buildings[v]?.owner === me));
       const tile = rng.pick(options.length ? options : land);
       const victims = robberVictims(s, tile.id, me);
