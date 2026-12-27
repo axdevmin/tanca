@@ -65,7 +65,7 @@ export interface CkState {
 
 export type Terrain = 'forest' | 'hills' | 'pasture' | 'fields' | 'mountains' | 'desert' | 'sea' | 'gold' | 'fog';
 /** Scénarios de l'extension Archipel. */
-export type ScenarioId = 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami' | 'energies';
+export type ScenarioId = 'shores' | 'fourIslands' | 'unknown' | 'stars' | 'hanami' | 'energies' | 'crossing';
 export type DevCard = 'knight' | 'victory' | 'roadBuilding' | 'yearOfPlenty' | 'monopoly';
 
 export interface Tile {
@@ -90,6 +90,8 @@ export interface Tile {
   spring?: boolean;
   /** Énergies : case recouverte par la mer, elle ne produit plus. */
   flooded?: boolean;
+  /** Grande traversée : bourg, et la ressource qu'il attend. */
+  town?: { name: string; wants: Resource };
   /** Les six sommets, dans l'ordre des coins (0° puis tous les 60°). */
   vertices: number[];
   edges: number[];
@@ -176,6 +178,16 @@ export interface EnergyState {
   smog: number;
   /** Ciel clair : le plus de centrales propres. */
   clear: { player: number; size: number } | null;
+}
+
+/** Grande traversée. */
+export interface CrossingState {
+  /** Un convoi par joueur : sa place, son chargement, et ce qu'il a fait ce tour. */
+  convoys: Record<number, { at: number; load: Resource[]; used: number; fed: boolean; paid: number[] }>;
+  /** Joueurs ayant livré chaque bourg, dans l'ordre. */
+  delivered: Record<number, number[]>;
+  /** Premier arrivé sur la côte est. */
+  east: number | null;
 }
 
 export interface Building {
@@ -310,6 +322,7 @@ export interface GameState {
   space?: SpaceState;
   hanami?: HanamiState;
   energy?: EnergyState;
+  crossing?: CrossingState;
   /** Partie en pause : chrono, bots et coups arrêtés. */
   paused?: { at: number; by: number } | null;
 }
@@ -331,6 +344,10 @@ export type Action =
   | { type: 'buildPlant'; vertex: number; kind: 'coal' | 'clean' }
   | { type: 'cleanPlant'; vertex: number }
   | { type: 'spendPower'; resource: Resource }
+  // ───── Grande traversée ─────
+  | { type: 'moveConvoy'; to: number }
+  | { type: 'loadConvoy'; resources: Partial<ResMap> }
+  | { type: 'feedConvoy' }
   | { type: 'buildCity'; vertex: number }
   | { type: 'buyDev' }
   | { type: 'playDev'; card: Exclude<DevCard, 'victory'>; resources?: Resource[]; resource?: Resource }
@@ -380,6 +397,11 @@ export type GameEvent =
   | { type: 'plant'; at: number; kind: 'coal' | 'clean'; player: number }
   | { type: 'smog'; level: number }
   | { type: 'flood'; tile: number }
+  | { type: 'convoy'; path: number[]; player: number }
+  | { type: 'load'; player: number; at: number }
+  | { type: 'toll'; from: number; to: number }
+  | { type: 'deliver'; tile: number; player: number; first: boolean }
+  | { type: 'east'; at: number; player: number }
   | { type: 'volcano'; smoke: number; ash: boolean }
   | { type: 'event'; event: Track | 'barbarian'; red: number }
   | { type: 'barbarians'; won: boolean }

@@ -12,6 +12,7 @@
 //   G  rivière d'or sur une île
 //   A  terre de départ tirée dans la réserve A (îles toutes habitables)
 //   S  source chaude (Hanami)
+//   V  bourg (Grande traversée)
 //   ?  case sous le brouillard, tirée dans la réserve « ? »
 
 import { buildGraph, hexCenter, placeNumbers, Rng, SQ3 } from './board';
@@ -154,6 +155,28 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     islandBonus: 0,
     discoveryBonus: false,
   },
+  // Règles dans crossing.ts : on part de l'ouest, l'est se découvre en avançant.
+  crossing: {
+    id: 'crossing',
+    name: 'Grande traversée',
+    summary: 'Une longue terre à découvrir d’ouest en est : trace la route et livre les bourgs avec ton convoi.',
+    vp: 14,
+    maxPlayers: 4,
+    rows: [
+      '...........',
+      '.MMM?.V?.?.',
+      '.MMMV??.?V.',
+      '.MDM??V???.',
+      '.MMM?V?.V?.',
+      '..MM.??.??.',
+      '...........',
+    ],
+    pools: { M: T({ forest: 3, pasture: 3, fields: 3, hills: 2, mountains: 2 }), '?': T({ forest: 4, pasture: 3, fields: 4, hills: 3, mountains: 4 }) },
+    numbers: [2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 12],
+    ports: 4,
+    islandBonus: 0,
+    discoveryBonus: true,
+  },
   // Carte et règles dans space.ts.
   stars: {
     id: 'stars',
@@ -171,7 +194,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 };
 
 /** Modes propres à Tanca, à part de l'Archipel : ni navires ni corsaire. */
-export const ownWorld = (id: ScenarioId | '' | null | undefined): id is 'stars' | 'hanami' | 'energies' => id === 'stars' || id === 'hanami' || id === 'energies';
+export const ownWorld = (id: ScenarioId | '' | null | undefined): id is 'stars' | 'hanami' | 'energies' | 'crossing' => id === 'stars' || id === 'hanami' || id === 'energies' || id === 'crossing';
 
 export const isLand = (t: Tile) => !t.hidden && t.terrain !== 'sea' && t.terrain !== 'fog';
 export const isSea = (t: Tile) => !t.hidden && t.terrain === 'sea';
@@ -206,6 +229,9 @@ export function generateScenarioBoard(rng: Rng, id: ScenarioId): { board: Board;
           terrain = 'desert';
           start = true;
           break;
+        case 'V':
+          terrain = 'desert';
+          break;
         case 'G':
           terrain = 'gold';
           break;
@@ -226,8 +252,8 @@ export function generateScenarioBoard(rng: Rng, id: ScenarioId): { board: Board;
       }
       const id2 = tiles.length;
       if (ch === '~') pirateTile = id2;
-      if (terrain === 'desert' && ch !== 'S' && robberTile < 0) robberTile = id2;
-      tiles.push({ id: id2, q, r, x: c.x, y: c.y, terrain, number: null, vertices: [], edges: [], hidden, start, island: null, ...(ch === 'S' ? { spring: true } : ch === 'D' && id === 'hanami' ? { volcano: true } : {}) });
+      if (terrain === 'desert' && ch === 'D' && robberTile < 0) robberTile = id2;
+      tiles.push({ id: id2, q, r, x: c.x, y: c.y, terrain, number: null, vertices: [], edges: [], hidden, start, island: null, ...(ch === 'V' ? { town: { name: '', wants: 'wood' as const } } : ch === 'S' ? { spring: true } : ch === 'D' && id === 'hanami' ? { volcano: true } : {}) });
     });
   });
 

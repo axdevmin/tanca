@@ -13,6 +13,7 @@ import {
   costsOf,
   countPieces,
   LIMITS,
+  limitsOf,
   publicPoints,
   edgeRoadable,
   edgeShippable,
@@ -28,6 +29,7 @@ import {
   validRoads,
   validSettlements,
 } from './engine';
+import { CONVOY_LOAD, convoyMap, depot, eastShore, stepsOf, townsLeft } from './crossing';
 import { CLEAR_MIN, PLANT_COST, plantsOf, plantSpots, POWER_PRICE, SMOG_MAX, SWITCH_COST } from './energies';
 import { near, sectionTo, TRACK_COST, trackOptions } from './hanami';
 import { isLand, isSea } from './scenarios';
@@ -183,6 +185,8 @@ function vertexScore(s: GameState, p: number, v: number, level: BotLevel): numbe
     const isl = islandOf(s, v);
     if (isl !== null && !s.homeIslands?.[p]?.includes(isl) && !s.players[p].bonusIslands?.includes(isl)) score += bonus * (level === 'hard' ? 3 : 2);
   }
+  // Un relais au bord d'un bourg évite au convoi de revenir charger à l'ouest.
+  if (s.crossing && level !== 'easy' && s.phase === 'main' && vert.tiles.some((t) => s.board.tiles[t].town)) score += level === 'hard' ? 7 : 4;
   if (vert.port !== null && level !== 'easy') {
     const kind = s.board.ports[vert.port].kind;
     if (kind === 'any') score += level === 'hard' ? 1.5 : 0.8;
@@ -279,7 +283,7 @@ function linkTowardBest(s: GameState, p: number, level: BotLevel): Link | null {
 
 function anyLink(s: GameState, p: number, rng: Rng): Link | null {
   const pieces = countPieces(s, p);
-  const roads = pieces.roads < LIMITS.road ? validRoads(s, p) : [];
+  const roads = pieces.roads < limitsOf(s).road ? validRoads(s, p) : [];
   const ships = pieces.ships < LIMITS.ship ? validShips(s, p) : [];
   const all: Link[] = [...roads.map((edge) => ({ edge, kind: 'road' as const })), ...ships.map((edge) => ({ edge, kind: 'ship' as const }))];
   return all.length ? rng.pick(all) : null;
@@ -310,7 +314,7 @@ function chooseLink(s: GameState, p: number, level: BotLevel, rng: Rng): Action 
   const pieces = countPieces(s, p);
   if (level !== 'easy') {
     const l = linkTowardBest(s, p, level);
-    if (l && (l.kind === 'road' ? pieces.roads < LIMITS.road : pieces.ships < LIMITS.ship)) return linkAction(l);
+    if (l && (l.kind === 'road' ? pieces.roads < limitsOf(s).road : pieces.ships < LIMITS.ship)) return linkAction(l);
   }
   return linkAction(anyLink(s, p, rng)!);
 }
@@ -390,8 +394,9 @@ function goals(s: GameState, p: number): Goal[] {
   else if (pieces.settlements < LIMITS.settlement) {
     const l = linkTowardBest(s, p, 'medium');
     if (l?.kind === 'ship' && pieces.ships < LIMITS.ship) list.push('ship');
-    else if (pieces.roads < LIMITS.road) list.push('road');
+    else if (pieces.roads < limitsOf(s).road) list.push('road');
   }
+  if (s.crossing && !list.includes('road') && pieces.roads < limitsOf(s).road && trail(s, p)) list.unshift('road');
   if (s.devDeck.length) list.push('dev');
   return list;
 }
@@ -444,6 +449,11 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
     if (a) return a;
   }
 
+  if (s.crossing && !special) {
+    const a = convoyMove(s, p, level, rng);
+    if (a) return a;
+  }
+
   // Constructions, par ordre de priorité.
   if (can(COSTS.city) && pieces.cities < LIMITS.city) {
     const options = validCities(s, p);
@@ -452,6 +462,11 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
       return { type: 'buildCity', vertex: v };
     }
   }
+  if (s.crossing && level !== 'easy' && can(costsOf(s).road) && pieces.roads < limitsOf(s).road) {
+    // La route du prochain bourg passe avant un détour vers une simple place libre.
+    const edge = trailEdge(s, p);
+    if (edge !== null) return { type: 'placeRoad', edge };
+  }
   if (can(COSTS.settlement) && pieces.settlements < LIMITS.settlement) {
     const options = validSettlements(s, p);
     if (options.length) return { type: 'placeSettlement', vertex: chooseSettlement(s, p, level, rng, options) };
@@ -459,7 +474,7 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
   const wantLink = validSettlements(s, p).length === 0 || level === 'easy';
   if (wantLink) {
     const l = level === 'easy' ? anyLink(s, p, rng) : (linkTowardBest(s, p, level) ?? anyLink(s, p, rng));
-    if (l && can(l.kind === 'road' ? COSTS.road : COSTS.ship) && (l.kind === 'road' ? pieces.roads < LIMITS.road : pieces.ships < LIMITS.ship)) return linkAction(l);
+    if (l && can(l.kind === 'road' ? costsOf(s).road : COSTS.ship) && (l.kind === 'road' ? pieces.roads < limitsOf(s).road : pieces.ships < LIMITS.ship)) return linkAction(l);
   }
   if (s.hanami && !special && !s.hanami.laid && can(TRACK_COST)) {
     const t = trackMove(s, p, level, rng);
@@ -484,6 +499,114 @@ function mainPhase(s: GameState, p: number, level: BotLevel, rng: Rng, playable:
   }
 
   return { type: 'endTurn' };
+}
+
+// ───────────────────────── Grande traversée ─────────────────────────
+
+/** Prochaine route à poser vers le bourg à livrer le plus proche, si aucune route n'y mène encore. */
+function trail(s: GameState, p: number): { edge: number; from: number } | null {
+  const reach = convoyMap(s, p, Infinity);
+  const goals = new Set(townsLeft(s, p).filter((t) => !t.vertices.some((v) => reach.has(v))).flatMap((t) => t.vertices));
+  if (!goals.size && s.crossing!.east === null && townsLeft(s, p).length < 3) for (const v of eastShore(s.board)) goals.add(v);
+  if (!goals.size) return null;
+  const from = new Map<number, number | null>([...[...networkVertices(s, p)].filter((v) => reach.has(v)), ...reach.keys()].map((v) => [v, null]));
+  const queue = [...from.keys()];
+  while (queue.length) {
+    const v = queue.shift()!;
+    if (goals.has(v)) {
+      // On remonte jusqu'à la première route qui manque.
+      let at = v;
+      let edge: number | null = null;
+      while (from.get(at) !== null) {
+        edge = from.get(at)!;
+        at = s.board.edges[edge].a === at ? s.board.edges[edge].b : s.board.edges[edge].a;
+      }
+      return edge === null ? null : { edge, from: at };
+    }
+    const b = s.buildings[v];
+    if (b && b.owner !== p && from.get(v) !== null) continue;
+    for (const e of s.board.vertices[v].edges) {
+      if (s.roads[e] !== undefined || !s.board.edges[e].tiles.some((t) => s.board.tiles[t].terrain !== 'sea')) continue;
+      const w = s.board.edges[e].a === v ? s.board.edges[e].b : s.board.edges[e].a;
+      if (from.has(w)) continue;
+      from.set(w, e);
+      queue.push(w);
+    }
+  }
+  return null;
+}
+
+/** La même route, si on peut la poser tout de suite. */
+const trailEdge = (s: GameState, p: number) => {
+  const t = trail(s, p);
+  return t && roadAllowed(s, p, t.edge) ? t.edge : null;
+};
+
+/** Charger, rouler vers une livraison, ou revenir chercher ce qui manque. */
+function convoyMove(s: GameState, p: number, level: BotLevel, rng: Rng): Action | null {
+  const x = s.crossing!;
+  const c = x.convoys[p];
+  if (!c) return null;
+  const hand = s.players[p].resources;
+  const left = townsLeft(s, p);
+  const reach = convoyMap(s, p, Infinity);
+  const far = (t: { vertices: number[] }) => Math.min(...t.vertices.map((v) => reach.get(v)?.d ?? Infinity));
+  if (level === 'easy' && rng.next() < 0.4) return null;
+
+  // Charger d'abord pour les bourgs qu'on peut atteindre, puis pour les suivants.
+  if (depot(s, p, c.at)) {
+    const here = s.board.vertices[c.at];
+    const away = (t: { x: number; y: number }) => Math.hypot(t.x - here.x, t.y - here.y);
+    const order = [...left].sort((a, b) => Math.min(far(a), 99) - Math.min(far(b), 99) || away(a) - away(b)).map((t) => t.town!.wants);
+    const stock = Object.fromEntries(RESOURCES.map((r) => [r, hand[r] + c.load.filter((x) => x === r).length])) as ResMap;
+    const best: Resource[] = [];
+    for (const r of order) if (best.length < CONVOY_LOAD && stock[r] > 0) stock[r]--, best.push(r);
+    if ([...best].sort().join() !== [...c.load].sort().join()) return { type: 'loadConvoy', resources: Object.fromEntries(RESOURCES.map((r) => [r, best.filter((x) => x === r).length])) };
+    // La marchandise du prochain bourg manque : on l'échange contre un surplus.
+    const miss = order[0];
+    if (miss && !c.load.includes(miss) && s.bank[miss] > 0) {
+      const extra = RESOURCES.find((r) => r !== miss && hand[r] > tradeRate(s, p, r));
+      if (extra) return { type: 'bankTrade', give: extra, get: miss };
+    }
+  }
+
+  const steps = stepsOf(s, p);
+  const cards = resTotal(hand);
+  const now = convoyMap(s, p, steps, cards);
+  const drops = left.filter((t) => c.load.includes(t.town!.wants));
+  let goals = drops.flatMap((t) => t.vertices.filter((v) => reach.has(v)));
+  if (x.east === null) goals.push(...eastShore(s.board).filter((v) => reach.has(v)));
+  if (!goals.length && c.load.length < CONVOY_LOAD && left.length) {
+    // Rien à livrer d'ici : on va charger dans une colonie proche.
+    if (!depot(s, p, c.at)) goals = Object.keys(s.buildings).map(Number).filter((v) => depot(s, p, v) && reach.has(v));
+  }
+  if (!goals.length) {
+    // On avance jusqu'au bout de la route, là où elle reste à prolonger.
+    const t = drops.length ? trail(s, p) : null;
+    if (!t || t.from === c.at) return null;
+    goals = [t.from];
+  }
+  const goal = goals.reduce((a, b) => (reach.get(b)!.d < reach.get(a)!.d ? b : a));
+  const d = reach.get(goal)!.d;
+  if (!d) return null;
+  if (d > steps && d <= steps + 2 && !c.fed && hand.wheat > 1) return { type: 'feedConvoy' };
+  if (!steps) return null;
+  // L'étape de ce tour qui rapproche le plus du but.
+  const back = new Map([[goal, 0]]);
+  const queue = [goal];
+  while (queue.length) {
+    const v = queue.shift()!;
+    for (const e of s.board.vertices[v].edges) {
+      if (s.roads[e] === undefined) continue;
+      const w = s.board.edges[e].a === v ? s.board.edges[e].b : s.board.edges[e].a;
+      if (!back.has(w)) back.set(w, back.get(v)! + 1), queue.push(w);
+    }
+  }
+  const to = [...now.keys()].reduce((a, b) => {
+    const [da, db] = [back.get(a) ?? Infinity, back.get(b) ?? Infinity];
+    return db < da || (db === da && now.get(b)!.tolls.length < now.get(a)!.tolls.length) ? b : a;
+  }, c.at);
+  return to === c.at ? null : { type: 'moveConvoy', to };
 }
 
 // ───────────────────────── Énergies ─────────────────────────

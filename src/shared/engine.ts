@@ -4,6 +4,7 @@
 
 import { generateBoard, Rng } from './board';
 import { ownWorld, generateScenarioBoard, isLand, isSea, SCENARIOS } from './scenarios';
+import { TRAIL_COST, CROSSING_ROADS, crossingMain, crossingNextTurn, crossingPoints, initCrossing, parkConvoy } from './crossing';
 import { energyMain, energyNextTurn, energyPoints, energySeven, initEnergy } from './energies';
 import { bathes, byTrain, hanamiMain, hanamiNextTurn, hanamiPoints, harvest, initHanami, railRate, volcanoSeven } from './hanami';
 import { foundable, generateSpaceBoard, HYPER_BONUS, initSpace, launch, shipsOf, SPACE_COSTS, SPACE_DEV_LABEL, SPACE_LIMITS, spaceLabel, spaceMain, spaceNextTurn, spacePoints } from './space';
@@ -24,6 +25,7 @@ import {
   type GameView,
   type PlayerView,
   type ResMap,
+  type CrossingState,
   type EnergyState,
   type HanamiState,
   type SpaceState,
@@ -167,6 +169,7 @@ export function createGame(players: NewPlayer[], seed: number, now: number, conf
   if (cfg.scenario === 'stars') initSpace(state);
   if (cfg.scenario === 'hanami') initHanami(state);
   if (cfg.scenario === 'energies') initEnergy(state);
+  if (cfg.scenario === 'crossing') initCrossing(state, rng);
   state.rng = rng.state;
   if (cfg.gentle) log(state, now, 'Brume clémente : elle épargne les joueurs qui n’ont que leurs points de départ.');
   log(state, now, `La partie commence. Ordre : ${state.players.map((p) => p.name).join(', ')}.`);
@@ -188,6 +191,7 @@ export interface BoardLike {
   space?: SpaceState;
   hanami?: HanamiState;
   energy?: EnergyState;
+  crossing?: CrossingState;
 }
 
 /** Pièce adverse (bâtiment ou chevalier) qui coupe les routes. */
@@ -199,7 +203,8 @@ function blocks(g: BoardLike, v: number, player: number): boolean {
 
 /** Une route se pose le long d'une terre connue ; un navire le long de la mer. */
 export function edgeRoadable(g: BoardLike, edge: number): boolean {
-  return g.board.edges[edge].tiles.some((t) => isLand(g.board.tiles[t]));
+  // Grande traversée : sous la brume de l'est, il n'y a que de la terre.
+  return g.board.edges[edge].tiles.some((t) => isLand(g.board.tiles[t]) || (!!g.crossing && !!g.board.tiles[t].hidden));
 }
 
 export function edgeShippable(g: BoardLike, edge: number): boolean {
@@ -244,6 +249,8 @@ export function roadAllowed(g: BoardLike, player: number, edge: number): boolean
     return last !== null && last !== undefined && (e.a === last || e.b === last);
   }
   return [e.a, e.b].some((v) => {
+    // Grande traversée : le convoi ouvre la voie, même au bout de la route d'un autre.
+    if (g.crossing?.convoys[player]?.at === v) return true;
     const b = g.buildings[v];
     if (b && b.owner === player) return true;
     if (blocks(g, v, player)) return false;
@@ -380,10 +387,11 @@ export function publicPoints(
     space?: Pick<SpaceState, 'medals'>;
     hanami?: Pick<HanamiState, 'masters'>;
     energy?: Pick<EnergyState, 'clear'>;
+    crossing?: Pick<CrossingState, 'delivered' | 'east'>;
   },
   player: number,
 ): number {
-  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player) + spacePoints(s, player) + hanamiPoints(s, player) + energyPoints(s, player);
+  let pts = (s.players?.[player]?.bonusIslands?.length ?? 0) * (s.config?.islandBonus ?? 0) + ckPoints(s, player) + spacePoints(s, player) + hanamiPoints(s, player) + energyPoints(s, player) + crossingPoints(s, player);
   for (const b of Object.values(s.buildings)) if (b.owner === player) pts += b.kind === 'city' ? 2 : 1;
   if (s.longestRoad?.player === player) pts += 2;
   if (s.largestArmy?.player === player) pts += 2;
@@ -471,11 +479,11 @@ export function log(s: GameState, now: number, text: string, extra: { to?: numbe
   if (s.log.length > LOG_MAX) s.log.splice(0, s.log.length - LOG_MAX);
 }
 
-type World = { space?: unknown; hanami?: unknown };
+type World = { space?: unknown; hanami?: unknown; crossing?: unknown };
 export const resLabel = (s: World, k: Card) => (s.space ? spaceLabel(k) : s.hanami && k === 'wheat' ? 'Riz' : RESOURCE_LABEL[k]);
 export const devLabel = (s: World, c: DevCard) => (s.space ? SPACE_DEV_LABEL[c] : DEV_LABEL[c]);
-export const costsOf = (s: World): Record<keyof typeof COSTS, Partial<ResMap>> => (s.space ? SPACE_COSTS : COSTS);
-export const limitsOf = (s: World) => (s.space ? SPACE_LIMITS : LIMITS);
+export const costsOf = (s: World): Record<keyof typeof COSTS, Partial<ResMap>> => (s.space ? SPACE_COSTS : s.crossing ? { ...COSTS, road: TRAIL_COST } : COSTS);
+export const limitsOf = (s: World) => (s.space ? SPACE_LIMITS : s.crossing ? { ...LIMITS, road: CROSSING_ROADS } : LIMITS);
 
 export function fmtRes(r: Partial<ResMap>, s: World = {}): string {
   const parts = CARDS.filter((k) => (r[k] ?? 0) > 0).map((k) => `${r[k]} ${resLabel(s, k).toLowerCase()}`);
@@ -544,6 +552,7 @@ function doSetup(ctx: Ctx, action: Action) {
     ctx.ev.push({ type: 'build', kind: city ? 'city' : 'settlement', at: action.vertex, player });
     st.need = 'road';
     st.lastVertex = action.vertex;
+    parkConvoy(s, player, action.vertex);
     if (st.round === 2) {
       const gain: Partial<ResMap> = {};
       for (const t of s.board.vertices[action.vertex].tiles) {
@@ -637,7 +646,7 @@ function doMain(ctx: Ctx, action: Action) {
       s.ships![action.edge] = player;
       s.newShips?.push(action.edge);
     } else {
-      assert(pieces.roads < LIMITS.road && roadAllowed(s, player, action.edge), 'Route impossible ici.');
+      assert(pieces.roads < limitsOf(s).road && roadAllowed(s, player, action.edge), 'Route impossible ici.');
       s.roads[action.edge] = player;
     }
     ctx.ev.push({ type: 'build', kind: ship ? 'ship' : 'road', at: action.edge, player });
@@ -676,13 +685,14 @@ function doMain(ctx: Ctx, action: Action) {
   if (s.space && spaceMain(ctx, action)) return;
   if (s.hanami && hanamiMain(ctx, action)) return;
   if (s.energy && energyMain(ctx, action)) return;
+  if (s.crossing && crossingMain(ctx, action)) return;
 
   switch (action.type) {
     case 'placeRoad': {
       assert(s.board.edges[action.edge], 'Emplacement inconnu.');
-      assert(countPieces(s, player).roads < LIMITS.road, 'Plus de route disponible.');
+      assert(countPieces(s, player).roads < limitsOf(s).road, 'Plus de route disponible.');
       assert(roadAllowed(s, player, action.edge), 'La route doit prolonger ton réseau.');
-      pay(s, player, COSTS.road);
+      pay(s, player, costsOf(s).road);
       s.roads[action.edge] = player;
       ctx.ev.push({ type: 'build', kind: 'road', at: action.edge, player });
       log(s, now, `${name(s, player)} construit une route.`, { player });
@@ -940,7 +950,7 @@ export function sheltered(s: BoardLike & Parameters<typeof publicPoints>[0] & { 
 /** Cases où `player` peut mener la brume (ou le corsaire). */
 export function robberSpots(s: Parameters<typeof sheltered>[0] & { robber: number }, player: number): number[] {
   const pirate = s.pirate !== undefined && s.pirate !== null;
-  const all = s.board.tiles.filter((t) => (isLand(t) && t.id !== s.robber) || (pirate && isSea(t) && t.id !== s.pirate));
+  const all = s.board.tiles.filter((t) => (isLand(t) && !t.town && t.id !== s.robber) || (pirate && isSea(t) && t.id !== s.pirate));
   const safe = sheltered(s, player);
   const open = all.filter((t) => !(isSea(t) ? t.edges.map((e) => s.ships?.[e]) : t.vertices.map((v) => s.buildings[v]?.owner)).some((o) => o !== undefined && safe.includes(o)));
   // Aucune case libre de joueur protégé : la règle s'efface, la brume doit bouger.
@@ -1065,7 +1075,7 @@ function endTurn(ctx: Ctx) {
 export function canBuildAnything(s: GameState, p: number): boolean {
   const have = s.players[p].resources;
   const pieces = countPieces(s, p);
-  if (hasRes(have, COSTS.road) && pieces.roads < LIMITS.road && validRoads(s, p).length) return true;
+  if (hasRes(have, costsOf(s).road) && pieces.roads < limitsOf(s).road && validRoads(s, p).length) return true;
   if (hasRes(have, COSTS.settlement) && pieces.settlements < LIMITS.settlement && validSettlements(s, p).length) return true;
   if (hasRes(have, COSTS.city) && pieces.cities < LIMITS.city && validCities(s, p).length) return true;
   return hasRes(have, COSTS.dev) && s.devDeck.length > 0;
@@ -1099,6 +1109,7 @@ function startNextTurn(ctx: Ctx, next: number) {
   spaceNextTurn(s);
   hanamiNextTurn(s);
   energyNextTurn(s);
+  crossingNextTurn(s);
   if (s.ships) {
     s.shipMoved = false;
     s.newShips = [];
@@ -1110,7 +1121,7 @@ function startNextTurn(ctx: Ctx, next: number) {
 
 export function canPlaceFreeRoad(s: GameState, player: number): boolean {
   const pieces = countPieces(s, player);
-  return (pieces.roads < LIMITS.road && validRoads(s, player).length > 0) || (pieces.ships < LIMITS.ship && validShips(s, player).length > 0);
+  return (pieces.roads < limitsOf(s).road && validRoads(s, player).length > 0) || (pieces.ships < LIMITS.ship && validShips(s, player).length > 0);
 }
 
 /** Ressources au choix à prendre (or) : s'ajoute à un choix déjà en attente. */
@@ -1324,7 +1335,7 @@ export function viewFor(s: GameState, me: number | null): GameView {
       knights: p.knights,
       points: mine ? totalPoints(s, i) : publicPoints(s, i),
       lastActionAt: p.lastActionAt,
-      roadsLeft: LIMITS.road - pieces.roads,
+      roadsLeft: limitsOf(s).road - pieces.roads,
       settlementsLeft: limitsOf(s).settlement - pieces.settlements,
       citiesLeft: limitsOf(s).city - pieces.cities,
       shipsLeft: s.ships || s.space ? limitsOf(s).ship - pieces.ships : 0,
