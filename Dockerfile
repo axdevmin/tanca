@@ -3,6 +3,8 @@
 # qu'en arm64 (C3PO) sans compilation.
 FROM node:24-alpine AS build
 WORKDIR /app
+# Le numéro de version affiché se lit dans l'historique (scripts/version.mjs).
+RUN apk add --no-cache git
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .

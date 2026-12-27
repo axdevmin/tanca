@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS, ModeField, RoomFields, settingsBody, type RoomSetting
 import { modeArt, modeName, modeOf } from '../modes';
 import { useLiveShots } from '../liveShots';
 import { pushOn, pushSupport, syncNewPush, togglePush, usePushChoices } from '../pwa';
-import { Icon, Logo, Modal, Toast, Wordmark } from '../ui';
+import { Icon, Logo, Modal, Toast, Version, Wordmark } from '../ui';
 
 export function Lobby() {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
@@ -70,10 +70,13 @@ export function Lobby() {
   return (
     <div className="page hall">
       <header className="topnav">
-        <h1 className="brand">
-          <Logo size={62} />
-          <Wordmark height={32} />
-        </h1>
+        <div className="brand">
+          <h1 className="brand">
+            <Logo size={62} />
+            <Wordmark height={32} />
+          </h1>
+          <Version />
+        </div>
         <div className="row" style={{ gap: 4 }}>
           <button className="btn ghost logout" onClick={() => api('POST', '/api/logout').then(() => location.reload())} aria-label="Se déconnecter" title="Se déconnecter">
             <Icon name="logout" />

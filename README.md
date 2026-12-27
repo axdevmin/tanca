@@ -85,6 +85,8 @@ Le workflow `.github/workflows/ci-cd.yml` vérifie chaque push et chaque PR (typ
 - **Recette — Render** : le blueprint `render.yaml` déploie dès que les vérifications passent (`autoDeployTrigger: checksPass`). Renseigner `SITE_PASSWORD` dans Render. Un hook (`RENDER_DEPLOY_HOOK_URL`) est aussi pris en charge.
 - **Production — tanca.availl.fr** : le job SSH appelle `sudo /opt/stacks/tanca/deployer.sh` sur C3PO, qui construit l'image en arm64, bascule via Portainer, vérifie `/healthz` et revient en arrière seul en cas d'échec. Les fichiers de la stack sont dans `deploy/c3po/`, à reporter dans `c3po-stack/stacks/tanca/`.
 
+Le numéro de version affiché à côté du logo est calculé d'après l'historique Git (`scripts/version.mjs`) : un commit de plus sur `main`, un cran de plus. Une fois la production à jour, le workflow pose le tag du même nom (`v2.35`…). Pour changer de version majeure, modifier le point de départ dans ce script.
+
 Secrets GitHub attendus : `C3PO_HOST`, `C3PO_SSH_KEY` (environnement `production`), et facultativement `RENDER_DEPLOY_HOOK_URL`. Le job de production ne tourne que si la variable de dépôt `DEPLOY_PROD` vaut `true`.
 
 ## Licence

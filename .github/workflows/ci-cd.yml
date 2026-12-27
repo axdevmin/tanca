@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tout l'historique : il donne le numéro de version
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -65,3 +67,23 @@ jobs:
           timeout: 5m
           command_timeout: 20m
           script: sudo /opt/stacks/tanca/deployer.sh
+
+  tag:
+    name: Tag de version
+    needs: production
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Poser le tag de la version livrée
+        run: |
+          V=$(node scripts/version.mjs)
+          test -n "$V"
+          if git ls-remote --exit-code --tags origin "refs/tags/$V" > /dev/null; then
+            echo "$V existe déjà."
+          else
+            git tag "$V" && git push origin "refs/tags/$V"
+          fi

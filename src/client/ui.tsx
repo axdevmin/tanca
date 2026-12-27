@@ -61,6 +61,10 @@ export function Logo({ size = 44 }: { size?: number }) {
 }
 
 /** Le mot « Tanca » du logo, à la couleur du texte. */
+declare const __VERSION__: string;
+/** Version livrée, la même que le tag Git ; rien si elle est inconnue. */
+export const Version = () => (__VERSION__ ? <small className="version" aria-label={`Version ${__VERSION__.slice(1)}`}>{__VERSION__}</small> : null);
+
 export const Wordmark = ({ height = 28 }: { height?: number }) => <span className="wordmark" role="img" aria-label="Tanca" style={{ height }} />;
 
 /** Fenêtre native : le navigateur garde le focus dedans et la dessine au-dessus de tout. */
