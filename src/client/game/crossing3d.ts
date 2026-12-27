@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Rng } from '../../shared/board';
 import type { Terrain, Tile } from '../../shared/types';
 import { decor, fade, leafTree, pineTree, turned } from './decor3d';
+import { modelShape, modelsReady } from './models3d';
 import { box, Kit, lightness, modelMesh, shade } from './pieces3d';
 
 const TOP = 0.32;
@@ -129,21 +130,28 @@ export function decorate(tile: Tile, add: Add, spots: Spots, side: boolean): boo
     add(once('town', town), WHITE, 0, Y0 - 0.004, 0, 1.12, 1.12, 1.12, side ? Math.PI / 2 : 0);
     return true;
   }
+  // La scène du terrain, au fond de la case et tournée vers le joueur : scierie, grange, mine.
+  const rich = modelsReady('traversee');
+  const scene = (name: string, u: number, v: number, s: number, turn: number) => {
+    if (rich) add(modelShape('traversee', name), WHITE, side ? v : u, Y0, side ? -u : v, s, s, s, turn + (side ? Math.PI / 2 : 0));
+    return ([x, z]: [number, number]) => !rich || Math.hypot(x - (side ? v : u), z - (side ? -u : v)) > 0.27;
+  };
   switch (tile.terrain) {
     case 'forest':
-      for (const [x, z] of spots(13, 0.5, 0.76)) {
+      for (const [x, z] of spots(13, 0.5, 0.76).filter(scene('sawmill', -0.34, -0.44, 1.15, 0.3))) {
         const s = (low(x, z) ? 0.62 : 0.92) + rng.next() * 0.34;
         const gold = rng.next() < 0.62;
         add(gold ? leafTree(rng.pick(['#ffab12', '#ffc62b', '#f58a14'])) : pineTree(rng.pick(['#4d7a45', '#5c8748'])), WHITE, x, Y0, z, s, s * (gold ? 1.2 : 1), s, rng.next() * 6);
       }
       return true;
     case 'fields':
-      for (const [x, z] of spots(30, 0.43, 0.8)) add(once('sunflower', sunflower), WHITE, x, Y0, z, 1.15, low(x, z) ? 0.8 : 1.25, 1.15, (side ? Math.PI / 2 : 0) + (rng.next() - 0.5) * 0.7);
+      for (const [x, z] of spots(30, 0.43, 0.8).filter(scene('barn', -0.36, -0.47, 1.12, 0.35))) add(once('sunflower', sunflower), WHITE, x, Y0, z, 1.15, low(x, z) ? 0.8 : 1.25, 1.15, (side ? Math.PI / 2 : 0) + (rng.next() - 0.5) * 0.7);
       add(once('pump', pump), WHITE, side ? -0.5 : 0.42, Y0, side ? 0.36 : -0.48, 1.25);
       return true;
     case 'hills': {
       const big: [number, number, number][] = side ? [[-0.5, -0.34, 1.1], [-0.52, 0.32, 0.86]] : [[-0.36, -0.48, 1.1], [0.36, -0.5, 0.86]];
-      big.forEach(([x, z, s], i) => add(once(`mesa${(tile.id + i) % 3}`, () => mesa(11 + ((tile.id + i) % 3) * 5)), WHITE, x, Y0 - 0.01, z, s, s * 0.9, s, rng.next() * 6));
+      const shaft = scene('headframe', 0.4, -0.42, 1.1, -0.35);
+      big.filter(([x, z]) => shaft([x, z])).forEach(([x, z, s], i) => add(once(`mesa${(tile.id + i) % 3}`, () => mesa(11 + ((tile.id + i) % 3) * 5)), WHITE, x, Y0 - 0.01, z, s, s * 0.9, s, rng.next() * 6));
       for (const [x, z] of spots(9, 0.5, 0.76).filter(([x, z]) => (side ? x : z) > -0.2).slice(0, 5)) add(once('cactus', cactus), WHITE, x, Y0, z, low(x, z) ? 0.85 : 1.15, low(x, z) ? 0.7 : 1.15, 1, rng.next() * 6);
       add(decor('bricks'), WHITE, side ? 0.45 : 0.4, Y0, side ? 0.4 : 0.48, 1, 1, 1, 0.5);
       return true;
@@ -155,6 +163,27 @@ export function decorate(tile: Tile, add: Add, spots: Spots, side: boolean): boo
   }
   return false;
 }
+
+// ───────────────────────── Pions ─────────────────────────
+
+/** Piste de terre à la couleur du joueur : deux ornières, de l'herbe au milieu, des piquets au bord. */
+export const trailMesh = (color: string, length: number) =>
+  modelMesh(
+    once(`piste${color}${length.toFixed(3)}`, () => {
+      const k = new Kit();
+      const pale = lightness(color) > 0.6;
+      const rut = pale ? '#b99f78' : shade(color, 0.55);
+      k.add(box(length, 0.07, 0.165, 0.03), shade(color, 0.96), 0, 0.006, 0);
+      for (const z of [-0.042, 0.042]) k.add(box(length - 0.02, 0.012, 0.03, 0.005), rut, 0, 0.038, z);
+      const n = Math.max(3, Math.round(length / 0.13));
+      for (let i = 0; i < n; i++) {
+        const x = (i + 0.5) * (length / n) - length / 2;
+        if (i % 2 === 0) k.add(new THREE.ConeGeometry(0.014, 0.034, 5), '#a9ad4e', x, 0.055, ((i * 7) % 3 - 1) * 0.006);
+        for (const z of [-0.088, 0.088]) k.add(new THREE.CylinderGeometry(0.009, 0.011, 0.085, 6), '#8a5f3c', x, 0.045, z, 0, 0, ((i * 5) % 3 - 1) * 0.08);
+      }
+      return k.merge();
+    }),
+  );
 
 // ───────────────────────── Convoi ─────────────────────────
 

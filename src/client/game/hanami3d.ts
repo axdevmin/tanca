@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Rng } from '../../shared/board';
 import type { Board, HanamiState, Terrain, Tile } from '../../shared/types';
 import { decor, fade, leafTree, mountain, pineTree, puff, turned } from './decor3d';
+import { modelShape, modelsReady } from './models3d';
 import { box, Kit, lightness, modelMesh, shade } from './pieces3d';
 
 const TOP = 0.32;
@@ -240,6 +241,20 @@ const once = (key: string, build: () => THREE.BufferGeometry) => {
 };
 
 export const homeMesh = (kind: 'settlement' | 'city', color: string) => modelMesh(once(`${kind}${color}`, () => (kind === 'city' ? pagoda(color) : house(color))));
+/** Allée de dalles à la couleur du joueur, posées sur un lit de gravier ratissé. */
+export const pathMesh = (color: string, length: number) =>
+  modelMesh(
+    once(`allee${color}${length.toFixed(3)}`, () => {
+      const k = new Kit();
+      const rng = new Rng(7);
+      k.add(box(length, 0.05, 0.16, 0.022), '#efe6d2', 0, 0, 0);
+      for (const z of [-0.082, 0.082]) k.add(box(length, 0.066, 0.018, 0.007), shade(color, 0.62), 0, 0.006, z);
+      const n = Math.max(3, Math.round(length / 0.115));
+      const step = length / n;
+      for (let i = 0; i < n; i++) k.add(box(step * 0.9, 0.034, 0.128, 0.013), shade(color, 0.9 + rng.next() * 0.16), (i + 0.5) * step - length / 2, 0.034, (rng.next() - 0.5) * 0.008, 0, (rng.next() - 0.5) * 0.09);
+      return k.merge();
+    }),
+  );
 export const volcanoMesh = () => modelMesh(once('volcano', volcano));
 export const gateMesh = () => modelMesh(once('gate', gate), false);
 
@@ -255,6 +270,8 @@ const STATION = { x: -0.3, z: -0.52, ry: Math.atan2(0.3, 0.52) };
 const VOLCANO_H = 1.35;
 
 /** `side` : la carte est vue de côté (écran en largeur), le devant des cases est alors vers les x. */
+const SCENES: Partial<Record<Terrain, string>> = { forest: 'gates', mountains: 'shrine', fields: 'farm', pasture: 'pond', hills: 'kilns' };
+
 export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false) {
   const rng = new Rng(500 + tile.id * 37);
   // Six coins libres : rien ne pousse là où le rail peut passer, ni dans la gare.
@@ -265,6 +282,9 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
       const [x, z] = at(c + (rng.next() - 0.5) * spread, r);
       // Vu de côté, un coin est juste devant le numéro : rien n'y dépasse.
       if (side && c === 0 && !tile.volcano) return front(x * 1.12, z);
+      // Un coin du fond porte la scène du terrain : portiques, sanctuaire, ferme, bassin ou four de potier.
+      const place = SCENES[tile.terrain];
+      if (place && i === (side ? 3 : corners.length - 1) && modelsReady('hanami')) return void add(modelShape('hanami', place), WHITE, x * 1.04, Y0, z * 1.04, 1.3, 1.3, 1.3, (side ? Math.PI / 2 : -0.35) + (place === 'farm' ? 0.7 : place === 'gates' ? 0.35 : 0));
       f(x, z, i);
     });
   const front = (x: number, z: number) => {
@@ -313,7 +333,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
       break;
     case 'fields':
       each((x, z, i) => {
-        if (i === 1) {
+        if (i === 1 && !modelsReady('hanami')) {
           const home = add(decor('hamlet'), WHITE, x, Y0, z, 1, 1, 1, -0.3);
           home.updateMatrix();
           return;
@@ -336,7 +356,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
       break;
     case 'hills':
       each((x, z, i) => {
-        if (i === 3) return void add(decor('kiln'), WHITE, x, Y0, z, 0.95);
+        if (i === 3 && !modelsReady('hanami')) return void add(decor('kiln'), WHITE, x, Y0, z, 0.95);
         if (i === 1 || i === 2) return void add(decor('bricks'), WHITE, x, Y0, z, 1, 1, 1, rng.next() * 3);
         tree(leafTree(rng.pick(['#d4502f', '#e0762f', '#c23f34'])), x, z, 1.35 * tall(z));
         tree(leafTree('#e49a3a'), x * 1.24, z * 1.18, 0.95 * tall(z));

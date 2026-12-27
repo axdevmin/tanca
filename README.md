@@ -46,8 +46,8 @@ L'identité visuelle et ses règles sont décrites dans [DESIGN.md](DESIGN.md), 
 | --- | --- |
 | `src/shared/` | Règles du jeu, extensions, bots, résumé d'absence : code pur, sans réseau ni affichage. |
 | `src/server/` | API, temps réel, délais, base de données, notifications. |
-| `src/client/` | Interface React ; `game/` contient le plateau et ses modèles 3D, tous écrits en code. |
-| `scripts/` | Rendu des illustrations et du logo à partir de ces modèles. |
+| `src/client/` | Interface React ; `game/` contient le plateau et ses modèles 3D, tous écrits en code. `public/models/` : les pions, produits par `scripts/modeles/`. |
+| `scripts/` | Rendu des illustrations et du logo à partir de ces modèles. `modeles/` fabrique les pions avec Blender (utile seulement pour les modifier). |
 | `tests/` | Tests des règles et du serveur. |
 
 Le moteur décrit le plateau comme un graphe (cases, sommets, arêtes, ports) généré à la création de la partie.

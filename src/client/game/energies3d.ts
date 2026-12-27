@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import { fade, turned } from './decor3d';
+import { markOf, model, modelsReady } from './models3d';
 import { box, Kit, lightness, modelMesh, shade } from './pieces3d';
 
 const STONE = '#a7a59d';
@@ -15,73 +16,44 @@ const once = (key: string, build: () => THREE.BufferGeometry) => {
   if (!g) cache.set(key, (g = build()));
   return g;
 };
-/** Bandes de couleur : le blanc se fond dans l'acier, on l'assombrit un peu. */
-const band = (color: string) => (lightness(color) > 0.6 ? '#cfc6b2' : color);
+const FILE = 'energies';
 
 /** Haut de la cheminée, d'où part la fumée. */
-export const COAL_FLUE = [0.075, 0.44, -0.03] as const;
+export const coalFlue = () => (modelsReady(FILE) ? markOf(FILE, 'coal', 'flue') : new THREE.Vector3(0.1, 0.5, -0.06));
 
-function coal(color: string) {
-  const k = new Kit();
-  k.add(box(0.31, 0.03, 0.24, 0.01), STONE, 0, 0.015, 0);
-  k.add(box(0.17, 0.13, 0.18, 0.012), BRICK, -0.055, 0.09, 0);
-  // Toit en dents de scie, à la couleur du joueur.
-  const tooth = new THREE.ExtrudeGeometry(new THREE.Shape([[0, 0], [0.062, 0], [0, 0.055]].map(([x, y]) => new THREE.Vector2(x, y))), { depth: 0.2, bevelEnabled: false });
-  for (const x of [-0.15, -0.087, -0.024]) k.add(tooth, x < -0.1 ? color : shade(color, 0.86), x, 0.152, -0.1);
-  k.add(turned([[0.042, 0], [0.034, 0.16], [0.028, 0.4], [0.033, 0.405], [0.033, 0.425], [0.02, 0.425]], 14), fade(shade(BRICK, 0.75), BRICK, 0, 0.3), COAL_FLUE[0], 0.03, COAL_FLUE[2]);
-  for (const y of [0.3, 0.37]) k.add(new THREE.CylinderGeometry(0.0335, 0.0345, 0.03, 14), band(color), COAL_FLUE[0], 0.03 + y, COAL_FLUE[2]);
-  // Bouche du four, et le tas de charbon devant.
-  k.add(box(0.05, 0.055, 0.02, 0.008), '#3c2f2b', -0.055, 0.06, 0.09);
-  k.add(box(0.034, 0.034, 0.024, 0.006), GLOW, -0.055, 0.054, 0.091);
-  for (const [x, z, r] of [[0.08, 0.075, 0.034], [0.115, 0.05, 0.027], [0.05, 0.09, 0.022], [0.092, 0.098, 0.02]]) k.add(new THREE.IcosahedronGeometry(r, 0), r > 0.03 ? '#2f2c31' : '#45414a', x, 0.032, z, x * 9, z * 7);
-  return k.merge();
-}
+export const coalMesh = (color: string) => model(FILE, 'coal', color);
 
-const HUB = 0.5;
-function mast(color: string) {
-  const k = new Kit();
-  k.add(new THREE.CylinderGeometry(0.062, 0.075, 0.03, 14), STONE, 0, 0.015, 0);
-  k.add(turned([[0.032, 0], [0.023, 0.2], [0.016, HUB - 0.03]], 12), STEEL, 0, 0.02, 0);
-  for (const y of [0.09, 0.15]) k.add(new THREE.CylinderGeometry(0.0315 - y * 0.03, 0.033 - y * 0.03, 0.035, 12), band(color), 0, y, 0);
-  k.add(box(0.05, 0.046, 0.11, 0.018), band(color), 0, HUB, -0.012);
-  return k.merge();
-}
-function rotor(color: string) {
-  const k = new Kit();
-  k.add(new THREE.SphereGeometry(0.023, 12, 8), band(color), 0, 0, 0.008);
-  const blade = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.012, 0.012], [0.017, 0.035], [0.012, 0.2], [0.001, 0.25], [-0.008, 0.2]].map(([x, y]) => new THREE.Vector2(x, y))), { depth: 0.008, bevelEnabled: false });
-  const tip = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.0085, 0.196], [0.0125, 0.196], [0.0015, 0.252]].map(([x, y]) => new THREE.Vector2(x, y))), { depth: 0.011, bevelEnabled: false });
-  for (let i = 0; i < 3; i++) {
-    k.add(blade, STEEL, 0, 0, 0, 0, 0, (i * Math.PI * 2) / 3);
-    k.add(tip, band(color), 0, 0, -0.0015, 0, 0, (i * Math.PI * 2) / 3);
-  }
-  return k.merge();
-}
+/** Panneaux solaires : ils se posent sur le toit de la construction, dans le même repère qu'elle. */
+export const roofMesh = (kind: 'settlement' | 'city', color: string) => model(FILE, `${kind}-sun`, color);
 
-function panels(color: string) {
-  const k = new Kit();
-  k.add(box(0.36, 0.022, 0.27, 0.01), '#9fb375', 0, 0.011, 0);
-  for (const z of [-0.075, 0.062]) {
-    for (const x of [-0.12, 0.12]) k.add(new THREE.CylinderGeometry(0.008, 0.008, 0.1, 6), '#8a8f94', x, 0.06, z - 0.03);
-    k.add(box(0.335, 0.016, 0.125, 0.005), band(color), 0, 0.09, z, 0.62);
-    for (let i = 0; i < 4; i++) k.add(box(0.07, 0.006, 0.103, 0.002), i % 2 ? '#24518f' : '#2f66ab', -0.117 + i * 0.078, 0.0985, z + 0.0068, 0.62);
-  }
-  return k.merge();
-}
-
-export function coalMesh(color: string) {
-  return modelMesh(once(`coal${color}`, () => coal(color)));
-}
-/** Vent près de la mer, soleil dans les terres : même règle, deux images. */
-export function cleanMesh(color: string, wind: boolean) {
-  if (!wind) return modelMesh(once(`sun${color}`, () => panels(color)));
+export function windMesh(color: string) {
   const g = new THREE.Group();
-  const blades = modelMesh(once(`rotor${color}`, () => rotor(color)));
-  blades.position.set(0, HUB, 0.05);
-  g.add(modelMesh(once(`mast${color}`, () => mast(color))), blades);
+  const blades = model(FILE, 'rotor', color);
+  blades.position.copy(markOf(FILE, 'mast', 'hub'));
+  g.add(model(FILE, 'mast', color), blades);
   g.userData.rotor = blades;
   return g;
 }
+
+/** Rue de quartier : chaussée à la couleur du joueur, bordures claires, tirets blancs et un lampadaire. */
+export const streetMesh = (color: string, length: number) =>
+  modelMesh(
+    once(`rue${color}${length.toFixed(3)}`, () => {
+      const k = new Kit();
+      const pale = lightness(color) > 0.6;
+      const kerb = pale ? '#8f9aa3' : '#f4efe2';
+      k.add(box(length, 0.075, 0.15, 0.02), shade(color, 0.98), 0, 0.008, 0);
+      for (const z of [-0.079, 0.079]) k.add(box(length, 0.09, 0.022, 0.008), kerb, 0, 0.012, z);
+      const n = Math.max(2, Math.round(length / 0.17));
+      for (let i = 0; i < n; i++) k.add(box((length / n) * 0.5, 0.008, 0.02, 0.003), pale ? '#6c7780' : '#fffaf0', (i + 0.5) * (length / n) - length / 2, 0.047, 0);
+      // Un lampadaire au milieu, penché sur la chaussée.
+      const post = '#4b5660';
+      k.add(new THREE.CylinderGeometry(0.007, 0.01, 0.2, 7), post, 0, 0.12, -0.085);
+      k.add(box(0.014, 0.012, 0.07, 0.004), post, 0, 0.22, -0.058);
+      k.add(new THREE.SphereGeometry(0.017, 8, 6), '#ffe9a3', 0, 0.21, -0.03);
+      return k.merge();
+    }),
+  );
 
 // ───────────────────────── Décor ─────────────────────────
 

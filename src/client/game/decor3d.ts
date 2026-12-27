@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../shared/board';
-import { box, Kit, shade, type Paint } from './pieces3d';
+import { box, Kit, shade, soften, type Paint } from './pieces3d';
 
 const TIMBER = '#7a5238';
 const STONE = '#a59c8e';
@@ -445,7 +445,7 @@ const MODELS = { tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, mi
 
 const once = (key: string, build: () => THREE.BufferGeometry) => {
   let g = cache.get(key);
-  if (!g) cache.set(key, (g = build()));
+  if (!g) cache.set(key, (g = soften(build())));
   return g;
 };
 

@@ -15,11 +15,11 @@ export const inCrossing = () => skin === 'crossing';
 
 const HANAMI_TERRAIN: Partial<Record<Terrain, string>> = { forest: 'Bambouseraie', fields: 'Rizière', hills: 'Vallée d’argile', mountains: 'Pic enneigé' };
 /** Images propres à Hanami ; les autres sont celles du jeu classique. */
-const HANAMI_ART = new Set(['wheat', 'settlement', 'city', 'rail', 'volcano']);
+const HANAMI_ART = new Set(['wheat', 'settlement', 'city', 'road', 'rail', 'volcano']);
 
 const CROSSING_TERRAIN: Partial<Record<Terrain, string>> = { forest: 'Bois de trembles', pasture: 'Prairie', fields: 'Champ de tournesols', hills: 'Roches rouges', desert: 'Terres sèches' };
-const CROSSING_ART = new Set(['convoy', 'arch', 'town']);
-const ENERGY_ART = new Set(['coal', 'wind', 'power', 'smog']);
+const CROSSING_ART = new Set(['settlement', 'city', 'road', 'convoy', 'arch', 'town']);
+const ENERGY_ART = new Set(['settlement', 'city', 'road', 'coal', 'wind', 'power', 'smog']);
 
 export const label = (r: Card) => resLabel({ [skin ?? 'base']: true }, r);
 export const terrainLabel = (t: Tile) =>

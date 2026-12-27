@@ -14,9 +14,11 @@ import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boat
 import { decor, HAMLET_FLUE, MILL_HUB, leafTree, mountain, pineTree } from './decor3d';
 import { asteroids, blackHole, deadStar, domeMesh, flame, groundGlow, heavens, laneDots, laneLines, nebula, PLANET_R, planetMesh, rocketMesh, saucerMesh, siteRing, SKY, stationMesh, trailPuff, wormholeMesh } from './space3d';
 import { Rng } from '../../shared/board';
-import { decorate as decorateSpring, gateMesh, homeMesh, loopMesh, Petals, SPA_TINT, SPRING_TINTS, stationMesh as gareMesh, trackMesh, Train, Volcano } from './hanami3d';
-import { cleanMesh, COAL_FLUE, coalMesh, lighthouseMesh, oldPlant } from './energies3d';
-import { archMesh, decorate as decoratePlains, DUST, pennant, PLAINS_TINTS, Tumbleweeds, wagonMesh } from './crossing3d';
+import { decorate as decorateSpring, gateMesh, homeMesh, loopMesh, pathMesh, Petals, SPA_TINT, SPRING_TINTS, stationMesh as gareMesh, trackMesh, Train, Volcano } from './hanami3d';
+import { coalFlue, coalMesh, lighthouseMesh, oldPlant, roofMesh, streetMesh, windMesh } from './energies3d';
+import { loadModels, markOf, model, modelShape, modelsReady, packOf } from './models3d';
+import { moodOf, SUMMER, waterOf, type Mood } from './moods';
+import { archMesh, trailMesh, decorate as decoratePlains, DUST, pennant, PLAINS_TINTS, Tumbleweeds, wagonMesh } from './crossing3d';
 import { eastShore } from '../../shared/crossing';
 import { slopes } from '../../shared/hanami';
 import { SMOG_MAX } from '../../shared/energies';
@@ -527,6 +529,7 @@ export class BoardView {
   private seaUniforms = {
     uTime: { value: 0 },
     uSpan: { value: 20 },
+    uWater: { value: waterOf(SUMMER) },
     uCentre: { value: new THREE.Vector2() },
     uCoast: { value: new THREE.DataTexture(new Uint16Array(SEA_TEX * SEA_TEX), SEA_TEX, SEA_TEX, THREE.RedFormat, THREE.HalfFloatType) },
   };
@@ -826,6 +829,23 @@ export class BoardView {
 
   // ───────────────────── Décor ─────────────────────
 
+  /** Lumière, eau et oiseaux du mode affiché. */
+  private mood: Mood = SUMMER;
+  private setMood(m: Mood) {
+    if (m === this.mood || this.space) return;
+    this.mood = m;
+    this.sky.color.set(m.sky);
+    this.sky.groundColor.set(m.bounce);
+    this.sky.intensity = m.skyPower;
+    this.sun.color.set(m.sun);
+    this.sun.intensity = m.sunPower;
+    this.sun.position.set(...m.sunAt);
+    this.seaUniforms.uWater.value = waterOf(m);
+    this.renderer.setClearColor(m.far);
+    this.scene.fog?.color.set(m.far);
+    this.gulls.dress(m.birds);
+  }
+
   private buildEnvironment() {
     if (this.space) this.sky = new THREE.HemisphereLight('#eef0ff', '#8a6fd0', 1.75);
     // Plein jour : un soleil franc, et le bleu du ciel dans les ombres.
@@ -888,13 +908,13 @@ export class BoardView {
   private paintedSea() {
     const m = new THREE.MeshLambertMaterial({ color: '#ffffff' });
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uSea: this.uSea, uSpan: this.seaUniforms.uSpan, uCentre: this.seaUniforms.uCentre });
+      Object.assign(sh.uniforms, { uSea: this.uSea, uSpan: this.seaUniforms.uSpan, uCentre: this.seaUniforms.uCentre, uWater: this.seaUniforms.uWater });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position.xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;\nuniform float uSpan;\nuniform vec2 uCentre;\nuniform sampler2D uSea;').replace(
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;\nuniform float uSpan;\nuniform vec2 uCentre;\nuniform vec3 uWater[4];\nuniform sampler2D uSea;').replace(
         '#include <color_fragment>',
         `vec2 at = (vSea - uCentre) / (uSpan * ${SEA_BAKE.toFixed(2)});
         vec3 painted = texture2D(uSea, at + 0.5).rgb;
-        diffuseColor.rgb = mix(painted * painted, vec3(0.013, 0.24, 0.333), smoothstep(0.38, 0.5, max(abs(at.x), abs(at.y))));`,
+        diffuseColor.rgb = mix(painted * painted, (uWater[2] + uWater[3]) * 0.5, smoothstep(0.38, 0.5, max(abs(at.x), abs(at.y))));`,
       );
     };
     return m;
@@ -908,7 +928,7 @@ export class BoardView {
     const quad = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
-        uniforms: { uCoast: this.seaUniforms.uCoast, uSpan: this.seaUniforms.uSpan, uCentre: this.seaUniforms.uCentre },
+        uniforms: { uCoast: this.seaUniforms.uCoast, uSpan: this.seaUniforms.uSpan, uCentre: this.seaUniforms.uCentre, uWater: this.seaUniforms.uWater },
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
         // La racine garde de la finesse dans les bleus sombres, sur 8 bits.
         fragmentShader: `varying vec2 vUv; uniform sampler2D uCoast; uniform float uSpan; uniform vec2 uCentre; ${SEA_GLSL}
@@ -1111,10 +1131,11 @@ export class BoardView {
       // Entrée en scène : les cases montent de la mer l'une après l'autre.
       const delay = i * 35;
       obj.group.position.y = -1.2;
+      const tiles = this.tiles;
       this.tween(
         650,
         (k) => {
-          obj.group.position.y = -1.2 + 1.2 * easeOutBack(k);
+          tiles[i].group.position.y = -1.2 + 1.2 * easeOutBack(k);
         },
         undefined,
         delay,
@@ -1130,7 +1151,7 @@ export class BoardView {
     if (this.space) return this.buildPlanet(id, terrain, num, pirates);
     const tile = this.board!.tiles[id];
     const spring = !!this.view?.hanami;
-    const pal = (spring && (tile.spring ? SPA_TINT : SPRING_TINTS[terrain])) || (this.view?.crossing && PLAINS_TINTS[terrain]) || PALETTE[terrain];
+    const pal = (spring && (tile.spring ? SPA_TINT : SPRING_TINTS[terrain])) || (this.view?.crossing && PLAINS_TINTS[terrain]) || this.mood.tints?.[terrain] || PALETTE[terrain];
     const group = new THREE.Group();
     const lift = new THREE.Group();
     group.add(lift);
@@ -1144,7 +1165,7 @@ export class BoardView {
       return { group, lift, top, token: null, mist: null, sails: null, flues: [], hover: 0, liftTarget: 0 };
     }
 
-    const sand = new THREE.Mesh(GEO.beach, mat('#f2dfae', { flatShading: false }));
+    const sand = new THREE.Mesh(GEO.beach, mat(this.mood.sand, { flatShading: false }));
     sand.position.y = -0.08;
     sand.receiveShadow = true;
     group.add(sand);
@@ -1252,10 +1273,20 @@ export class BoardView {
     }
     if (this.view?.crossing && decoratePlains(this.board!.tiles[id], add, spots, this.side)) return;
     const y0 = TOP + 0.015;
+    // Énergies : ferme, tracteur, pelleteuse et pylônes, au lieu des moulins et des chaumières.
+    const modern = !!this.view?.energy && modelsReady('energies');
+    const pack = this.view && !this.space ? packOf(this.view) : '';
+    const rich = modelsReady(pack);
+    const plains = !!this.view?.crossing;
+    const scene = (name: string, x: number, z: number, s: number, ry: number) => add(modelShape(pack, name), WHITE, x, y0, z, s, s, s, ry + (plains && this.side ? Math.PI / 2 : 0));
     switch (terrain) {
       case 'forest': {
         const greens = ['#35703c', '#437f42', '#2d6338', '#558d45', '#3d783a'];
+        // Une clairière au fond : abri de bûcherons, ou tour de guet.
+        const [cx, cz] = [0.36 * (rng.next() < 0.5 ? -1 : 1), -0.44];
+        if (rich) scene(modern ? 'lookout' : 'lumber', cx, cz, 1.2, cx < 0 ? 0.3 : -0.3);
         for (const [x, z] of spots(14, 0.5, 0.76)) {
+          if (rich && Math.hypot(x - cx, z - cz) < 0.25) continue;
           // Les plus hauts au fond, pour ne pas masquer le jeton.
           const s = (z > 0.3 ? 0.62 : 0.88) + rng.next() * 0.36;
           if (rng.next() < 0.82) {
@@ -1267,6 +1298,7 @@ export class BoardView {
           }
         }
         // Un petit tas de bûches, devant.
+        if (rich) break;
         const lx = 0.3 * (rng.next() < 0.5 ? -1 : 1);
         for (const [dx, dy] of [[-0.028, 0], [0.028, 0], [0, 0.046]]) add(decor('log'), WHITE, lx + dx, y0 + 0.026 + dy, 0.62).rotation.x = Math.PI / 2;
         break;
@@ -1274,18 +1306,21 @@ export class BoardView {
       case 'pasture': {
         for (const [x, z] of spots(7, 0.45, 0.72)) add(decor('tuft'), rng.pick(['#9cc25f', '#aed06f', '#8db553']), x, y0 - 0.005, z, 0.8 + rng.next() * 0.6, 1, 1, rng.next() * 3);
         for (const [x, z] of spots(10, 0.42, 0.74).filter(([, z]) => z < 0.4)) add(decor('flower'), rng.pick(['#fff6dc', '#f7d35e', '#f0a08c']), x, y0 + 0.018, z);
-        add(decor('bush'), WHITE, 0, y0, -0.42);
+        if (!rich || modern || plains) add(decor('bush'), WHITE, 0, y0, -0.42);
         {
           // Le hameau du logo : deux maisons, un ruisseau et son petit pont.
           const side = rng.next() < 0.5 ? -1 : 1;
           const water = (geo: THREE.BufferGeometry, color: string) => add(geo, color, 0, y0 - 0.002, 0);
           water(DECO.bank, '#d8c48c');
           water(DECO.stream, '#3fa0b4');
-          for (const [hx, hz, hs, hr] of [[0.47 * side, -0.4, 1.15, -0.35 * side], [0.17 * side, -0.6, 0.95, 0.12 * side]]) {
+          if (rich && plains) scene('ranch', this.side ? -0.44 : 0.3 * side, this.side ? 0.3 * side : -0.45, 1.25, -0.2 * side);
+          else if (modern) add(modelShape('energies', 'barn'), WHITE, 0.36 * side, y0, -0.46, 1.25, 1.25, 1.25, -0.3 * side);
+          else for (const [hx, hz, hs, hr] of [[0.47 * side, -0.4, 1.15, -0.35 * side], [0.17 * side, -0.6, 0.95, 0.12 * side]]) {
             const house = add(decor('hamlet'), WHITE, hx, y0, hz, hs * 0.84, hs * 0.84, hs * 0.84, hr);
             house.updateMatrix();
             (parent.userData.flues ??= []).push(new THREE.Vector3(...HAMLET_FLUE).applyMatrix4(house.matrix));
           }
+          if (rich && !modern && !plains) scene('well', -0.38 * side, -0.46, 1.1, 0.3);
           const bx = -0.12;
           const bz = 0.53 + Math.sin(-0.12 * 5.2) * 0.045;
           add(decor('bridge'), WHITE, bx, y0, bz);
@@ -1312,7 +1347,7 @@ export class BoardView {
             if (Math.abs(z) > 0.7 || Math.abs(x) * 0.866 + Math.abs(z) * 0.5 > 0.7) continue;
             if (Math.hypot(x, z) < 0.4 || Math.hypot(x - mx, z - mz) < 0.16) continue;
             const h = 0.8 + rng.next() * 0.45;
-            const sheaf = new THREE.Mesh(decor('wheat'), mat(rng.pick(['#f8d15c', '#f2bf42', '#e5aa33', '#fbdf80'])));
+            const sheaf = new THREE.Mesh(decor('wheat'), mat(modern && i % 3 === 0 ? rng.pick(['#86b84c', '#97c459']) : rng.pick(modern ? ['#ffe04a', '#f7d233', '#ffeb7a'] : ['#f8d15c', '#f2bf42', '#e5aa33', '#fbdf80'])));
             sheaf.position.set(x, y0 - 0.004, z);
             sheaf.scale.set(1, h, 1);
             sheaf.rotation.y = rng.next() * 3;
@@ -1321,8 +1356,9 @@ export class BoardView {
         }
         parent.add(rows);
         // Le moulin : corps chaulé et toit rouge, comme les maisons du logo.
-        add(decor('mill'), WHITE, mx, y0, mz);
-        {
+        if (modern) add(modelShape('energies', 'tractor'), WHITE, mx, y0, mz, 1.7, 1.7, 1.7, ang);
+        else {
+          add(decor('mill'), WHITE, mx, y0, mz);
           const sails = new THREE.Mesh(decor('millSails'), BAKED);
           sails.position.set(mx + MILL_HUB[0], y0 + MILL_HUB[1], mz + MILL_HUB[2]);
           sails.userData.spin = 0.35 + rng.next() * 0.2;
@@ -1341,7 +1377,9 @@ export class BoardView {
         add(decor('quarry'), WHITE, qx, y0 - 0.01, qz, 1, 1, 0.88);
         // Le four à briques et sa bouche de feu.
         const kx = qx > 0 ? -0.46 : 0.46;
-        add(decor('kiln'), WHITE, kx, y0, -0.36);
+        if (modern) add(modelShape('energies', 'digger'), WHITE, kx, y0, -0.36, 1.5, 1.5, 1.5, kx > 0 ? Math.PI - 0.4 : 0.4);
+        else if (rich) scene('brickyard', kx * 0.96, -0.36, 1.12, kx > 0 ? -0.3 : 0.3);
+        else add(decor('kiln'), WHITE, kx, y0, -0.36);
         for (const [x, z] of spots(3, 0.45, 0.7).filter(([x, z]) => Math.hypot(x - qx, z - qz) > 0.34 && Math.hypot(x - kx, z + 0.36) > 0.22)) {
           add(decor('bricks'), WHITE, x, y0, z, 1, 1, 1, rng.next() * Math.PI);
         }
@@ -1357,6 +1395,15 @@ export class BoardView {
         ];
         for (const [i, [x, z, sc]] of peaks.entries()) {
           const ry = rng.next() * Math.PI;
+          if (modern && i === 2) {
+            add(modelShape('energies', 'pylon'), WHITE, 0.58, y0, -0.08, 1.35, 1.35, 1.35, 0.4);
+            continue;
+          }
+          // Une galerie de mine à flanc de montagne, ou un canal de lavage de l'or.
+          if (rich && !modern && i === (plains && this.side ? 3 : 2)) {
+            scene(plains ? 'flume' : 'mine', x * 0.92, z - (plains && this.side ? 0 : 0.06), plains ? 1 : 1.05, plains ? 0 : -0.35);
+            continue;
+          }
           add(mountain(i % 3), WHITE, x, y0 - 0.02, z, sc, sc, sc, ry);
         }
         for (const [x, z] of spots(6, 0.52, 0.74).filter(([, z]) => z > -0.2)) {
@@ -1454,16 +1501,48 @@ export class BoardView {
 
   // ───────────────────── Pièces ─────────────────────
 
+  /** Pions modelés du mode : tant qu'ils ne sont pas là, on attend pour montrer les pièces. */
+  private models: 'none' | 'waiting' | 'ready' | 'failed' = 'none';
+  private fetchModels(view: GameView) {
+    const file = packOf(view);
+    if (this.models !== 'none') return;
+    if (modelsReady(file)) return void (this.models = 'ready');
+    this.models = 'waiting';
+    void loadModels(file).then((ok) => {
+      this.models = ok ? 'ready' : 'failed';
+      this.bornAt = performance.now();
+      if (ok && !this.space) this.redecorate();
+      if (this.view) this.sync(this.view);
+    });
+  }
+
+  /** Les modèles du décor arrivent après les cases : on les remplace sur place, même si elles montent encore de la mer. */
+  private redecorate() {
+    if (!this.board) return;
+    this.board.tiles.forEach((t, i) => {
+      if (t.terrain === 'sea' || !this.tiles[i]) return;
+      const old = this.tiles[i].group;
+      const obj = this.buildTile(t.id, t.terrain, t.number, t.pirates);
+      obj.group.position.copy(old.position);
+      this.world.remove(old);
+      this.world.add(obj.group);
+      this.tiles[i] = obj;
+    });
+    this.weather = '';
+  }
 
   sync(view: GameView) {
     this.stir();
     this.view = view;
+    this.setMood(moodOf(view));
+    this.fetchModels(view);
     this.setBoard(view.board);
     this.colors = view.players.map((p) => p.color);
     const board = view.board;
     const seen = new Set<string>();
 
-    for (const [eid, owner] of Object.entries(view.roads)) {
+    const ready = this.models !== 'waiting';
+    for (const [eid, owner] of Object.entries(ready ? view.roads : {})) {
       const e = board.edges[Number(eid)];
       const [ga, gb] = [this.roadGap(view, e.a), this.roadGap(view, e.b)];
       const base = `r${eid}:${owner}`;
@@ -1480,7 +1559,7 @@ export class BoardView {
       if (this.pieceKeys.has(key)) continue;
       this.addPiece(key, this.makeShip(Number(eid), this.colors[owner]));
     }
-    for (const [vid, b] of Object.entries(view.buildings)) {
+    for (const [vid, b] of Object.entries(ready ? view.buildings : {})) {
       const key = `${b.kind}${vid}:${b.owner}`;
       seen.add(key);
       if (this.pieceKeys.has(key)) continue;
@@ -1489,8 +1568,8 @@ export class BoardView {
     if (view.ck) this.syncCk(view, seen);
     if (view.space) this.syncFleet(view, seen);
     if (view.hanami) this.syncSpring(view, seen);
-    if (view.energy) this.syncEnergy(view, seen);
-    if (view.crossing) this.syncCrossing(view, seen);
+    if (view.energy && ready) this.syncEnergy(view, seen);
+    if (view.crossing && ready) this.syncCrossing(view, seen);
     for (const [key, obj] of this.pieceKeys) {
       if (!seen.has(key)) {
         this.pieces.remove(obj);
@@ -1851,19 +1930,32 @@ export class BoardView {
     const flues: THREE.Vector3[] = [];
     for (const [vid, plant] of Object.entries(e.plants)) {
       const v = board.vertices[Number(vid)];
-      const key = `p${vid}:${plant.kind}:${plant.owner}`;
+      // Loin de la mer, une centrale propre est un toit solaire : elle suit la construction qui la porte.
+      const roof = plant.kind === 'clean' && v.tiles.every((t) => board.tiles[t].terrain !== 'sea') && v.tiles.length > 2 ? view.buildings[Number(vid)]?.kind : undefined;
+      const key = `p${vid}:${plant.kind}:${plant.owner}${view.buildings[Number(vid)]?.kind ?? ''}`;
       seen.add(key);
+      if (roof) {
+        if (this.pieceKeys.has(key)) continue;
+        const cells = roofMesh(roof, this.colors[plant.owner]);
+        cells.renderOrder = 1.6;
+        cells.position.set(v.x, TOP, v.y);
+        cells.rotation.y = this.yawOf(roof);
+        cells.scale.setScalar(this.sizeOf(roof));
+        this.addPiece(key, cells);
+        continue;
+      }
       // À côté de la maison, sinon derrière elle : jamais devant, et toujours sur la terre.
       const around = v.tiles.map((t) => board.tiles[t]).filter((t) => t.terrain !== 'sea');
       const rank = (t: { x: number; y: number }) => (Math.abs(t.y - v.y) < 0.1 ? 0 : t.y < v.y ? 1 : 2);
       const to = around.sort((a, b) => rank(a) - rank(b))[0];
       const d = Math.hypot(to.x - v.x, to.y - v.y);
-      const at = new THREE.Vector3(v.x + ((to.x - v.x) / d) * 0.46, TOP + 0.01, v.y + ((to.y - v.y) / d) * 0.46 + 0.04);
-      if (plant.kind === 'coal') flues.push(new THREE.Vector3(...COAL_FLUE).multiplyScalar(PLANT).add(at));
+      const off = view.buildings[Number(vid)]?.kind === 'city' ? 0.56 : 0.5;
+      const at = new THREE.Vector3(v.x + ((to.x - v.x) / d) * off, TOP + 0.01, v.y + ((to.y - v.y) / d) * off + 0.04);
+      if (plant.kind === 'coal') flues.push(coalFlue().multiplyScalar(PLANT).add(at));
       if (this.pieceKeys.has(key)) continue;
       const color = this.colors[plant.owner];
       const g = new THREE.Group();
-      g.add(plant.kind === 'coal' ? coalMesh(color) : cleanMesh(color, around.length < 3));
+      g.add(plant.kind === 'coal' ? coalMesh(color) : windMesh(color));
       g.userData.rotor = g.children[0].userData.rotor;
       outline(g, color);
       g.userData.faces = true;
@@ -1893,23 +1985,25 @@ export class BoardView {
     this.haze = goal;
     this.tween(1200, (k) => {
       const h = from + (goal - from) * k;
-      this.sun.color.set('#fff0d2').lerp(new THREE.Color('#e9a96a'), h * 0.8);
-      this.sun.intensity = 2.75 - h * 0.85;
-      this.sky.color.set('#e9f6ff').lerp(new THREE.Color('#cbb8a4'), h);
-      this.sky.intensity = 1.7 - h * 0.35;
+      this.sun.color.set(this.mood.sun).lerp(new THREE.Color('#e9a96a'), h * 0.8);
+      this.sun.intensity = this.mood.sunPower - h * 0.85;
+      this.sky.color.set(this.mood.sky).lerp(new THREE.Color('#cbb8a4'), h);
+      this.sky.intensity = this.mood.skyPower - h * 0.35;
     });
   }
 
   private lightFires(view: GameView) {
     if (this.space) return;
-    const key = this.boardKey + Object.entries(view.buildings).map(([v, b]) => v + b.kind).join();
+    const key = this.models + this.side + this.boardKey + Object.entries(view.buildings).map(([v, b]) => v + b.kind).join();
     if (key === this.flueKey) return;
     this.flueKey = key;
     const flues = this.tiles.flatMap((o, i) => o.flues.map((f) => f.clone().add(new THREE.Vector3(view.board.tiles[i].x, 0, view.board.tiles[i].y))));
     for (const [vid, b] of Object.entries(view.buildings)) {
       const v = view.board.vertices[Number(vid)];
-      const home = b.kind === 'settlement';
-      flues.push(new THREE.Vector3(...FLUES[b.kind]).multiplyScalar(BUILDING_SCALE[b.kind] * PIECE).applyAxisAngle(new THREE.Vector3(0, 1, 0), home ? -0.55 : 0).add(new THREE.Vector3(v.x, TOP, v.y)));
+      // Ni la maison solaire ni la maison de thé n'ont de cheminée.
+      if (view.energy || view.hanami) continue;
+      const flue = this.models === 'ready' ? markOf(packOf(view), b.kind, 'flue') : new THREE.Vector3(...FLUES[b.kind]);
+      flues.push(flue.multiplyScalar(this.sizeOf(b.kind)).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yawOf(b.kind)).add(new THREE.Vector3(v.x, TOP, v.y)));
     }
     this.smoke.setFlues(flues);
   }
@@ -2070,10 +2164,12 @@ export class BoardView {
     const [ga, gb] = [this.roadGap(view, e.a), this.roadGap(view, e.b)];
     const a = view.board.vertices[e.a];
     const b = view.board.vertices[e.b];
-    const m = roadMesh(color, 1 - ga - gb);
+    const m = this.view?.crossing ? trailMesh(color, 1 - ga - gb) : this.view?.energy ? streetMesh(color, 1 - ga - gb) : this.view?.hanami ? pathMesh(color, 1 - ga - gb) : roadMesh(color, 1 - ga - gb);
     const mid = (1 + ga - gb) / 2;
     m.position.set(a.x + (b.x - a.x) * mid, TOP + 0.05, a.y + (b.y - a.y) * mid);
     m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+    // Le lampadaire d'une rue se tient du côté du fond.
+    if (this.view?.energy && Math.cos(m.rotation.y) < -0.01) m.rotation.y += Math.PI;
     m.scale.set(1, 1.15, 1.3);
     // Dessinée avant les bâtiments : leur liseré se détache sur elle.
     outline(m, color, 0.4);
@@ -2094,15 +2190,25 @@ export class BoardView {
     return boat;
   }
 
+  private yawOf(kind: 'settlement' | 'city') {
+    if (this.view?.crossing) return (kind === 'city' ? -0.1 : -0.42) + (this.side ? Math.PI / 2 : 0);
+    const turn = (this.view?.hanami || this.view?.crossing) && this.side ? Math.PI / 2 : 0;
+    if (this.view?.energy) return kind === 'city' ? -0.12 : -0.38;
+    return (kind === 'settlement' && !this.space ? -0.55 : 0) + turn;
+  }
+  private sizeOf(kind: 'settlement' | 'city') {
+    return (this.view?.hanami ? 1.22 : this.space ? (kind === 'city' ? 1.2 : 1.4) : BUILDING_SCALE[kind]) * (this.space ? 1 : PIECE);
+  }
+
   private makeBuilding(vertex: number, kind: 'settlement' | 'city', color: string) {
     const v = this.board!.vertices[vertex];
     const g = new THREE.Group();
-    g.add(this.view?.hanami ? homeMesh(kind, color) : !this.space ? buildingMesh(kind, color) : kind === 'city' ? stationMesh(color) : domeMesh(color));
+    g.add(this.models === 'ready' ? model(packOf(this.view!), kind, color) : this.view?.hanami ? homeMesh(kind, color) : !this.space ? buildingMesh(kind, color) : kind === 'city' ? stationMesh(color) : domeMesh(color));
     outline(g, color);
     if (this.space) g.add(groundGlow(color));
     // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.
-    g.rotation.y = (kind === 'settlement' && !this.space ? -0.55 : 0) + ((this.view?.hanami || this.view?.crossing) && this.side ? Math.PI / 2 : 0);
-    g.scale.setScalar((this.view?.hanami ? 1.22 : this.space ? (kind === 'city' ? 1.2 : 1.4) : BUILDING_SCALE[kind]) * (this.space ? 1 : PIECE));
+    g.rotation.y = this.yawOf(kind);
+    g.scale.setScalar(this.sizeOf(kind));
     g.position.set(v.x, TOP, v.y);
     return g;
   }
@@ -2444,7 +2550,7 @@ export class BoardView {
   }
 
   snapshot(): string | null {
-    if (this.moved || this.tweens.length || !this.board) return null;
+    if (this.moved || this.tweens.length || !this.board || this.models === 'waiting') return null;
     const src = this.renderer.domElement;
     const { cx, cy } = this.free;
     // Rayon, en pixels, du plus petit hexagone (côté plat en haut) qui contient toutes les terres et les ports.

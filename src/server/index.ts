@@ -602,9 +602,9 @@ if (clientDir) {
     if (req.path === '/manifest.webmanifest') res.type('application/manifest+json');
     next();
   });
-  // Code et styles : compressés une fois, puis gardés en mémoire. Leur nom change à chaque version.
+  // Code, styles et modèles des pions : compressés une fois, puis gardés en mémoire. Leur adresse change à chaque version.
   const packed = new Map<string, Promise<Buffer>>();
-  app.get(/^\/assets\/[\w.-]+\.(js|css)$/, async (req, res, next) => {
+  app.get(/^\/(assets\/[\w.-]+\.(js|css)|models\/[\w-]+\.bin)$/, async (req, res, next) => {
     const file = path.join(clientDir, req.path);
     const coding = req.acceptsEncodings('br', 'gzip');
     if (!coding || coding === 'identity' || !existsSync(file)) return next();
@@ -614,7 +614,7 @@ if (clientDir) {
     try {
       res.setHeader('Content-Encoding', coding);
       res.vary('Accept-Encoding');
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('Cache-Control', req.path.startsWith('/models/') ? 'public, max-age=86400' : 'public, max-age=31536000, immutable');
       res.type(path.extname(file)).send(await body);
     } catch (e) {
       packed.delete(key);

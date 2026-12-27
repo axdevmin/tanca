@@ -1,5 +1,6 @@
 /** La mer de Tanca, en GLSL : teinte de l'eau, houle et bruit. */
 export const SEA_GLSL = /* glsl */ `
+  uniform vec3 uWater[4];
   float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vnoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -13,8 +14,8 @@ export const SEA_GLSL = /* glsl */ `
   vec3 seaColor(vec2 p, float coast, float t) {
     float drift = vnoise(p * 1.3 + t * 0.07);
     float broad = vnoise(p * 0.32 + vec2(t * 0.012, 4.0));
-    vec3 water = mix(vec3(0.24, 0.80, 0.69), vec3(0.025, 0.43, 0.50), smoothstep(0.0, 0.95, coast + (drift - 0.5) * 0.3));
-    water = mix(water, mix(vec3(0.010, 0.205, 0.300), vec3(0.016, 0.275, 0.365), broad), smoothstep(0.75, 2.7, coast + (drift - 0.5) * 0.6));
+    vec3 water = mix(uWater[0], uWater[1], smoothstep(0.0, 0.95, coast + (drift - 0.5) * 0.3));
+    water = mix(water, mix(uWater[2], uWater[3], broad), smoothstep(0.75, 2.7, coast + (drift - 0.5) * 0.6));
     // Filets de lumière, vifs là où l'on voit le fond.
     float web = 1.0 - abs(vnoise(p * 3.1 + t * 0.17) - vnoise(p * 3.1 + 7.3 - t * 0.13));
     water += vec3(0.32, 0.50, 0.42) * smoothstep(0.92, 1.0, web) * mix(0.42, 0.0, smoothstep(0.0, 1.7, coast));

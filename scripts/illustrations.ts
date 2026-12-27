@@ -1,5 +1,5 @@
 // Illustrations de l'interface, rendues avec les mêmes formes et la même lumière que le plateau.
-// Assemblé par esbuild puis exécuté dans un navigateur : `window.draw()` rend un objet { nom: image }.
+// Assemblé par esbuild puis exécuté dans une page servie par le jeu (il faut `/models/`) : `window.draw()` promet un objet { nom: image }.
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -9,11 +9,12 @@ import { botMove } from '../src/shared/bots';
 import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
 import { knightMesh } from '../src/client/game/pawns3d';
-import { buildingMesh, roadMesh } from '../src/client/game/pieces3d';
-import { archMesh, townMesh, wagonMesh } from '../src/client/game/crossing3d';
-import { boltMesh, cleanMesh, coalMesh, smogMesh } from '../src/client/game/energies3d';
-import { homeMesh, volcanoMesh } from '../src/client/game/hanami3d';
-import { domeMesh, rocketMesh, stationMesh } from '../src/client/game/space3d';
+import { loadModels, model } from '../src/client/game/models3d';
+import { roadMesh } from '../src/client/game/pieces3d';
+import { archMesh, townMesh, trailMesh, wagonMesh } from '../src/client/game/crossing3d';
+import { boltMesh, coalMesh, roofMesh, smogMesh, streetMesh, windMesh } from '../src/client/game/energies3d';
+import { pathMesh, volcanoMesh } from '../src/client/game/hanami3d';
+import { rocketMesh } from '../src/client/game/space3d';
 
 const mat = (color: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
 const box = (x: number, y: number, z: number, r = 0.04) => new RoundedBoxGeometry(x, y, z, 4, r);
@@ -25,6 +26,10 @@ function put(g: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material, x = 0
   g.add(o);
   return o;
 }
+
+/** Colonie ou ville d'un mode, telle que Blender l'a modelée. */
+const pawn = (file: string, name: string) => (g: THREE.Group) => void g.add(model(file, name, '#c9462f'));
+const ready = () => Promise.all(['classique', 'constellations', 'hanami', 'energies', 'traversee'].map(loadModels));
 
 const MODELS: Record<string, (g: THREE.Group) => void> = {
   wood(g) {
@@ -88,8 +93,8 @@ const MODELS: Record<string, (g: THREE.Group) => void> = {
     pile(-0.08, 0.36, 2);
   },
   road: (g) => void g.add(roadMesh('#c9462f')),
-  settlement: (g) => void g.add(buildingMesh('settlement', '#c9462f')),
-  city: (g) => void g.add(buildingMesh('city', '#c9462f')),
+  settlement: pawn('classique', 'settlement'),
+  city: pawn('classique', 'city'),
   ship: (g) => void g.add(shipMesh('#c9462f', -0.45)),
   card(g) {
     put(g, box(0.62, 0.9, 0.05, 0.02), mat('#5b4030'), -0.12, 0.5, -0.09, -0.1, 0.25, 0.16);
@@ -141,8 +146,8 @@ const SPACE_MODELS: Record<string, (g: THREE.Group) => void> = {
     const bar = new THREE.CylinderGeometry(0.2, 0.28, 0.24, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 2);
     for (const [x, y, c] of [[-0.24, 0.12, '#8d8c9c'], [0.24, 0.12, '#a3a2b2'], [0, 0.36, '#bdbccb']] as [number, number, string][]) put(g, bar, mat(c, { flatShading: true, roughness: 0.45 }), x, y, 0);
   },
-  settlement: (g) => void g.add(domeMesh('#c9462f')),
-  city: (g) => void g.add(stationMesh('#c9462f')),
+  settlement: pawn('constellations', 'settlement'),
+  city: pawn('constellations', 'city'),
   ship: (g) => {
     const r = rocketMesh('#c9462f');
     r.rotation.set(0, 0.9, 0.6);
@@ -189,8 +194,9 @@ const HANAMI_MODELS: Record<string, (g: THREE.Group) => void> = {
       put(g, new THREE.CapsuleGeometry(0.022, 0.045, 3, 6), mat(i % 3 ? '#ffffff' : '#f3e9d2'), Math.cos(a) * r, 0.5 + 0.32 * Math.sqrt(Math.max(0, 1 - (r / 0.44) ** 2)), Math.sin(a) * r, i, i * 2, i * 3);
     }
   },
-  settlement: (g) => void g.add(homeMesh('settlement', '#c9462f')),
-  city: (g) => void g.add(homeMesh('city', '#c9462f')),
+  settlement: pawn('hanami', 'settlement'),
+  city: pawn('hanami', 'city'),
+  road: (g) => void g.add(pathMesh('#c9462f', 0.7)),
   volcano: (g) => {
     const v = volcanoMesh();
     v.scale.y = 1.35;
@@ -209,13 +215,19 @@ const HANAMI_MODELS: Record<string, (g: THREE.Group) => void> = {
 /** Énergies : à ranger dans `art/energies/`. */
 const ENERGY_MODELS: Record<string, (g: THREE.Group) => void> = {
   coal: (g) => void g.add(coalMesh('#dc4a4a')),
-  wind: (g) => void g.add(cleanMesh('#3d8fe6', true)),
+  wind: (g) => void g.add(windMesh('#3d8fe6')),
+  settlement: (g) => void g.add(model('energies', 'settlement', '#c9462f'), roofMesh('settlement', '#c9462f')),
+  city: (g) => void g.add(model('energies', 'city', '#c9462f'), roofMesh('city', '#c9462f')),
+  road: (g) => void g.add(streetMesh('#c9462f', 0.7)),
   power: (g) => void g.add(boltMesh()),
   smog: (g) => void g.add(smogMesh()),
 };
 
 /** Grande traversée : à ranger dans `art/crossing/`. */
 const CROSSING_MODELS: Record<string, (g: THREE.Group) => void> = {
+  settlement: pawn('traversee', 'settlement'),
+  city: pawn('traversee', 'city'),
+  road: (g) => void g.add(trailMesh('#c9462f', 0.7)),
   convoy: (g) => void g.add(wagonMesh('#3d8fe6')),
   arch: (g) => void g.add(archMesh()),
   town: (g) => void g.add(townMesh()),
@@ -234,7 +246,8 @@ function lights(scene: THREE.Scene) {
   scene.add(sun);
 }
 
-function draw() {
+async function draw() {
+  await ready();
   const out: Record<string, string> = {};
   const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   r.shadowMap.enabled = true;
@@ -287,6 +300,7 @@ function closeUp(view: BoardView) {
 
 /** Une vraie partie de chaque mode, bien avancée, cadrée comme les vues de l'accueil. */
 async function drawModes() {
+  await ready();
   const box = document.createElement('div');
   const el = document.createElement('div');
   box.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:660px';

@@ -45,7 +45,7 @@ Première question de « Nouvelle partie » : une carte en image par mode (`art/
 
 ## Illustrations
 
-`src/client/public/art/` : ressources, constructions et île, rendues par `scripts/illustrations.ts` avec Three.js et le code du plateau. Pour les refaire : assembler ce fichier avec esbuild (`--bundle --format=iife`), le charger dans une page vide, puis appeler `draw()` et `drawIsland()`.
+`src/client/public/art/` : ressources, constructions et île, rendues par `scripts/illustrations.ts` avec Three.js et le code du plateau. Pour les refaire : assembler ce fichier avec esbuild (`--bundle --format=iife`), le charger dans une page servie par le jeu (il lit `/models/`), puis appeler `draw()`.
 
 ## Au doigt
 
@@ -58,11 +58,17 @@ Première question de « Nouvelle partie » : une carte en image par mode (`art/
 
 Elles priment sur le décor : plus grosses que lui, avec un contour crème (brun autour du blanc). Leurs teintes n'existent sur aucun terrain et ont des clartés étagées : violet, bleu, blanc, rouge, puis noir et rose. La couleur suit le siège (`PLAYER_COLORS`).
 
-Colonies et villes sont modelées dans `src/client/game/pieces3d.ts` : toit courbe à bardeaux, colombages, fenêtres éclairées, tour ronde pour la ville. Le contour ne cerne que la silhouette. Les navires sont dans `boats3d.ts` : coque et voile à la couleur du joueur, voile toujours tournée vers lui ; les barques des ports portent la couleur de leur ressource, le corsaire est noir. Chevaliers, marchand, rôdeur, remparts, métropoles et nappes de brume sont dans `pawns3d.ts` : un chevalier actif porte l'or et lève l'épée, un inactif est terne et l'épée basse.
+Chaque mode a ses colonies et ses villes, modelées par des scripts Blender (`scripts/modeles/`) : colombages et tuiles (Classique), maison de thé et pagode (Hanami), maison de verre et immeuble en terrasses (Énergies), cabane en rondins et relais (Grande traversée), dôme et station (Constellations). Dans tous les cas, le toit porte la couleur du joueur. `scripts/modeles/faire.sh [mode…]` refait les fichiers de `public/models/`, lus par `models3d.ts` ; s'ils ne viennent pas, `pieces3d.ts` garde des pions de secours. Ombres des creux, reflets et fenêtres allumées sont écrits dans les sommets : rien à calculer sur le téléphone. Le contour ne cerne que la silhouette. Les navires sont dans `boats3d.ts` : coque et voile à la couleur du joueur, voile toujours tournée vers lui ; les barques des ports portent la couleur de leur ressource, le corsaire est noir. Chevaliers, marchand, rôdeur, remparts, métropoles et nappes de brume sont dans `pawns3d.ts` : un chevalier actif porte l'or et lève l'épée, un inactif est terne et l'épée basse.
 
 Les pièces passent toujours devant le décor (`lifted` dans `pieces3d.ts` avance leur profondeur) : aucun arbre ne recouvre une colonie, une route ou un pion. Une route s'arrête un peu avant ce qui occupe son bout (`ROAD_GAP`), jamais sous un toit. Les étiquettes gardent une hauteur minimale à l'écran (`keepLegible`) et montrent la ressource par son dessin. Celles des ports n'ont pas de fond : chiffres blancs à contour foncé, posés sur l'eau. Ailes des moulins et fumées s'arrêtent si le joueur a demandé moins d'animations.
 
 Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons ont des toits de chaume, jamais aux teintes des joueurs. Ses modèles sont dans `src/client/game/decor3d.ts` ; `board3d.ts` ne fait que les placer, sans en changer le nombre.
+
+## Atmosphères
+
+Un mode se reconnaît sans lire son nom. `src/client/game/moods.ts` règle sa lumière, sa mer, son sable et ses oiseaux : lagon d'été (Classique), jade et lumière rosée (Hanami), mer du Nord claire et vive (Énergies), or et ocre en plein jour (Grande traversée). Constellations a son propre ciel. Jamais de lumière du soir.
+
+Chaque terrain porte aussi une petite scène, au fond de la case et tournée vers le joueur, à la place d'un décor existant (la densité ne change pas) : mine, bûcherons et briqueterie (Classique), portiques, sanctuaire, ferme, bassin et four de potier (Hanami), tour de guet, tracteur, pelleteuse et pylône (Énergies), scierie, grange, ranch et chevalement (Grande traversée). Elles sont dans `scripts/modeles/decors.py` et `energies.py`, sans aucune teinte de joueur.
 
 ## Volet de partie
 

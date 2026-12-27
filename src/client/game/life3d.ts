@@ -42,6 +42,11 @@ function wing(side: 1 | -1) {
 
 export class Gulls {
   readonly group = new THREE.Group();
+  private feather = FEATHER.clone();
+  /** Teinte du plumage : mouettes, grues ou rapaces selon le mode. */
+  dress(color: string) {
+    this.feather.color.set(color);
+  }
   private birds: { root: THREE.Group; wings: [THREE.Mesh, THREE.Mesh]; phase: number; speed: number; lane: number }[] = [];
   /** Demi-largeurs des terres : elles volent autour, jamais au-dessus des numéros. */
   span = { x: 5, z: 5, cx: 0, cz: 0 };
@@ -55,8 +60,8 @@ export class Gulls {
     const [right, left] = [wing(1), wing(-1)];
     for (let i = 0; i < 5; i++) {
       const root = new THREE.Group();
-      const wings: [THREE.Mesh, THREE.Mesh] = [new THREE.Mesh(right, FEATHER), new THREE.Mesh(left, FEATHER)];
-      root.add(new THREE.Mesh(body, FEATHER), ...wings);
+      const wings: [THREE.Mesh, THREE.Mesh] = [new THREE.Mesh(right, this.feather), new THREE.Mesh(left, this.feather)];
+      root.add(new THREE.Mesh(body, this.feather), ...wings);
       root.traverse((o) => ((o.castShadow = true), (o.raycast = () => {})));
       root.scale.setScalar(1.05);
       this.birds.push({ root, wings, phase: i * 0.32 + (i > 2 ? 2.7 : 0), speed: i > 2 ? -0.1 : 0.085, lane: 0.9 + (i % 3) * 0.32 });

@@ -157,11 +157,36 @@ function city(color: string) {
 export const LIFT = 0.95;
 
 /**
+ * Verre, métal et fenêtres allumées, d'après l'attribut `surf` (reflet, lumière) : le ciel se reflète sans
+ * image d'environnement, pour presque rien. Une forme qui n'a pas cet attribut reste mate.
+ */
+function surfaced(sh: { vertexShader: string; fragmentShader: string }) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 surf;\nvarying vec2 vSurf;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vSurf;')
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * (1.0 - 0.72 * vSurf.x);')
+    .replace(
+      '#include <opaque_fragment>',
+      `vec3 toEye = normalize(vViewPosition);
+      vec3 bounce = (vec4(reflect(-toEye, normal), 0.0) * viewMatrix).xyz;
+      float rim = 0.16 + 0.84 * pow(1.0 - max(dot(toEye, normal), 0.0), 4.0);
+      // Le ciel : clair à l'horizon, plus bleu en haut, avec un nuage qui passe selon l'angle.
+      vec3 heavenly = mix(vec3(0.86, 0.95, 1.0), vec3(0.34, 0.62, 0.92), smoothstep(0.1, 0.95, bounce.y));
+      heavenly += vec3(0.3) * smoothstep(0.7, 1.0, sin(bounce.x * 7.0 + bounce.z * 5.0 + bounce.y * 2.0));
+      outgoingLight += heavenly * step(0.0, bounce.y) * vSurf.x * rim * 1.15;
+      outgoingLight = mix(outgoingLight, diffuseColor.rgb * 1.25, vSurf.y);
+      #include <opaque_fragment>`,
+    );
+}
+
+/**
  * Les pièces priment sur le décor : leur profondeur, et elle seule, est avancée vers la caméra.
  * Un sapin planté au pied d'une colonie ne la recouvre plus ; entre elles, les pièces gardent leur ordre.
  */
 export function lifted<M extends THREE.Material>(m: M): M {
+  const shiny = m.userData.surf === true;
   m.onBeforeCompile = (sh) => {
+    if (shiny) surfaced(sh);
     sh.vertexShader = sh.vertexShader.replace(
       '#include <logdepthbuf_vertex>',
       `#include <logdepthbuf_vertex>
@@ -169,12 +194,12 @@ export function lifted<M extends THREE.Material>(m: M): M {
       gl_Position.z = front.z / front.w * gl_Position.w;`,
     );
   };
-  m.customProgramCacheKey = () => 'lifted';
+  m.customProgramCacheKey = () => (shiny ? 'lifted-surf' : 'lifted');
   return m;
 }
 
 const MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
-const PIECE = lifted(MATERIAL.clone());
+const PIECE = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, userData: { surf: true } }));
 /** Taille des bâtiments sur le plateau : bien visibles, sans que leur toit avale les routes. */
 export const BUILDING_SCALE = { settlement: 1.08, city: 0.98 } as const;
 /** Sorties de cheminée, d'où monte la fumée. */
@@ -200,8 +225,62 @@ function roadPiece(color: string, length: number) {
 
 const cache = new Map<string, THREE.BufferGeometry>();
 
+const softened = new WeakSet<THREE.BufferGeometry>();
+/**
+ * Ombre des creux pour les modèles faits ici : on relève la hauteur du modèle vu de dessus, puis chaque
+ * sommet regarde ce qui le domine autour de lui. Quelques millisecondes, une fois par modèle.
+ */
+export function soften(g: THREE.BufferGeometry) {
+  if (softened.has(g) || g.getAttribute('surf') || !g.getAttribute('color')) return g;
+  softened.add(g);
+  const p = g.getAttribute('position');
+  const n = g.getAttribute('normal');
+  const c = g.getAttribute('color');
+  g.computeBoundingBox();
+  const { min, max } = g.boundingBox!;
+  const span = Math.max(max.x - min.x, max.z - min.z);
+  if (span < 0.05 || p.count > 20_000) return g;
+  const N = 44;
+  const top = new Float32Array(N * N).fill(-1);
+  const col = (x: number) => Math.floor(((x - min.x) / span) * (N - 1));
+  const row = (z: number) => Math.floor(((z - min.z) / span) * (N - 1));
+  const at = (x: number, z: number) => {
+    const [i, j] = [col(x), row(z)];
+    return i < 0 || j < 0 || i >= N || j >= N ? -1 : top[j * N + i];
+  };
+  const ix = g.index!;
+  for (let t = 0; t < ix.count; t += 3) {
+    const [a, b, d] = [ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)];
+    const steps = Math.min(12, 1 + Math.ceil((Math.max(Math.hypot(p.getX(a) - p.getX(b), p.getZ(a) - p.getZ(b)), Math.hypot(p.getX(a) - p.getX(d), p.getZ(a) - p.getZ(d)), Math.hypot(p.getX(b) - p.getX(d), p.getZ(b) - p.getZ(d))) / span) * N));
+    for (let u = 0; u <= steps; u++)
+      for (let v = 0; v <= steps - u; v++) {
+        const [i, j] = [u / steps, v / steps];
+        const w = 1 - i - j;
+        const k = row(p.getZ(a) * w + p.getZ(b) * i + p.getZ(d) * j) * N + col(p.getX(a) * w + p.getX(b) * i + p.getX(d) * j);
+        top[k] = Math.max(top[k], p.getY(a) * w + p.getY(b) * i + p.getY(d) * j);
+      }
+  }
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i) + n.getX(i) * 0.025, p.getY(i) + 0.012, p.getZ(i) + n.getZ(i) * 0.025];
+    let hid = 0;
+    for (let a = 0; a < 8; a++) {
+      const [dx, dz] = [Math.cos(a * 0.7854), Math.sin(a * 0.7854)];
+      let high = 0;
+      for (const d of [0.035, 0.075, 0.13]) high = Math.max(high, (at(x + dx * d, z + dz * d) - y) / d);
+      hid += high / Math.hypot(1, high) / 8;
+    }
+    // Sous un débord de toit, et au pied des murs.
+    const under = at(x, z) - y > 0.03 ? 0.16 : 0;
+    const foot = n.getY(i) < 0.5 ? 0.2 * Math.exp(-Math.max(0, p.getY(i) - Math.max(0, min.y)) / 0.05) : 0;
+    const k = Math.max(0.5, 1 - 0.42 * hid - under - foot);
+    c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
+  }
+  return g;
+}
+
 /** Maillage d'un modèle dont les couleurs sont dans les sommets. `piece` : passe devant le décor. */
 export function modelMesh(g: THREE.BufferGeometry, piece = true) {
+  soften(g);
   const m = new THREE.Mesh(g, piece ? PIECE : MATERIAL);
   m.castShadow = m.receiveShadow = true;
   return m;
