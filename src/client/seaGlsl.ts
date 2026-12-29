@@ -7,6 +7,13 @@ export const NOISE_GLSL = /* glsl */ `
     f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
   }
+  /** La pente du même bruit, sans le calculer trois fois. */
+  vec2 vslope(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float a = hash2(i), b = hash2(i + vec2(1, 0)), c = hash2(i + vec2(0, 1)), d = hash2(i + vec2(1, 1));
+    return du * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
+  }
   const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);
   float soft2(vec2 p) { return vnoise(p) * 0.66 + vnoise(TURN * p * 2.07 + 7.1) * 0.34; }
 `;
@@ -21,8 +28,10 @@ export const SEA_GLSL = /* glsl */ `
   uniform float uWeb;
   uniform int uDrift;
   ${NOISE_GLSL}
-  float swell(vec2 p, float t) {
-    return vnoise(TURN * p * 1.05 + vec2(t * 0.1, t * 0.06)) * 0.8 + 0.4 * vnoise(p * 2.1 - vec2(t * 0.09, t * 0.13));
+  /** Normale de la houle, vers le haut. */
+  vec3 swellUp(vec2 p, float t) {
+    vec2 s = vslope(TURN * p * 1.05 + vec2(t * 0.1, t * 0.06)) * TURN * 0.84 + vslope(p * 2.1 - vec2(t * 0.09, t * 0.13)) * 0.84;
+    return normalize(vec3(-0.05 * s.x, 0.42, -0.05 * s.y));
   }
   /** Une marche entre deux nappes, avec un fin liseré clair sur l'arête. */
   vec3 sheet(vec3 above, vec3 below, float d, float at, float soft) {
@@ -81,14 +90,15 @@ export const SEA_GLSL = /* glsl */ `
     // Un lavis : l'aquarelle n'est jamais tout à fait unie.
     water *= 1.0 + (broad - 0.5) * 0.2 + (vnoise(TURN * p * vec2(0.9, 2.6) + t * 0.02) - 0.5) * 0.05;
 
-    if (uDrift == 5) {
+    // Chaque parure ne se calcule que là où elle se voit.
+    if (uDrift == 5 && coast > 0.32 && coast < 2.1) {
       // Récifs : des ombres vertes et corail sous l'eau claire.
       float reef = smoothstep(0.6, 0.72, soft2(p * 1.25 + 30.0)) * smoothstep(0.32, 0.55, coast) * smoothstep(2.1, 1.1, coast);
       vec3 coral = mix(uWater[2] * vec3(0.72, 0.9, 0.82), uWater[1] * vec3(1.12, 0.82, 0.8), smoothstep(0.46, 0.6, soft2(TURN * p * 3.1 + 3.0)));
       water = mix(water, coral, reef * 0.42);
     }
     // Filets de lumière sur les hauts-fonds.
-    if (uWeb > 0.0 && coast < 1.9) {
+    if (uWeb > 0.0 && coast > 0.1 && coast < 1.9) {
       vec2 w = p * 1.9 + vec2(soft2(p * 1.4 + t * 0.06), soft2(p * 1.4 + 9.0 - t * 0.05)) * 1.3;
       float web = 1.0 - abs(vnoise(w + t * 0.05) * 2.0 - 1.0);
       float web2 = 1.0 - abs(vnoise(TURN * w * 1.3 + 5.0 - t * 0.06) * 2.0 - 1.0);
@@ -96,19 +106,21 @@ export const SEA_GLSL = /* glsl */ `
     }
 
     // Éclats au large : de petits traits couchés, bien nets, qui s'allument et s'éteignent.
-    vec2 gp = p + vec2(t * 0.035, 0.0), gi = floor(gp / vec2(1.15, 0.62));
-    vec2 gh = hash22(gi);
-    vec2 gq = (fract(gp / vec2(1.15, 0.62)) - 0.5 - (gh - 0.5) * 0.5) * vec2(1.15, 0.62);
-    gq.y += sin(gq.x * 15.0 + gh.x * 6.0) * 0.011;
-    float len = 0.07 + gh.x * 0.13;
-    float glint = smoothstep(1.0, 0.55, length(gq / vec2(len, 0.0135))) * step(0.52, fract(gh.x * 5.1 + gh.y * 2.7)) * (0.35 + 0.65 * max(0.0, sin(t * 0.5 + gh.y * 40.0)));
-    water = mix(water, uFoam, glint * smoothstep(0.9, 1.7, coast) * 0.42);
+    if (coast > 0.9) {
+      vec2 gp = p + vec2(t * 0.035, 0.0), gi = floor(gp / vec2(1.15, 0.62));
+      vec2 gh = hash22(gi);
+      vec2 gq = (fract(gp / vec2(1.15, 0.62)) - 0.5 - (gh - 0.5) * 0.5) * vec2(1.15, 0.62);
+      gq.y += sin(gq.x * 15.0 + gh.x * 6.0) * 0.011;
+      float len = 0.07 + gh.x * 0.13;
+      float glint = smoothstep(1.0, 0.55, length(gq / vec2(len, 0.0135))) * step(0.52, fract(gh.x * 5.1 + gh.y * 2.7)) * (0.35 + 0.65 * max(0.0, sin(t * 0.5 + gh.y * 40.0)));
+      water = mix(water, uFoam, glint * smoothstep(0.9, 1.7, coast) * 0.42);
+    }
 
-    if (uDrift == 1) {
+    if (uDrift == 1 && coast < 2.6) {
       vec4 f = flecks(p, t, 0.2, 0.62, vec3(0.98, 0.58, 0.68), vec3(1.0, 0.82, 0.86));
       float raft = smoothstep(0.56, 0.7, soft2(p * 0.75 + vec2(t * 0.012, 2.0))) * smoothstep(2.6, 0.7, coast) + smoothstep(0.55, 0.2, coast) * 0.55;
       water = mix(water, f.rgb, f.a * min(1.0, raft) * 0.92);
-    } else if (uDrift == 2) {
+    } else if (uDrift == 2 && coast < 2.4) {
       vec4 f = flecks(p, t, 0.27, 0.5, vec3(0.86, 0.3, 0.07), vec3(0.98, 0.62, 0.12));
       float raft = smoothstep(0.58, 0.72, soft2(p * 0.7 + vec2(t * 0.012, 2.0))) * smoothstep(2.4, 0.6, coast) + smoothstep(0.5, 0.2, coast) * 0.4;
       water = mix(water, f.rgb, f.a * min(1.0, raft) * 0.9);

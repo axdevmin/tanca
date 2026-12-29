@@ -104,6 +104,8 @@ function beach() {
 export const SOIL = { turf: turf(), earth: earth(), beach: beach() };
 
 const plain = new Map<string, THREE.MeshStandardMaterial>();
+/** Toutes les terres déjà servies, à libérer avec le plateau. */
+export const soils = () => plain.values();
 /** Matière unie d'une motte ou d'une plage, ombrée par ses strates. */
 export function soilMat(color: string) {
   let m = plain.get(color);

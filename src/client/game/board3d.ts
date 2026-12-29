@@ -19,7 +19,7 @@ import { loadModels, markOf, model, modelsReady, packOf } from './models3d';
 import { moodOf, SUMMER, waterOf, type Mood } from './moods';
 import { archMesh, trailMesh, DUST, pennant, Tumbleweeds, wagonMesh } from './crossing3d';
 import { Clouds, film, Halos, lampsOf, Veil, Weather } from './lofi3d';
-import { footprint, hexReach, paintGround, SOIL, soilMat, type Painter } from './ground3d';
+import { footprint, hexReach, paintGround, SOIL, soilMat, soils, type Painter } from './ground3d';
 import { eastShore } from '../../shared/crossing';
 import { slopes } from '../../shared/hanami';
 import { SMOG_MAX } from '../../shared/energies';
@@ -713,7 +713,7 @@ export class BoardView {
       if (o instanceof THREE.InstancedMesh || o instanceof THREE.Light) free(o);
     });
     for (const g of [...HULLS.keys(), ...HULLS.values()]) free(g);
-    for (const m of [BAKED, SNOWY, ASHEN, ...matCache.values()]) material(m);
+    for (const m of [BAKED, SNOWY, ASHEN, ...matCache.values(), ...soils()]) material(m);
     free(this.seas.full);
     free(this.seas.light);
     free(this.seaBake);
@@ -861,6 +861,8 @@ export class BoardView {
     this.clouds = cloudShadows(this.seaUniforms.uTime);
     this.sea.position.y = -0.06;
     this.sea.receiveShadow = true;
+    // Après les cases, qui la cachent en partie, et avant le contour des pièces.
+    this.sea.renderOrder = 0.1;
     if (this.space) {
       this.heaven = heavens(this.renderer);
       this.heaven.life.visible = !this.light;
@@ -888,9 +890,7 @@ export class BoardView {
         .replace('#include <color_fragment>', 'diffuseColor.rgb = seaColor(vSea, texture2D(uCoast, (vSea - uCentre) / uSpan + 0.5).r, uTime);')
         .replace(
           '#include <normal_fragment_maps>',
-          `float s0 = swell(vSea, uTime);
-          vec3 up = normalize(vec3(s0 - swell(vSea + vec2(0.05, 0.0), uTime), 0.42, s0 - swell(vSea + vec2(0.0, 0.05), uTime)));
-          normal = normalize((viewMatrix * vec4(up, 0.0)).xyz);`,
+          `normal = normalize((viewMatrix * vec4(swellUp(vSea, uTime), 0.0)).xyz);`,
         );
     };
     return m;
@@ -927,8 +927,7 @@ export class BoardView {
           void main() {
             vec2 at = (vUv - 0.5) * ${SEA_BAKE.toFixed(2)};
             vec2 p = at * uSpan + uCentre;
-            float s0 = swell(p, 12.0);
-            vec3 up = normalize(vec3(s0 - swell(p + vec2(0.05, 0.0), 12.0), 0.42, s0 - swell(p + vec2(0.0, 0.05), 12.0)));
+            vec3 up = swellUp(p, 12.0);
             vec3 sun = normalize(vec3(${this.mood.sunAt.map((v) => v.toFixed(2)).join(', ')}));
             float k = mix(1.0, max(dot(up, sun), 0.0) / sun.y, 0.65);
             gl_FragColor = vec4(sqrt(clamp(seaColor(p, texture2D(uCoast, at + 0.5).r, 12.0) * k, 0.0, 1.0)), 1.0);
@@ -994,7 +993,10 @@ export class BoardView {
     const list: number[][] = [];
     if (!this.light) {
       const at = new THREE.Vector3();
-      const collect = (root: THREE.Object3D, reach: number) => {
+      // Cases et pièces arrivent en mouvement : la lumière est posée à leur place finale.
+      const collect = (root: THREE.Object3D, moving: THREE.Object3D, rest: number, reach: number) => {
+        const y = moving.position.y;
+        moving.position.y = rest;
         root.updateWorldMatrix(true, true);
         root.traverse((o) => {
           if (!(o instanceof THREE.Mesh) || o.material === RIMS.light || o.material === RIMS.dark) return;
@@ -1006,15 +1008,10 @@ export class BoardView {
             list.push([at.x, at.y, at.z, reach, each]);
           }
         });
+        moving.position.y = y;
       };
-      for (const t of this.tiles) {
-        // Les cases montent de la mer à l'arrivée : la lumière est posée à leur place finale.
-        const y = t.group.position.y;
-        t.group.position.y = 0;
-        collect(t.lift, 0.3);
-        t.group.position.y = y;
-      }
-      for (const [k, o] of this.pieceKeys) if (/^(settlement|city|p\d|m[a-z]|g\d)/.test(k)) collect(o, 0.42);
+      for (const t of this.tiles) collect(t.lift, t.group, 0, 0.3);
+      for (const [k, o] of this.pieceKeys) if (/^(settlement|city|p\d|m[a-z]|g\d)/.test(k)) collect(o, o, o.userData.rest ?? o.position.y, 0.42);
     }
     this.halos.set(list, this.mood.lamps);
   }
@@ -2106,9 +2103,12 @@ export class BoardView {
     const fresh = !still && this.boardKeyAge() > 1.5;
     if (!fresh) return;
     obj.position.y = y + 1.6;
-    this.tween(600, (k) => {
-      obj.position.y = y + 1.6 * (1 - easeOutBack(k));
-    });
+    obj.userData.rest = y;
+    this.tween(
+      600,
+      (k) => (obj.position.y = y + 1.6 * (1 - easeOutBack(k))),
+      () => delete obj.userData.rest,
+    );
   }
 
   private bornAt = performance.now();
