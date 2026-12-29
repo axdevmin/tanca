@@ -6,6 +6,7 @@ import type { Board, HanamiState, Terrain, Tile } from '../../shared/types';
 import { decor, fade, leafTree, lump, mountain, pillow, pineTree, turned } from './decor3d';
 import { tinted, type Painter } from './ground3d';
 import { modelShape, modelsReady } from './models3d';
+import type { Mood } from './moods';
 import { box, Kit, lightness, modelMesh, shade } from './pieces3d';
 
 const TOP = 0.32;
@@ -259,7 +260,7 @@ type Add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: n
 const WHITE = '#ffffff';
 const PINKS = ['#f58fb0', '#f9a9c2', '#ee7aa2'];
 /** Cerisier en fleurs, dans l'un des trois roses. */
-export const cherryTree = (i: number) => once(`cherry${i % 3}`, () => cherry(PINKS[i % 3]));
+const cherryTree = (i: number) => once(`cherry${i % 3}`, () => cherry(PINKS[i % 3]));
 /** La gare tient dans un coin de la case, entre deux passages de rail. */
 const STATION = { x: -0.3, z: -0.52, ry: Math.atan2(0.3, 0.52) };
 
@@ -269,7 +270,10 @@ const VOLCANO_H = 1.35;
 /** `side` : la carte est vue de côté (écran en largeur), le devant des cases est alors vers les x. */
 const SCENES: Partial<Record<Terrain, string>> = { forest: 'gates', mountains: 'shrine', fields: 'farm', pasture: 'pond', hills: 'kilns' };
 
-export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false) {
+export function decorate(parent: THREE.Group, tile: Tile, add: Add, side: boolean, mood: Mood) {
+  // Les cerisiers fleurissent toute l'année ; en automne, des érables rouges prennent la place des pins.
+  const autumn = mood.name === 'autumn';
+  const maple = (i: number) => leafTree(['#d4502f', '#e0762f', '#c23f34'][i % 3]);
   const rng = new Rng(500 + tile.id * 37);
   // Six coins libres : rien ne pousse là où le rail peut passer, ni dans la gare.
   const corners = [0, 1, 2, 3, 4, 5].filter((c) => !tile.station || c !== 4).map((c) => (c * Math.PI) / 3);
@@ -343,8 +347,8 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
         }
         tree(once('bamboo', bamboo), x + tx * 0.1, z + tz * 0.1, 1.05 * s);
         tree(once('bamboo', bamboo), x - tx * 0.1, z - tz * 0.1, 0.95 * s);
-        tree(once('bamboo', bamboo), x * 1.3, z * 1.24, 1.05 * s);
-        tree(pineTree('#4a8a49', 2), x * 1.18 + tx * 0.15, z * 1.12 + tz * 0.15, 0.62 * s);
+        tree(autumn ? maple(i + 1) : once('bamboo', bamboo), x * 1.3, z * 1.24, 1.05 * s);
+        tree(autumn ? maple(i) : pineTree('#4a8a49', 2), x * 1.18 + tx * 0.15, z * 1.12 + tz * 0.15, (autumn ? 0.95 : 0.62) * s);
       });
       break;
     case 'fields':
@@ -362,7 +366,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
       each((x, z, i) => {
         if (i === 0 || i === 4) {
           add(decor('bush'), WHITE, x * 1.32, Y0, z * 1.2 + 0.06, 0.8);
-          return void tree(cherryTree(i), x * 1.05, z * 1.05, 1.4 * tall(z));
+          return void tree(autumn && i ? maple(tile.id) : cherryTree(i), x * 1.05, z * 1.05, 1.4 * tall(z));
         }
         add(decor('sheep'), WHITE, x, Y0, z, 1.15, 1.15, 1.15, rng.next() * 6);
         if (i % 2) add(decor('sheep'), WHITE, x * 1.2 + 0.08, Y0, z * 0.86, 1, 1, 1, rng.next() * 6);

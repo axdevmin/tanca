@@ -29,7 +29,7 @@ export interface RoomSummary {
   ck: boolean;
   /** Variante Brume clémente. */
   gentle: boolean;
-  /** Météo demandée ; au hasard, elle se découvre au départ. */
+  /** Saison demandée ; au hasard, elle se découvre au départ. */
   season: SeasonChoice;
   seats: SeatInfo[];
   createdAt: number;

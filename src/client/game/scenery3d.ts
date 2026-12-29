@@ -8,7 +8,7 @@ import { decorate as decoratePlains } from './crossing3d';
 import { decor, HAMLET_FLUE, leafTree, massifOf, MILL_HUB, mountain, palmTree, pineTree, terracesOf } from './decor3d';
 import { oldPlant } from './energies3d';
 import { inHex, tinted, type Painter } from './ground3d';
-import { cherryTree, decorate as decorateSpring } from './hanami3d';
+import { decorate as decorateHanami } from './hanami3d';
 import { modelShape, modelsReady } from './models3d';
 import type { Mood } from './moods';
 
@@ -53,6 +53,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
   const { side, plains, pack } = opts;
   const rng = new Rng(1000 + id * 31);
   const season = mood.name;
+  const isles = mood.place === 'isles';
   const marks: Painter[] = (parent.userData.marks = []);
   const mark = (p: Painter) => marks.push(p);
 
@@ -83,7 +84,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
   };
 
   if (opts.hanami) {
-    decorateSpring(parent, tile, add, side);
+    decorateHanami(parent, tile, add, side, mood);
     if (!tile.volcano && !tile.spring) for (const o of parent.children) if (o.castShadow && o.position.y > TOP && o.position.length() > 0.45) o.scale.multiplyScalar(0.84);
     return;
   }
@@ -105,13 +106,14 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
   const tree = (x: number, z: number, s: number, kind = rng.next()) => {
     const ry = rng.next() * 6;
     if (kind < mood.palms) return add(palmTree(rng.int(4)), WHITE, x, Y0, z, s * 1.05, s * (z > 0.3 ? 0.8 : 1.05), s * 1.05, ry);
-    const share = season === 'tropics' ? 0.7 : mood.palms + (1 - mood.palms) * mood.trees.share;
+    const share = mood.palms + (1 - mood.palms) * mood.trees.share;
     if (kind < share) return add(pineTree(rng.pick(mood.trees.pine)), WHITE, x, Y0, z, s, s, s, ry);
-    return add(season === 'spring' ? cherryTree(rng.int(3)) : leafTree(rng.pick(mood.trees.leaf)), WHITE, x, Y0, z, s * 1.12, s * 1.12, s * 1.12, ry);
+    return add(leafTree(rng.pick(mood.trees.leaf)), WHITE, x, Y0, z, s * 1.12, s * 1.12, s * 1.12, ry);
   };
+  /** Au printemps, deux fois plus. */
   const flowers = (list: [number, number][], hues: string[], n = 3) => {
     for (const [x, z] of list)
-      for (let i = 0; i < n; i++) add(decor('flower'), rng.pick(hues), x + (rng.next() - 0.5) * 0.09, Y0 + 0.018, z + (rng.next() - 0.5) * 0.07, 1.25);
+      for (let i = 0; i < (season === 'spring' ? n * 2 : n); i++) add(decor('flower'), rng.pick(hues), x + (rng.next() - 0.5) * 0.09, Y0 + 0.018, z + (rng.next() - 0.5) * 0.07, 1.25);
   };
   const tufts = (list: [number, number][], hue: string) => {
     for (const [x, z] of list) add(decor('tuft'), hue, x, Y0 - 0.005, z, 0.95 + rng.next() * 0.4, 1, 1, rng.next() * 3);
@@ -154,8 +156,8 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
       keep(-0.2 * flip, -0.52, 0.14);
       add(decor('bridge'), WHITE, bx, Y0, brook(bx));
       // Un pommier et sa barrière, de l'autre côté du hameau.
-      if (season === 'tropics') add(palmTree(id % 4), WHITE, -0.58 * flip, Y0, -0.34, 1.15, 1.15, 1.15, flip > 0 ? 0.4 : 2.6);
-      else add(season === 'spring' ? cherryTree(0) : leafTree(rng.pick(mood.trees.leaf), mood.snow ? undefined : '#e8734a'), WHITE, -0.55 * flip, Y0, -0.34, 1.22);
+      if (isles) add(palmTree(id % 4), WHITE, -0.58 * flip, Y0, -0.34, 1.15, 1.15, 1.15, flip > 0 ? 0.4 : 2.6);
+      else add(leafTree(rng.pick(mood.trees.leaf), mood.snow || season === 'spring' ? undefined : '#e8734a'), WHITE, -0.55 * flip, Y0, -0.34, 1.22);
       keep(-0.55 * flip, -0.34, 0.2);
       if (!plains) add(decor('fence'), WHITE, -0.63 * flip, Y0, -0.06, 1, 1, 1, flip * 1.05);
       keep(-0.63 * flip, -0.06, 0.14);
@@ -187,7 +189,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
         b.soft(-0.5 * flip, 0.42, 0.34, tinted(mood.ground.fields.top, 0.1, 0, -0.1), 0.85);
         b.path([[mx, mz + 0.1], [mx + 0.12 * flip, mz + 0.26], [mx + 0.32 * flip, mz + 0.4]], 0.06, dirt);
       });
-      const gold = modern ? ['#ffe056', '#f9d748', '#ffea85'] : season === 'winter' ? ['#edca7c', '#e2b964', '#f4dca0'] : ['#f9d35f', '#f3c149', '#eab03c', '#fce08a'];
+      const gold = modern ? ['#ffe056', '#f9d748', '#ffea85'] : season === 'winter' ? ['#edca7c', '#e2b964', '#f4dca0'] : season === 'spring' ? ['#e8e06a', '#d9d95c', '#f1e87c'] : ['#f9d35f', '#f3c149', '#eab03c', '#fce08a'];
       for (let i = -6; i <= 6; i++)
         for (let k = -11; k <= 11; k++) {
           const [x, z] = place(k * 0.082 + (i % 2) * 0.04, i * 0.128);
@@ -205,7 +207,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
         sails.userData.spin = 0.35 + rng.next() * 0.2;
         sails.castShadow = true;
         parent.add(sails);
-        if (season === 'tropics') add(palmTree((id + 1) % 4), WHITE, -0.4 * flip, Y0, -0.6, 1.05, 1.05, 1.05, 2);
+        if (isles) add(palmTree((id + 1) % 4), WHITE, -0.4 * flip, Y0, -0.6, 1.05, 1.05, 1.05, 2);
         else if (id % 2) add(decor('scarecrow'), WHITE, -0.5 * flip, Y0, -0.3, 1.15, 1.15, 1.15, 0.3 * flip);
       }
       break;
@@ -228,7 +230,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
         }
       });
       for (const [x, z, s] of [[-0.66 * flip, -0.12, 0.95], [-0.56 * flip, -0.29, 0.76], [0.66 * flip, -0.25, 0.8]]) {
-        if (season === 'tropics') add(palmTree((id + Math.round(s * 10)) % 4), WHITE, x, Y0, z, s, s, s, rng.next() * 6);
+        if (isles) add(palmTree((id + Math.round(s * 10)) % 4), WHITE, x, Y0, z, s, s, s, rng.next() * 6);
         else add(decor('cypress'), WHITE, x, Y0, z, s, s, s, rng.next() * 6);
         keep(x, z, 0.12);
       }
@@ -296,7 +298,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
         for (const [x, z] of [[0.68, 0.06], [0.54, 0.32]]) add(decor('stump'), WHITE, x, Y0, z);
         break;
       }
-      if (season === 'tropics') {
+      if (isles) {
         // Une plage sans rien à récolter : parasol, hamac et feu pour ce soir.
         const [px, pz] = [-0.34, -0.48];
         add(palmTree(1), WHITE, px - 0.2, Y0, pz, 1.15, 1.15, 1.15, 2.9);

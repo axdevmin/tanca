@@ -716,7 +716,7 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
   ];
 
   return (
-    <div className={`game ${world ?? ''}`} data-season={season.name} style={{ '--sea': season.water[2] } as CSSProperties}>
+    <div className={`game ${world ?? ''}`} data-place={season.place} style={{ '--sea': season.water[2] } as CSSProperties}>
       <header className={`g-top ${mine ? 'mine' : ''}`}>
         <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour au hall">
           <Icon name="back" />

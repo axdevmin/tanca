@@ -247,10 +247,14 @@ select.input {
 .modes button.on, .maps button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
 .modes button.on img { width: calc(100% - 6px); margin: 3px 3px 6.5px; border-radius: 11px 11px 0 0; }
 /* La météo : sept vignettes de la même côte. */
-.skies { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
+.skies { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+/* Au hasard : les quatre saisons en bandeau, au-dessus de chacune. */
+.skies button:first-child { grid-column: 1 / -1; }
+.skies button:first-child img { aspect-ratio: 4 / 1; }
 .skies button { display: flex; flex-direction: column; padding: 0 0 7px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--border-strong); overflow: hidden; cursor: pointer; }
 .skies img { width: calc(100% - 3px); margin: 1.5px 1.5px 5px; aspect-ratio: 5 / 4; object-fit: cover; border-radius: 12.5px 12.5px 0 0; }
-.skies span { width: 100%; padding-inline: 2px; font-size: 14px; font-weight: 700; line-height: 1.15; text-align: center; text-wrap: balance; }
+.skies span { width: 100%; padding-inline: 2px; font-size: 14px; font-weight: 700; line-height: 1.15; text-align: center; }
+.skies small { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .skies button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
 .skies button.on img { width: calc(100% - 6px); margin: 3px 3px 5.9px; border-radius: 11px 11px 0 0; }
 .maps { display: grid; gap: 8px; margin-top: 6px; }
@@ -455,13 +459,13 @@ select.input {
 .hand-res { display: flex; gap: 7px; }
 /* Une carte est une petite tuile : dessus clair, socle à la couleur de la ressource. */
 /* Constellations : bleu nuit autour du plateau, ressources aux couleurs des planètes. */
-/* Chaque plateau teinte un peu ses plaques à sa saison (`moods.ts`) ; l'encre, elle, ne change pas. */
-[data-theme=saisons] .game[data-season=winter] { --shade: 40 52 88; --surface: #fbfaf9; --raised: #ffffff; --surface-hover: #edf0f5; --button: #e6ebf3; --button-hover: #d5deeb; --border: #dde3ec; --border-strong: #8590a8; --side: 249 249 251; }
-[data-theme=saisons] .game[data-season=tropics] { --shade: 22 66 72; --surface: #fffcf0; --surface-hover: #f1f3dc; --button: #e3f0dd; --button-hover: #cfe5cb; --border: #e2e8cf; --side: 255 252 240; }
-[data-theme=saisons] .game[data-season=spring] { --shade: 92 46 70; --surface: #fff9f6; --surface-hover: #fbebe9; --button: #f9e2e2; --button-hover: #f2d0d3; --border: #f3dcda; --border-strong: #a98588; --side: 255 248 246; }
-[data-theme=saisons] .game[data-season=rain] { --shade: 38 56 66; --surface: #fcfaf2; --surface-hover: #ebeee6; --button: #e2e9e4; --button-hover: #d0dcd7; --border: #dce2da; --border-strong: #84928d; --side: 250 249 242; }
-[data-theme=saisons] .game[data-season=autumn] { --shade: 96 48 22; --surface: #fff8e9; --surface-hover: #f9e8cc; --button: #f7dfbb; --button-hover: #f0ce9d; --border: #f0dcbb; --side: 255 247 231; }
-[data-theme=saisons] .game[data-season=night] { --shade: 30 22 74; --surface: #fcf9fd; --raised: #ffffff; --surface-hover: #efeaf7; --button: #e9e2f5; --button-hover: #dacff0; --border: #e4dcf0; --border-strong: #9187ac; --side: 250 247 253; }
+/* Chaque plateau teinte un peu ses plaques, en toute saison (`moods.ts`) ; l'encre, elle, ne change pas. */
+[data-theme=saisons] .game[data-place=ck] { --shade: 40 52 88; --surface: #fbfaf9; --raised: #ffffff; --surface-hover: #edf0f5; --button: #e6ebf3; --button-hover: #d5deeb; --border: #dde3ec; --border-strong: #8590a8; --side: 249 249 251; }
+[data-theme=saisons] .game[data-place=isles] { --shade: 22 66 72; --surface: #fffcf0; --surface-hover: #f1f3dc; --button: #e3f0dd; --button-hover: #cfe5cb; --border: #e2e8cf; --side: 255 252 240; }
+[data-theme=saisons] .game[data-place=hanami] { --shade: 92 46 70; --surface: #fff9f6; --surface-hover: #fbebe9; --button: #f9e2e2; --button-hover: #f2d0d3; --border: #f3dcda; --border-strong: #a98588; --side: 255 248 246; }
+[data-theme=saisons] .game[data-place=energies] { --shade: 38 56 66; --surface: #fcfaf2; --surface-hover: #ebeee6; --button: #e2e9e4; --button-hover: #d0dcd7; --border: #dce2da; --border-strong: #84928d; --side: 250 249 242; }
+[data-theme=saisons] .game[data-place=crossing] { --shade: 96 48 22; --surface: #fff8e9; --surface-hover: #f9e8cc; --button: #f7dfbb; --button-hover: #f0ce9d; --border: #f0dcbb; --side: 255 247 231; }
+[data-theme=saisons] .game[data-place=stars] { --shade: 30 22 74; --surface: #fcf9fd; --raised: #ffffff; --surface-hover: #efeaf7; --button: #e9e2f5; --button-hover: #dacff0; --border: #e4dcf0; --border-strong: #9187ac; --side: 250 247 253; }
 .game.space { --r-wood: #5d9e3a; --r-brick: #e07a2c; --r-sheep: #2f97cb; --r-wheat: #cf5fb4; --r-ore: #7d7c8b; background: #1d1b47; }
 .landing { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; z-index: 2; box-shadow: var(--afloat); }
 .landing img { width: 34px; height: 34px; margin: -6px 0; }
@@ -727,7 +731,9 @@ dialog.modal h2 { font-size: 24px; }
   .game-card.mine .info { padding-top: 17px; }
   .game-card h3 { font-size: 21px; }
   .modes { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .skies { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .skies { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .skies button:first-child { grid-column: span 2; }
+  .skies button:first-child img { aspect-ratio: 2.64; }
   .modes button { grid-column: span 2; }
   .modes button:nth-child(n + 4):nth-child(n + 4) { grid-column: span 3; }
   .modes button:nth-child(n + 4) img { aspect-ratio: 2 / 1; }
@@ -848,6 +854,8 @@ dialog.modal h2 { font-size: 24px; }
 @media (min-width: 351px) { .speaker-alt { display: none; } }
 /* Très étroit : l'image de Construire cède la place aux trois boutons. */
 @media (max-width: 350px) {
+  .skies { gap: 5px; }
+  .skies span { font-size: 13px; }
   .hand-actions .btn { padding-inline: 4px; font-size: 16px; white-space: nowrap; }
   .scores { gap: 4px; padding-inline: 6px; }
   .scores span { padding-inline: 3px; gap: 3px; }

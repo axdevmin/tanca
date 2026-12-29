@@ -3,42 +3,53 @@ import { moodOf } from '../src/client/game/moods';
 import { SEASONS } from '../src/shared/seasons';
 import type { GameView } from '../src/shared/types';
 
-const view = (mode: Partial<Record<'space' | 'hanami' | 'energy' | 'crossing' | 'ck', object>>, season?: string, scenario?: string) => ({ ...mode, config: { season, scenario } }) as unknown as GameView;
+const view = (mode: object, season?: string, scenario?: string) => ({ ...mode, config: { season, scenario } }) as unknown as GameView;
+const PLACES: [string, object, string?][] = [['base', {}], ['ck', { ck: {} }], ['isles', {}, 'shores'], ['hanami', { hanami: {} }, 'hanami'], ['energies', { energy: {} }, 'energies'], ['crossing', { crossing: {} }, 'crossing']];
+const at = ([, mode, scenario]: (typeof PLACES)[number], season?: string) => moodOf(view(mode, season, scenario));
 
-describe('caractère des plateaux', () => {
-  it('Hanami garde ses pétales et ses numéros laqués par tous les temps', () => {
-    const home = moodOf(view({ hanami: {} }));
-    for (const s of SEASONS) {
-      const m = moodOf(view({ hanami: {} }, s));
-      expect([m.air, m.also]).toContain('petals');
-      expect(m.token).toEqual(home.token);
-    }
-  });
-
-  it('la météo choisie reste celle qu’on voit', () => {
-    for (const mode of [{ hanami: {} }, { energy: {} }, { crossing: {} }, { ck: {} }])
+describe('lieux et saisons', () => {
+  it('la saison choisie se voit sur tous les plateaux', () => {
+    for (const p of PLACES)
       for (const s of SEASONS) {
-        const m = moodOf(view(mode, s));
-        expect(m.name).toBe(s);
+        const m = at(p, s);
+        expect([m.place, m.name]).toEqual([p[0], s]);
         expect(m.snow > 0).toBe(s === 'winter');
-        if (s === 'winter' || s === 'rain') expect(m.air).toBe(s === 'winter' ? 'snow' : 'rain');
+        const sky = { spring: 'rain', autumn: 'leaves', winter: 'snow' }[s as 'spring'];
+        // Au printemps, l'averse de Hanami est une pluie de pétales.
+        if (sky && !(p[0] === 'hanami' && s === 'spring')) expect(m.air).toBe(sky);
       }
   });
 
-  it('un plateau sous sa propre météo est celui d’origine, et le classique suit la météo seule', () => {
-    expect(moodOf(view({ hanami: {} }, 'spring'))).toBe(moodOf(view({ hanami: {} })));
-    expect(moodOf(view({ crossing: {} }, 'autumn'))).toBe(moodOf(view({ crossing: {} })));
-    expect(moodOf(view({}, 'winter'))).toBe(moodOf(view({ ck: {} })));
-    expect(moodOf(view({ space: {} }, 'rain')).name).toBe('night');
+  it('un plateau garde ses numéros, et une côte à lui, en toute saison', () => {
+    for (const p of PLACES) expect(new Set(SEASONS.map((s) => JSON.stringify(at(p, s).token))).size).toBe(1);
+    for (const s of SEASONS) {
+      expect(new Set(PLACES.map((p) => at(p, s).sand)).size).toBe(PLACES.length);
+      expect(new Set(PLACES.map((p) => at(p, s).water[0])).size).toBe(PLACES.length);
+    }
+  });
+
+  it('Hanami garde ses pétales, l’Archipel son lagon et ses palmiers', () => {
+    for (const s of SEASONS) {
+      const [isles, hanami] = [at(PLACES[2], s), at(PLACES[3], s)];
+      expect([hanami.air, hanami.also]).toContain('petals');
+      expect(isles.drift).toBe('reef');
+      expect(isles.palms).toBeGreaterThan(0);
+      expect(at(PLACES[0], s).palms).toBe(0);
+    }
+  });
+
+  it('sans saison choisie, chaque plateau se montre à la sienne', () => {
+    expect(PLACES.map((p) => at(p).name)).toEqual(['summer', 'winter', 'summer', 'spring', 'spring', 'autumn']);
+    for (const p of PLACES) expect(at(p)).toBe(at(p, at(p).name));
+    expect(moodOf(view({ space: {} }, 'winter')).name).toBe('night');
+  });
+
+  it('une partie commencée avec une ancienne météo garde la saison la plus proche', () => {
+    expect(at(PLACES[0], 'rain')).toBe(at(PLACES[0], 'spring'));
+    expect(at(PLACES[3], 'tropics')).toBe(at(PLACES[3], 'summer'));
   });
 
   it('rend toujours le même objet : le plateau n’est pas repeint à chaque coup', () => {
-    expect(moodOf(view({ hanami: {} }, 'rain'))).toBe(moodOf(view({ hanami: {} }, 'rain')));
-  });
-
-  it('l’Archipel garde des palmiers, sauf sous la neige', () => {
-    expect(moodOf(view({}, 'summer', 'shores')).palms).toBeGreaterThan(0);
-    expect(moodOf(view({}, 'winter', 'shores')).palms).toBe(0);
-    expect(moodOf(view({}, 'summer')).palms).toBe(0);
+    for (const p of PLACES) for (const s of SEASONS) expect(at(p, s)).toBe(at(p, s));
   });
 });

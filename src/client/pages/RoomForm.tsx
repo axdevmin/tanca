@@ -3,7 +3,7 @@
 import type { RoomSummary } from '../../shared/api';
 import { CK_VP } from '../../shared/ck';
 import { SCENARIOS } from '../../shared/scenarios';
-import { hasSeason, SEASON_NAMES, SEASONS, type SeasonChoice } from '../../shared/seasons';
+import { hasSeason, SEASON_NAMES, SEASON_SKIES, SEASONS, type SeasonChoice } from '../../shared/seasons';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS, type ScenarioId } from '../../shared/types';
 import { useState, type ReactNode } from 'react';
 import { GuideDialog } from '../guide';
@@ -163,21 +163,26 @@ export function ModeField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSe
   );
 }
 
-/** La météo du plateau, choisie sur image. Elle ne change que le décor. */
+/** La saison, choisie sur une image du plateau. Elle ne change que le décor. */
 function SeasonField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void }) {
+  const { key, always } = modeOf(v);
   return (
     <div className="field">
-      <span className="legend">Météo</span>
-      <div className="skies" role="radiogroup" aria-label="Météo">
+      <span className="legend">Saison</span>
+      <div className="skies" role="radiogroup" aria-label="Saison">
         {(['random', ...SEASONS] as const).map((s) => (
           <button key={s} type="button" role="radio" aria-checked={v.season === s} className={v.season === s ? 'on' : ''} onClick={() => set({ season: s })}>
-            <img src={`/art/seasons/${s}.webp`} alt="" />
-            <span>{SEASON_NAMES[s]}</span>
+            <img src={`/art/seasons/${key}-${s}.webp`} alt="" />
+            <span>
+              {SEASON_NAMES[s]}
+              <small>{SEASON_SKIES[s]}</small>
+            </span>
           </button>
         ))}
       </div>
       <span className="faint" style={{ fontSize: 15 }}>
-        {v.season === 'random' ? 'Tirée au sort au départ, la même pour toute la table.' : 'Elle change le décor, pas les règles.'}
+        {v.season === 'random' ? 'Tirée au sort au départ. ' : 'Elle change le décor, pas les règles. '}
+        {always ? `En toute saison, ce plateau garde son ambiance : ${always}.` : ''}
       </span>
     </div>
   );

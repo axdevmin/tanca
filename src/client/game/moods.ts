@@ -1,10 +1,12 @@
-// Les saisons de Tanca. Lumière, eau, sable, sols, arbres et ce qui flotte dans l'air sont réglés ici.
-// La météo se choisit (ou se tire au sort) à la création ; sans choix, chaque mode garde la sienne.
-// Sous une autre météo, il garde quand même son caractère : voir `Soul`.
+// L'ambiance de Tanca, en deux couches : le lieu, propre à chaque plateau et toujours là, et la saison,
+// qui se choisit (ou se tire au sort) à la création. Lumière, eau, sable, sols, arbres et ce qui flotte dans l'air sont réglés ici.
+// Un lieu garde en toute saison ce qui le fait reconnaître, sa côte d'abord (`Place`) ; la saison fait le reste.
+// Sans saison choisie, il se montre à la sienne.
 
 import * as THREE from 'three';
-import type { Season } from '../../shared/seasons';
+import { seasonNow, type Season } from '../../shared/seasons';
 import type { GameView, Terrain } from '../../shared/types';
+import type { ModeKey } from '../modes';
 
 /** Ce qui traverse l'air. */
 export type Air = 'pollen' | 'petals' | 'leaves' | 'snow' | 'rain' | 'glints';
@@ -17,6 +19,8 @@ export interface Ground {
 }
 
 export interface Mood {
+  /** Le plateau : il décide des modèles, et teinte l'interface. */
+  place: ModeKey;
   name: Season | 'night';
   sky: string;
   bounce: string;
@@ -53,9 +57,9 @@ export interface Mood {
 const SEA: Ground = { top: '#2f97b8', side: '#2f97b8' };
 const FOG: Ground = { top: '#e6e3dc', side: '#a19b96' };
 
-/** Classique : matin d'été, campagne au bord de l'eau. */
+/** Été, et saison du Classique : matin clair, campagne au bord de l'eau. */
 const SUMMER: Mood = {
-  name: 'summer',
+  place: 'base', name: 'summer',
   sky: '#dfeaff', bounce: '#d8b083', skyPower: 1.75,
   sun: '#ffe7bd', sunPower: 2.7, sunAt: [-8, 11, 5],
   sand: '#f3e0b4',
@@ -79,9 +83,9 @@ const SUMMER: Mood = {
   },
 };
 
-/** Cités et Remparts : première neige, cheminées allumées. */
+/** Hiver, et saison de Cités et Remparts : première neige, cheminées allumées. */
 const WINTER: Mood = {
-  name: 'winter',
+  place: 'ck', name: 'winter',
   sky: '#e4ecff', bounce: '#c4b7bd', skyPower: 2.0,
   sun: '#ffe9d2', sunPower: 2.3, sunAt: [-9, 10, 5],
   sand: '#e6e2dc',
@@ -105,9 +109,9 @@ const WINTER: Mood = {
   },
 };
 
-/** Archipel : lagon des tropiques, palmiers et récifs. */
-const TROPICS: Mood = {
-  name: 'tropics',
+/** Archipel, en été : lagon des tropiques, palmiers et récifs. */
+const LAGOON: Mood = {
+  place: 'isles', name: 'summer',
   sky: '#e2f4ff', bounce: '#e6c69a', skyPower: 1.85,
   sun: '#fff0cf', sunPower: 2.75, sunAt: [-6, 13, 5],
   sand: '#fbeccb',
@@ -117,7 +121,7 @@ const TROPICS: Mood = {
   veil: { shade: '#0f5170', amount: 0.36, leak: '#fff0bd', glow: 0.16 },
   air: 'glints', lamps: 0.24, snow: 0,
   token: { rim: '#b07f4f', edge: '#8a5f39', face: '#fff6e0' },
-  trees: { pine: ['#4c9a63', '#5aa65c', '#3f8c5b'], leaf: ['#93c64f', '#76b84f', '#b3cf56'], share: 0.4 },
+  trees: { pine: ['#4c9a63', '#5aa65c', '#3f8c5b'], leaf: ['#93c64f', '#76b84f', '#b3cf56'], share: 1 / 3 },
   palms: 0.55,
   ground: {
     fields: { top: '#f2cb62', side: '#a87442' },
@@ -131,9 +135,9 @@ const TROPICS: Mood = {
   },
 };
 
-/** Hanami : aube de printemps, eau nacrée, pétales au fil du vent. */
-const SPRING: Mood = {
-  name: 'spring',
+/** Hanami, au printemps : aube rose, eau nacrée, pétales au fil du vent. */
+const BLOSSOM: Mood = {
+  place: 'hanami', name: 'spring',
   sky: '#ffe6f1', bounce: '#cfa79f', skyPower: 1.95,
   sun: '#ffe2d0', sunPower: 2.45, sunAt: [-7, 11, 6],
   sand: '#f9e7dc',
@@ -157,9 +161,9 @@ const SPRING: Mood = {
   },
 };
 
-/** Énergies : jour de pluie sur le Nord, vitrines et réverbères allumés. */
-const RAIN: Mood = {
-  name: 'rain',
+/** Énergies, au printemps : averse sur le Nord, vitrines et réverbères allumés. */
+const HARBOUR: Mood = {
+  place: 'energies', name: 'spring',
   sky: '#e4eef6', bounce: '#a9b3a6', skyPower: 2.6,
   sun: '#fff1d6', sunPower: 2.1, sunAt: [-5, 12, 6],
   sand: '#d5cfc0',
@@ -169,7 +173,7 @@ const RAIN: Mood = {
   veil: { shade: '#24404f', amount: 0.4, leak: '#e9efe6', glow: 0.2 },
   air: 'rain', lamps: 0.85, snow: 0,
   token: { rim: '#5d7078', edge: '#46565e', face: '#fbf6ea' },
-  trees: { pine: ['#3f7a5a', '#4b8761', '#366d52'], leaf: ['#7fae6a', '#93b86c', '#d6a24f'], share: 0.7 },
+  trees: { pine: ['#3f7a5a', '#4b8761', '#366d52'], leaf: ['#7fae6a', '#93b86c', '#ffdde2'], share: 0.6 },
   palms: 0,
   ground: {
     fields: { top: '#e3cb62', side: '#7f6749' },
@@ -183,9 +187,9 @@ const RAIN: Mood = {
   },
 };
 
-/** Grande traversée : automne doré, feuilles qui tournent, air tiède. */
+/** Automne, et saison de la Grande traversée : or et ocre, feuilles qui tournent, air tiède. */
 const AUTUMN: Mood = {
-  name: 'autumn',
+  place: 'crossing', name: 'autumn',
   sky: '#ffeed8', bounce: '#d39a68', skyPower: 1.7,
   sun: '#ffd79c', sunPower: 2.85, sunAt: [-10, 9.5, 5],
   sand: '#f0d09a',
@@ -212,7 +216,7 @@ const AUTUMN: Mood = {
 /** Constellations : nuit douce. Le ciel a ses propres réglages (`space3d.ts`). */
 const NIGHT: Mood = {
   ...SUMMER,
-  name: 'night',
+  place: 'stars', name: 'night',
   lamps: 0.3,
   sky: '#e6e4ff', bounce: '#8f79cf', skyPower: 1.7,
   sun: '#ffe6cf', sunPower: 2.4,
@@ -220,14 +224,46 @@ const NIGHT: Mood = {
   token: { rim: '#6a5aa0', edge: '#443a72', face: '#fbf6ff' },
 };
 
-const MOODS: Record<Season, Mood> = { summer: SUMMER, winter: WINTER, tropics: TROPICS, spring: SPRING, rain: RAIN, autumn: AUTUMN };
+/** Printemps : giboulées et éclaircies, arbres en fleurs, herbe neuve. */
+const SPRING: Mood = {
+  place: 'base', name: 'spring',
+  sky: '#eef7f4', bounce: '#c9cf9e', skyPower: 2.45,
+  sun: '#fff3d2', sunPower: 2.45, sunAt: [-6, 12, 6],
+  sand: '#f2e8cc',
+  water: ['#e0f3dc', '#a9dccb', '#74bdb6', '#569fa6'],
+  foam: '#fbfffb', drift: 'rain', web: 0.1,
+  birds: '#ffffff', clouds: '#eef4f6',
+  veil: { shade: '#24505a', amount: 0.38, leak: '#fff2c4', glow: 0.24 },
+  air: 'rain', lamps: 0.45, snow: 0,
+  token: SUMMER.token,
+  trees: { pine: ['#55935a', '#66a35c', '#4a8656'], leaf: ['#b4d95f', '#ffdde2', '#ffeee6', '#ffe0cd'], share: 0.3 },
+  palms: 0,
+  ground: {
+    fields: { top: '#d5d468', side: '#94703f' },
+    forest: { top: '#97cb66', side: '#75573a' },
+    pasture: { top: '#b4e072', side: '#84623d' },
+    hills: { top: '#de9a6c', side: '#905639' },
+    mountains: { top: '#b0b9b4', side: '#6d706f' },
+    desert: { top: '#d5bd95', side: '#84694e' },
+    gold: { top: '#a0d060', side: '#84623d' },
+    fog: FOG, sea: SEA,
+  },
+};
+
+const SKIES: Record<Season, Mood> = { spring: SPRING, summer: SUMMER, autumn: AUTUMN, winter: WINTER };
 
 /**
- * Ce qu'un plateau garde de son ambiance d'origine quand la météo change. Chaque part va de 0 (la météo seule)
- * à 1 (comme à l'origine) ; le cadre des numéros, lui, ne change jamais.
+ * Ce qu'un lieu garde en toute saison. Les parts vont de 0 (la saison seule) à 1 (le lieu seul) ;
+ * le cadre des numéros, lui, ne change jamais.
  */
-interface Soul {
-  home: Mood;
+interface Place {
+  key: ModeKey;
+  /** Sa saison à lui, quand la partie n'en a pas choisi. */
+  season: Season;
+  /** À cette saison-là, le lieu tel qu'il a été dessiné ; sinon il teinte la saison comme les autres. */
+  home?: Mood;
+  /** Ses teintes à lui, quand elles diffèrent de celles de sa saison. */
+  tint?: Partial<Mood>;
   sand: number;
   water: number;
   /** Lumière, oiseaux et nuages. */
@@ -237,70 +273,88 @@ interface Soul {
   own?: Partial<Record<Terrain, number>>;
   /** Arbres mêlés à ceux de la saison. */
   leaf?: string[];
-  /** Part de palmiers hors des tropiques. */
+  /** Part de palmiers. */
   palms?: number;
-  /** Ce qui vole et flotte par tous les temps. */
-  petals?: boolean;
+  /** Ce qui flotte dans l'air par tous les temps, avec ce qu'apporte la saison. */
+  air?: Air;
+  /** Ce qui se voit sur l'eau, si la saison n'y met rien. */
+  drift?: Drift;
+  /** Eau claire : le fond se voit en toute saison, sans glace. */
+  lagoon?: true;
 }
 
-/** Hanami : pétales, sable rosé, eau nacrée, rizières vertes. */
-const HANAMI: Soul = { home: SPRING, sand: 0.62, water: 0.5, light: 0.5, ground: 0.4, own: { fields: 0.85 }, petals: true };
-/** Énergies : quais gris, vitrines et réverbères allumés. */
-const ENERGY: Soul = { home: RAIN, sand: 0.5, water: 0.15, light: 0, ground: 0.2 };
-/** Grande traversée : plaines d'ocre, peupliers dorés. */
-const CROSSING: Soul = { home: AUTUMN, sand: 0.6, water: 0.1, light: 0.35, ground: 0.3, own: { fields: 0.7, hills: 0.7, desert: 0.7 }, leaf: ['#f0a52c', '#f3c04a'] };
-/** Archipel : hauts-fonds de lagon, quelques palmiers. */
-const ISLES: Soul = { home: TROPICS, sand: 0.4, water: 0.4, light: 0, ground: 0.15, palms: 0.28 };
-/** Cités et Remparts : foyers allumés. */
-const REALM: Soul = { home: WINTER, sand: 0, water: 0, light: 0, ground: 0 };
+const PLACES: Record<Exclude<ModeKey, 'stars'>, Place> = {
+  /** La campagne de Tanca : elle suit simplement les saisons. */
+  base: { key: 'base', season: 'summer', sand: 0, water: 0, light: 0, ground: 0 },
+  /** Le royaume : grève de pierre, eau profonde, foyers allumés. */
+  ck: {
+    key: 'ck', season: 'winter',
+    tint: { sky: '#efe6ee', clouds: '#efe6ee', sand: '#b3a5a4', water: ['#b9d2d0', '#6d9fab', '#38708a', '#265573'], veil: { ...WINTER.veil, leak: '#ffc98c' }, lamps: 1 },
+    sand: 0.8, water: 0.8, light: 0.4, ground: 0.15, own: { mountains: 0.6 },
+  },
+  /** L'archipel : lagon, récifs et palmiers. */
+  isles: { key: 'isles', season: 'summer', home: LAGOON, sand: 0.6, water: 0.65, light: 0.25, ground: 0.3, palms: 0.4, lagoon: true },
+  /** Le Japon : pétales, sable rosé, eau nacrée, rizières vertes. */
+  hanami: { key: 'hanami', season: 'spring', home: BLOSSOM, sand: 0.75, water: 0.6, light: 0.4, ground: 0.2, own: { fields: 0.75 }, air: 'petals', drift: 'petals' },
+  /** La côte industrielle : quais gris, vitrines et réverbères allumés. */
+  energies: { key: 'energies', season: 'spring', home: HARBOUR, sand: 0.95, water: 0.5, light: 0.35, ground: 0.35, own: { mountains: 0.7, desert: 0.7 } },
+  /** Les grandes plaines : terres d'ocre, peupliers dorés, poussière dans la lumière. */
+  crossing: {
+    key: 'crossing', season: 'autumn',
+    tint: { sand: '#e6ac70', water: ['#f0d9ae', '#a5c6b4', '#4f99ac', '#37799c'] },
+    sand: 0.9, water: 0.6, light: 0.5, ground: 0.45, own: { fields: 0.8, hills: 0.8, desert: 0.85 }, leaf: ['#f0a52c', '#f3c04a'], air: 'pollen',
+  },
+};
 
 const mixed = (a: string, b: string, k: number) => (k ? `#${new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString()}` : a);
-/** Le large suit la météo, le bord garde davantage de sa couleur d'origine. */
+/** Le large suit la saison, le bord garde davantage la couleur du lieu. */
 const DEPTHS = [1, 0.8, 0.5, 0.3];
 
-function wear(m: Mood, soul: Soul): Mood {
-  const { home } = soul;
-  const lit = (k: 'sky' | 'bounce' | 'birds' | 'clouds', part = 1) => mixed(m[k], home[k], soul.light * part);
+function wear(m: Mood, p: Place): Mood {
+  const own = { ...(p.home ?? SKIES[p.season]), ...p.tint };
+  const lit = (k: 'sky' | 'bounce' | 'birds' | 'clouds', part = 1) => mixed(m[k], own[k], p.light * part);
   const ground = Object.fromEntries(
     (Object.keys(m.ground) as Terrain[]).map((t) => {
-      const k = soul.own?.[t] ?? soul.ground;
-      return [t, { top: mixed(m.ground[t].top, home.ground[t].top, k), side: mixed(m.ground[t].side, home.ground[t].side, k) }];
+      const k = p.own?.[t] ?? p.ground;
+      return [t, { top: mixed(m.ground[t].top, own.ground[t].top, k), side: mixed(m.ground[t].side, own.ground[t].side, k) }];
     }),
   ) as Mood['ground'];
-  const calm = m.air === 'pollen' || m.air === 'glints';
+  // Le pollen de l'été cède sa place ; la neige, la pluie et les feuilles la partagent.
+  const alone = !p.air || p.air === m.air || m.air === 'pollen';
   return {
     ...m,
+    place: p.key,
     sky: lit('sky', 0.6), bounce: lit('bounce', 0.6), birds: lit('birds'), clouds: lit('clouds'),
-    sand: mixed(m.sand, home.sand, soul.sand),
-    water: m.water.map((c, i) => mixed(c, home.water[i], soul.water * DEPTHS[i])) as Mood['water'],
-    veil: { ...m.veil, leak: mixed(m.veil.leak, home.veil.leak, soul.light) },
-    lamps: Math.max(m.lamps, home.lamps * 0.85),
-    token: home.token,
-    trees: { ...m.trees, leaf: [...m.trees.leaf, ...(soul.leaf ?? [])] },
-    // Un palmier sous la neige n'a pas l'air d'aller bien.
-    palms: m.snow ? 0 : Math.max(m.palms, soul.palms ?? 0),
+    sand: mixed(m.sand, own.sand, p.sand),
+    water: m.water.map((c, i) => mixed(c, own.water[i], p.water * DEPTHS[i])) as Mood['water'],
+    veil: { ...m.veil, leak: mixed(m.veil.leak, own.veil.leak, p.light) },
+    lamps: Math.max(m.lamps, own.lamps * 0.85),
+    token: own.token,
+    trees: { ...m.trees, leaf: [...m.trees.leaf, ...(p.leaf ?? [])] },
+    palms: p.palms ?? 0,
     ground,
-    // Les pétales prennent la place du pollen, ou se mêlent à la neige, à la pluie et aux feuilles.
-    ...(soul.petals && { air: calm ? 'petals' : m.air, also: calm ? undefined : 'petals', drift: m.drift === 'none' ? 'petals' : m.drift }),
+    air: alone ? (p.air ?? m.air) : m.air,
+    also: alone ? undefined : p.air,
+    drift: p.lagoon ? own.drift : m.drift === 'none' ? (p.drift ?? 'none') : m.drift,
+    web: p.lagoon ? 0.75 : m.web,
   };
 }
 
-const soulOf = (v: Pick<GameView, 'hanami' | 'energy' | 'crossing' | 'ck' | 'config'>) =>
-  v.hanami ? HANAMI : v.energy ? ENERGY : v.crossing ? CROSSING : v.ck ? REALM : v.config?.scenario ? ISLES : null;
+const placeOf = (v: Pick<GameView, 'hanami' | 'energy' | 'crossing' | 'ck' | 'config'>) =>
+  PLACES[v.hanami ? 'hanami' : v.energy ? 'energies' : v.crossing ? 'crossing' : v.ck ? 'ck' : v.config?.scenario ? 'isles' : 'base'];
 
 /** Ambiances déjà composées : la même partie retrouve toujours le même objet. */
-const worn = new Map<Soul, Partial<Record<Season, Mood>>>();
+const worn = new Map<Place, Partial<Record<Season, Mood>>>();
 
-/** La météo de la partie, teintée par le caractère du plateau ; sans météo choisie, celle du mode. */
+/** Le lieu à la saison de la partie ; sans saison choisie, la sienne. */
 export function moodOf(v: Pick<GameView, 'space' | 'hanami' | 'energy' | 'crossing' | 'ck' | 'config'>): Mood {
   if (v.space) return NIGHT;
-  const soul = soulOf(v);
-  const season = v.config?.season;
-  if (!soul) return season ? MOODS[season] : SUMMER;
-  if (!season || season === soul.home.name) return soul.home;
-  let list = worn.get(soul);
-  if (!list) worn.set(soul, (list = {}));
-  return (list[season] ??= wear(MOODS[season], soul));
+  const place = placeOf(v);
+  const season = v.config?.season ? (seasonNow(v.config.season) as Season) : place.season;
+  if (place.home && season === place.season) return place.home;
+  let list = worn.get(place);
+  if (!list) worn.set(place, (list = {}));
+  return (list[season] ??= wear(SKIES[season], place));
 }
 export const waterOf = (m: Mood) => m.water.map((c) => new THREE.Vector3(...new THREE.Color(c).toArray()));
 export { NIGHT, SUMMER };

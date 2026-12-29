@@ -49,4 +49,14 @@ describe('base de données', () => {
     db.close();
     expect(new Store(dir).getRoom('r1')).toMatchObject({ name: 'Jeudi', password_hash: 'scrypt:x:y', owner_hash: null, ck: 0, gentle: 0, season: 'random' });
   });
+
+  it('traduit les anciennes météos des salons en saisons', () => {
+    const s = new Store(dir);
+    for (const [id, season] of [['r1', 'rain'], ['r2', 'tropics'], ['r3', 'winter']]) s.createRoom({ ...room, id, season: season as 'winter' }, COLORS, [null, null, null]);
+    const db = new DatabaseSync(join(dir, 'tanca.sqlite'));
+    db.exec('PRAGMA user_version = 11');
+    db.close();
+    const now = new Store(dir);
+    expect(['r1', 'r2', 'r3'].map((id) => now.getRoom(id)!.season)).toEqual(['spring', 'summer', 'winter']);
+  });
 });

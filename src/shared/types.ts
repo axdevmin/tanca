@@ -262,7 +262,7 @@ export interface GameConfig {
   ck?: boolean;
   /** Brume clémente : elle épargne qui n'a que ses points de départ. */
   gentle?: boolean;
-  /** Météo du plateau ; absente : celle du mode (anciennes parties, Constellations). */
+  /** Saison du plateau ; absente : la plus naturelle pour lui (anciennes parties, Constellations). */
   season?: Season;
 }
 

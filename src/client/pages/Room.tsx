@@ -154,7 +154,7 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
     ['Rythme', `${room.mode === 'live' ? 'en direct' : 'en différé'}, ${turnLabel(room)}`],
     ['Mode', modeName(room)],
     ['Victoire', `${room.vp} points`],
-    ...(hasSeason(room.scenario) ? ([['Météo', room.season === 'random' ? 'au hasard' : SEASON_NAMES[room.season].toLowerCase()]] as [string, string][]) : []),
+    ...(hasSeason(room.scenario) ? ([['Saison', room.season === 'random' ? 'au hasard' : SEASON_NAMES[room.season].toLowerCase()]] as [string, string][]) : []),
     ...(room.scenario || room.board === 'small' ? [] : ([['Plateau', room.board === 'classic' ? 'classique' : 'aléatoire']] as [string, string][])),
     ...(room.board === 'small' || room.gentle ? ([['Variantes', [room.board === 'small' && 'Partie éclair', room.gentle && (room.scenario === 'stars' ? 'Trou noir clément' : 'Brume clémente')].filter(Boolean).join(', ')]] as [string, string][]) : []),
     ...(room.dice === 'deck' ? ([['Production', 'Paquet du destin']] as [string, string][]) : []),

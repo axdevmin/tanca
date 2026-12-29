@@ -4,8 +4,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../shared/board';
 import type { Tile } from '../../shared/types';
-import { decor, fade, leafTree, palmTree, pineTree, turned } from './decor3d';
-import { cherryTree } from './hanami3d';
+import { decor, fade, leafTree, pineTree, turned } from './decor3d';
 import type { Mood } from './moods';
 import { modelShape, modelsReady } from './models3d';
 import { box, Kit, lightness, modelMesh, shade } from './pieces3d';
@@ -136,7 +135,7 @@ export function decorate(tile: Tile, add: Add, spots: Spots, side: boolean, mood
         const s = (low(x, z) ? 0.62 : 0.92) + rng.next() * 0.34;
         const gold = rng.next() < (autumn ? 0.62 : 1 - mood.trees.share);
         const pine = () => pineTree(rng.pick(autumn ? ['#4d7a45', '#5c8748'] : mood.trees.pine));
-        const leafy = () => (autumn ? leafTree(rng.pick(['#f4a83a', '#f6c552', '#e9853a', '#dc6a38'])) : mood.name === 'spring' ? cherryTree(rng.int(3)) : mood.name === 'tropics' ? palmTree(rng.int(4)) : leafTree(rng.pick(mood.trees.leaf)));
+        const leafy = () => (autumn ? leafTree(rng.pick(['#f4a83a', '#f6c552', '#e9853a', '#dc6a38'])) : leafTree(rng.pick(mood.trees.leaf)));
         add(gold ? leafy() : pine(), WHITE, x, Y0, z, s, s * (gold ? 1.2 : 1), s, rng.next() * 6);
       }
       return true;

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { applyAction, createGame, viewFor } from '../src/shared/engine';
 import { Rng } from '../src/shared/board';
+import type { ModeKey } from '../src/client/modes';
 import { SEASONS } from '../src/shared/seasons';
 import { botMove } from '../src/shared/bots';
 import { PLAYER_COLORS, type GameState, type ScenarioId, type Tile } from '../src/shared/types';
@@ -300,6 +301,19 @@ function closeUp(view: BoardView) {
   return c.toDataURL('image/webp', 0.8);
 }
 
+/** Une vraie partie entre robots, bien avancée. */
+function played(scenario: ScenarioId | null, ck: boolean) {
+  const colors = [PLAYER_COLORS[0], PLAYER_COLORS[1], PLAYER_COLORS[3]];
+  let s = createGame(colors.map((color, i) => ({ seat: i, name: `J${i}`, color })), 12, Date.now(), { scenario, ck, vpToWin: 20 });
+  const rng = new Rng(5);
+  for (let n = 0; s.turnNumber < 42 && n < 4000; n++) {
+    const p = s.players.findIndex((_, i) => botMove(s, i, 'hard', new Rng(n)));
+    if (p < 0) break;
+    s = applyAction(s, p, botMove(s, p, 'hard', rng)!, Date.now()).state;
+  }
+  return s;
+}
+
 /** Une vraie partie de chaque mode, bien avancée, cadrée comme les vues de l'accueil. */
 async function drawModes(only?: string) {
   await ready();
@@ -310,16 +324,9 @@ async function drawModes(only?: string) {
   box.append(el);
   document.body.append(box);
   const out: Record<string, string> = {};
-  const colors = [PLAYER_COLORS[0], PLAYER_COLORS[1], PLAYER_COLORS[3]];
   for (const [name, scenario] of [['base', null], ['ck', null], ['stars', 'stars'], ['hanami', 'hanami'], ['energies', 'energies'], ['crossing', 'crossing'], ['shores', 'shores'], ['fourIslands', 'fourIslands'], ['unknown', 'unknown']] as const) {
     if (only && !only.split(',').includes(name)) continue;
-    let s = createGame(colors.map((color, i) => ({ seat: i, name: `J${i}`, color })), 12, Date.now(), { scenario, ck: name === 'ck', vpToWin: 20 });
-    const rng = new Rng(5);
-    for (let n = 0; s.turnNumber < 42 && n < 4000; n++) {
-      const p = s.players.findIndex((_, i) => botMove(s, i, 'hard', new Rng(n)));
-      if (p < 0) break;
-      s = applyAction(s, p, botMove(s, p, 'hard', rng)!, Date.now()).state;
-    }
+    const s = played(scenario, name === 'ck');
     const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, false, scenario === 'stars');
     view.sync(viewFor(s, null));
     await new Promise((f) => setTimeout(f, 1500));
@@ -330,46 +337,60 @@ async function drawModes(only?: string) {
   return out;
 }
 
-/** Le même bout de côte à chaque saison ; « random » : une bande de chacune. */
-async function drawSeasons() {
+/** Chaque plateau là où on le reconnaît, à montrer à chaque saison : la case visée, et de près ou de loin. */
+const CORNERS: Record<Exclude<ModeKey, 'stars'>, [scenario: ScenarioId | null, look: (t: Tile) => unknown, near: number]> = {
+  base: [null, (t) => t.terrain === 'pasture', 7],
+  ck: [null, (t) => t.terrain === 'pasture', 7],
+  isles: ['shores', (t) => t.terrain === 'forest', 7],
+  hanami: ['hanami', (t) => t.volcano, 9],
+  energies: ['energies', (t) => t.terrain === 'desert', 7.5],
+  crossing: ['crossing', (t) => t.terrain === 'fields' && t.number === 5, 7.5],
+};
+
+/** Le même coin de chaque plateau aux quatre saisons (`<plateau>-<saison>`) ; « random » : une bande de chacune. */
+async function drawSeasons(only?: string) {
   await ready();
   const box = document.createElement('div');
   const el = document.createElement('div');
-  box.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:660px';
+  const [w, h] = [260, 208];
+  box.style.cssText = `position:fixed;left:0;top:0;width:${w * 2}px;height:${h * 2}px`;
   el.style.cssText = 'position:absolute;inset:0';
   box.append(el);
   document.body.append(box);
   const out: Record<string, string> = {};
-  const [w, h] = [260, 208];
-  const all = document.createElement('canvas');
-  [all.width, all.height] = [w, h];
-  for (const [i, season] of SEASONS.entries()) {
-    const s = createGame([0, 1].map((k) => ({ seat: k, name: `J${k}`, color: PLAYER_COLORS[k] })), 12, Date.now(), { season });
-    const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, false, false);
-    view.sync(viewFor(s, null));
-    await new Promise((f) => setTimeout(f, 1500));
-    view.settle();
-    const { camera, controls, renderer, scene } = view as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3 }; renderer: THREE.WebGLRenderer; scene: THREE.Scene };
-    const at = s.board.tiles.filter((t) => t.terrain === 'pasture').sort((a, b) => b.y - a.y)[0];
-    camera.clearViewOffset();
-    camera.aspect = w / h;
-    camera.fov = 30;
-    camera.updateProjectionMatrix();
-    controls.target.set(at.x, 0.1, at.y + 0.35);
-    camera.position.set(at.x, 0.1 + Math.cos(0.85) * 6.4, at.y + 0.35 + Math.sin(0.85) * 6.4);
-    camera.lookAt(controls.target);
-    camera.updateMatrixWorld();
-    renderer.setSize(w * 2, h * 2);
-    renderer.render(scene, camera);
-    const c = document.createElement('canvas');
-    [c.width, c.height] = [w, h];
-    c.getContext('2d')!.drawImage(renderer.domElement, 0, 0, w, h);
-    out[season] = c.toDataURL('image/webp', 0.82);
-    const x = (w / SEASONS.length) * i;
-    all.getContext('2d')!.drawImage(c, x, 0, w / SEASONS.length, h, x, 0, w / SEASONS.length, h);
-    view.dispose(true);
+  for (const [place, [scenario, look, near]] of Object.entries(CORNERS)) {
+    if (only && !only.split(',').includes(place)) continue;
+    const s = played(scenario, place === 'ck');
+    const at = s.board.tiles.filter(look).sort((a, b) => b.y - a.y)[0];
+    const all = document.createElement('canvas');
+    // Le bandeau est large : il s'étale au-dessus des quatre autres sur un téléphone.
+    [all.width, all.height] = [w * 2, h];
+    for (const [i, season] of SEASONS.entries()) {
+      const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, false, false);
+      view.sync(viewFor({ ...s, config: { ...s.config, season } }, null));
+      await new Promise((f) => setTimeout(f, 900));
+      view.settle();
+      const { camera, controls, renderer, scene, side } = view as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3; minDistance: number }; renderer: THREE.WebGLRenderer; scene: THREE.Scene; side: boolean };
+      camera.clearViewOffset();
+      camera.fov = 30;
+      camera.updateProjectionMatrix();
+      const far = Math.sin(0.85) * near;
+      controls.minDistance = 1;
+      controls.target.set(at.x, 0.1, at.y);
+      camera.position.set(at.x + (side ? far : 0), 0.1 + Math.cos(0.85) * near, at.y + (side ? 0 : far));
+      camera.lookAt(controls.target);
+      // Lueurs, flocons et numéros prennent leur taille à l'image suivante.
+      await new Promise((f) => setTimeout(f, 250));
+      renderer.render(scene, camera);
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [w, h];
+      c.getContext('2d')!.drawImage(renderer.domElement, 0, 0, w, h);
+      out[`${place}-${season}`] = c.toDataURL('image/webp', 0.8);
+      all.getContext('2d')!.drawImage(c, w / 4, 0, w / 2, h, (w / 2) * i, 0, w / 2, h);
+      view.dispose(true);
+    }
+    out[`${place}-random`] = all.toDataURL('image/webp', 0.8);
   }
-  out.random = all.toDataURL('image/webp', 0.82);
   return out;
 }
 
@@ -517,14 +538,17 @@ async function drawGuides(only?: string) {
       view.sync(viewFor(shot, null));
       await new Promise((f) => setTimeout(f, 900));
       view.settle();
-      const { camera, controls, renderer, scene, side } = view as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3 }; renderer: THREE.WebGLRenderer; scene: THREE.Scene; side: boolean };
+      const { camera, controls, renderer, scene, side } = view as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3; minDistance: number }; renderer: THREE.WebGLRenderer; scene: THREE.Scene; side: boolean };
       camera.clearViewOffset();
+      controls.minDistance = 1;
       controls.target.set(at.x, 0.1, at.y);
       // Certaines cartes se lisent depuis leur grand côté.
       const far = Math.sin(0.85) * near;
       camera.position.set(at.x + (side ? far : 0), 0.1 + Math.cos(0.85) * near, at.y + (side ? 0 : far));
       camera.lookAt(controls.target);
       camera.updateMatrixWorld();
+      // Numéros et étals prennent leur taille à l'image suivante.
+      await new Promise((f) => setTimeout(f, 250));
       renderer.render(scene, camera);
       const c = document.createElement('canvas');
       [c.width, c.height] = [720, 405];

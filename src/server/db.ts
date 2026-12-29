@@ -25,7 +25,7 @@ export interface RoomRow {
   ck: number;
   /** Brume clémente (0 ou 1). */
   gentle: number;
-  /** Météo demandée. */
+  /** Saison demandée. */
   season: SeasonChoice;
   status: 'waiting' | 'playing' | 'ended';
   state: string | null;
@@ -178,6 +178,10 @@ export class Store {
       const rooms = (this.db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map((c) => c.name);
       if (!rooms.includes('season')) this.db.exec(`ALTER TABLE rooms ADD COLUMN season TEXT NOT NULL DEFAULT 'random'`);
       this.db.exec('PRAGMA user_version = 11');
+    }
+    if (version < 12) {
+      // Six météos deviennent quatre saisons ; les parties en cours sont traduites à l'affichage.
+      this.db.exec(`UPDATE rooms SET season = 'summer' WHERE season = 'tropics'; UPDATE rooms SET season = 'spring' WHERE season = 'rain'; PRAGMA user_version = 12`);
     }
   }
 

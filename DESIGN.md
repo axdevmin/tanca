@@ -30,7 +30,7 @@ Un composant ne contient jamais de couleur en dur : il lit un jeton, donc il mar
 | Fonds : à toi, alerte, gain | `--mine`, `--warn`, `--gain` | `#fff0c6`, `#ffe0cd`, `#d6efd8` |
 | Cartes | `--r-wood`, `--r-brick`, `--r-sheep`, `--r-wheat`, `--r-ore`, `--r-paper`, `--r-cloth`, `--r-coin` | une par ressource |
 
-Un nouveau jeton se règle dans les six thèmes, puis on vérifie ses contrastes. En partie, `data-season` sur `.game` décline Saisons ; les autres thèmes ne changent pas d'un plateau à l'autre.
+Un nouveau jeton se règle dans les six thèmes, puis on vérifie ses contrastes. En partie, `data-place` sur `.game` décline Saisons ; les autres thèmes ne changent pas d'un plateau à l'autre.
 
 Polices hébergées sur place : **Nunito** pour l'interface, **Fredoka** pour les titres et les chiffres, rondes comme les tuiles. Rayons : 14 px (boutons, champs), 20 px (surfaces), 26 px (fenêtres). Mouvements de 150 à 300 ms, coupés si le système demande moins d'animation.
 
@@ -94,25 +94,36 @@ Les pièces passent toujours devant le décor (`lifted` dans `pieces3d.ts` avanc
 
 Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons ont des toits de chaume, jamais aux teintes des joueurs. Ses modèles sont dans `src/client/game/decor3d.ts` ; `board3d.ts` ne fait que les placer, sans en changer le nombre.
 
-## Saisons
+## Lieux et saisons
 
-La météo se choisit à la création, sur image ; « Aléatoire » par défaut, tirée au sort au départ par le serveur, donc la même pour toute la table. Elle ne change que le décor. `src/client/game/moods.ts` règle lumière, mer, sable, sols, arbres et ce qui traverse l'air ; noms et tirage sont dans `src/shared/seasons.ts`.
+L'ambiance d'un plateau a deux couches, réglées dans `src/client/game/moods.ts` :
 
-| Météo | Ce qui la fait | Mode d'origine |
+**Le lieu**, propre à chaque mode et toujours là : sa côte, ses modèles, le cadre de ses numéros, ses lumières, et la teinte de l'interface dans le thème Saisons (`data-place`).
+
+| Plateau | Ce qu'il garde toute l'année | Sa saison |
 | --- | --- | --- |
-| Soleil | lagon, pollen | Classique |
-| Neige | neige posée, glace sur l'eau, cheminées allumées | Cités et Remparts |
-| Tropiques | palmiers, récifs, reflets | Archipel |
-| Pétales | cerisiers, pétales sur l'eau et dans l'air | Hanami |
-| Pluie | gouttes, ronds dans l'eau, fenêtres allumées | Énergies |
-| Automne | feuilles mortes, or et ocre | Grande traversée |
-| Nuit étoilée | planètes pastel, nébuleuses | Constellations, toujours |
+| Classique | campagne et sable blond : il suit simplement les saisons | été |
+| Cités et Remparts | grève de pierre, eau profonde, foyers allumés | hiver |
+| Archipel | lagon clair sans glace, récifs, palmiers | été |
+| Hanami | cerisiers en fleurs, pétales, sable rosé, eau nacrée, rizières vertes | printemps |
+| Énergies | quais gris, vitrines et réverbères allumés | printemps |
+| Grande traversée | terres d'ocre, peupliers dorés, poussière dans la lumière | automne |
+| Constellations | nuit étoilée, planètes pastel : pas de saison | |
 
-- Une partie sans météo (commencée avant ce choix) garde celle de son mode, comme les images de l'accueil et de l'aide.
-- Un mode se reconnaît à ses modèles, pas à son temps : volcan et cerisiers de Hanami, tournesols et bourgs de la Traversée restent par tous les temps. Tout nouveau décor se vérifie sous les six.
-- Sous une autre météo que la sienne, un plateau garde aussi une part de ses teintes et le cadre de ses numéros (`Soul` dans `moods.ts`) : pétales, sable rosé et rizières vertes de Hanami, ocre et peupliers dorés de la Traversée, quais gris et vitrines d'Énergies, lagon et palmiers de l'Archipel, foyers allumés de Cités et Remparts. Le classique, lui, suit la météo seule.
+**La saison**, choisie à la création sur une image du plateau ; « Au hasard » par défaut, tirée au départ par le serveur, donc la même pour toute la table. Elle vient avec son temps et ne change que le décor. Noms et tirage sont dans `src/shared/seasons.ts`.
+
+| Saison | Ce qui la fait |
+| --- | --- |
+| Printemps | averses, ronds dans l'eau, arbres en fleurs, blé vert tendre |
+| Été | soleil, filets de lumière dans l'eau |
+| Automne | feuilles mortes, or et rouge |
+| Hiver | neige posée, glace sur l'eau |
+
+- Un choix de saison ne porte jamais le nom ni l'effet propre d'un lieu : pas de pétales de cerisier hors de Hanami, pas de palmiers hors de l'Archipel.
+- Une partie sans saison choisie prend celle de son plateau, comme les images de l'accueil et de l'aide.
+- Deux plateaux doivent se distinguer à la même saison, et deux saisons sur le même plateau. Tout nouveau décor se vérifie sous les quatre.
 - La neige ne tient que sur les faîtes : jamais sur la couleur d'un joueur (`snowed` dans `pieces3d.ts`).
-- Les vignettes (`art/seasons/`) sont rendues par `drawSeasons()` dans `scripts/illustrations.ts`.
+- Les vignettes (`art/seasons/<plateau>-<saison>.webp`) sont rendues par `drawSeasons()` dans `scripts/illustrations.ts`, à relancer si les teintes changent.
 
 - Il fait toujours assez jour pour lire : jamais de lumière du soir sur un plateau, les lampes ne font que des halos.
 - Le sol des cases est peint à la gouache, case par case (`ground3d.ts`) : chemins, sillons et ombres suivent le décor posé dessus.

@@ -8,14 +8,15 @@ export type ModeKey = 'base' | 'stars' | 'hanami' | 'energies' | 'crossing' | 'c
 
 export const ISLES = ['shores', 'fourIslands', 'unknown'] as const satisfies readonly ScenarioId[];
 
-export const MODES: { key: ModeKey; name: string; line: string; max: number; pick: ScenarioId | '' | 'ck' }[] = [
+/** `always` : ce que le plateau garde en toute saison. */
+export const MODES: { key: ModeKey; name: string; line: string; always?: string; max: number; pick: ScenarioId | '' | 'ck' }[] = [
   { key: 'base', name: 'Classique', line: 'Routes, colonies et villes sur une seule île.', max: 6, pick: '' },
-  { key: 'ck', name: 'Cités et Remparts', line: 'Chevaliers contre barbares, villes à améliorer.', max: 4, pick: 'ck' },
-  { key: 'isles', name: 'Archipel', line: 'Des navires, un corsaire et des îles à conquérir.', max: 4, pick: 'shores' },
+  { key: 'ck', name: 'Cités et Remparts', line: 'Chevaliers contre barbares, villes à améliorer.', always: 'grève de pierre, eau profonde et foyers allumés', max: 4, pick: 'ck' },
+  { key: 'isles', name: 'Archipel', line: 'Des navires, un corsaire et des îles à conquérir.', always: 'lagon clair, récifs et palmiers', max: 4, pick: 'shores' },
   { key: 'stars', name: 'Constellations', line: 'Tes vaisseaux explorent l’espace et fondent des bases.', max: 4, pick: 'stars' },
-  { key: 'hanami', name: 'Hanami', line: 'Un train à construire ensemble, sous un volcan, entre les cerisiers.', max: 4, pick: 'hanami' },
-  { key: 'energies', name: 'Énergies', line: 'Charbon, vent ou soleil : fais du courant sans faire monter la mer.', max: 4, pick: 'energies' },
-  { key: 'crossing', name: 'Grande traversée', line: 'Mène ton convoi vers l’est, de bourg en bourg, sur les routes de tous.', max: 4, pick: 'crossing' },
+  { key: 'hanami', name: 'Hanami', line: 'Un train à construire ensemble, sous un volcan, entre les cerisiers.', always: 'cerisiers en fleurs, pétales au vent et sable rosé', max: 4, pick: 'hanami' },
+  { key: 'energies', name: 'Énergies', line: 'Charbon, vent ou soleil : fais du courant sans faire monter la mer.', always: 'quais gris, vitrines et réverbères allumés', max: 4, pick: 'energies' },
+  { key: 'crossing', name: 'Grande traversée', line: 'Mène ton convoi vers l’est, de bourg en bourg, sur les routes de tous.', always: 'terres d’ocre, tournesols et peupliers dorés', max: 4, pick: 'crossing' },
 ];
 
 type Choice = { ck: boolean; scenario: RoomSummary['scenario'] | '' };
