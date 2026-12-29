@@ -180,7 +180,7 @@ Le gagnant d'abord (« Tu as gagné ! »), une poignée de confettis à sa coule
 Trois couches, dans `src/client/sound.ts` :
 
 - **La musique du lieu** (`sounds/music-<plateau>.m4a`), très en retrait : un passage, quarante secondes de nature seule, puis elle reprend. Elle s'efface un instant derrière un grand moment (victoire, Barbares, éruption). Elle a son propre interrupteur.
-- **La nature de la saison** : vagues et averses au printemps, vagues et sternes l'été, vent dans l'herbe l'automne, mer sourde et vent grave l'hiver. Rien dans l'espace.
+- **La nature de la saison** : vagues et averses au printemps, vagues et sternes l'été, vent dans l'herbe l'automne, mer sourde et vent grave l'hiver. L'averse reste discrète, et Hanami n'en a pas : la mer y est lointaine, sa musique est trop feutrée pour couvrir l'eau. Rien dans l'espace.
 - **Les bruitages** : bois, cartes, pièces et métal enregistrés. Les notes restent fabriquées par le code : gains (une par carte), « à toi », victoire. Les coups des autres sont plus discrets.
 
 Coupé par défaut, et rien ne se charge tant que c'est coupé ; l'appareil se souvient du choix. Un fichier absent ou pas encore arrivé est remplacé par sa version fabriquée. Un nouveau son doit être en CC0, noté dans [CREDITS.md](CREDITS.md) et passé par `scripts/sons.mjs`, qui égalise les volumes.

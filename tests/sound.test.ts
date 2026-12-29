@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CLIPS, EFFECTS } from '../src/client/clips';
 import { MODES } from '../src/client/modes';
-import { cuesFor } from '../src/client/sound';
+import { SEASONS } from '../src/shared/seasons';
+import { bedsOf, cuesFor } from '../src/client/sound';
 
 describe('sons du plateau', () => {
   it('attendent les dés avant de faire sonner les gains, une note par carte', () => {
@@ -27,6 +28,16 @@ describe('enregistrements', () => {
   it('une musique par plateau, et la nature de chaque saison', () => {
     for (const { key } of MODES) expect(existsSync(file(`music-${key}`))).toBe(true);
     for (const f of ['sea', 'shore', 'rain', 'wind']) expect(existsSync(file(f))).toBe(true);
+  });
+
+  it('jamais de pluie sur Hanami, et une nature plus lointaine qu’ailleurs', () => {
+    for (const season of SEASONS) {
+      const here = bedsOf('hanami', season);
+      expect(here.map((b) => b.file)).not.toContain('rain');
+      expect(here.length).toBeGreaterThan(0);
+      for (const b of here) expect(b.level).toBeLessThan(bedsOf('base', season).find((x) => x.file === b.file)!.level);
+    }
+    expect(bedsOf('base', 'spring').map((b) => b.file)).toContain('rain');
   });
 
   it('les repères des bruitages vont avec le fichier livré, sans se chevaucher', () => {

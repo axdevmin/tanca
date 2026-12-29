@@ -595,12 +595,16 @@ interface Bed {
 }
 /** Ce qu'on entend derrière la musique, saison par saison. */
 const BEDS: Record<Season | 'night', Bed[]> = {
-  spring: [{ file: 'sea', level: 0.22 }, { file: 'rain', level: 0.13, wave: 53 }],
+  spring: [{ file: 'sea', level: 0.22 }, { file: 'rain', level: 0.06, dull: 4000, wave: 53 }],
   summer: [{ file: 'shore', level: 0.26 }],
   autumn: [{ file: 'sea', level: 0.2 }, { file: 'wind', level: 0.12, wave: 41 }],
   winter: [{ file: 'sea', level: 0.17, dull: 900 }, { file: 'wind', level: 0.16, rate: 0.62, wave: 37 }],
   night: [],
 };
+
+/** Hanami a des pétales, pas d'averse, et une musique trop feutrée pour couvrir l'eau : la nature y reste au loin. */
+export const bedsOf = (place: ModeKey, season: Season | 'night'): Bed[] =>
+  place !== 'hanami' ? BEDS[season] : BEDS[season].filter((b) => b.file !== 'rain').map((b) => ({ ...b, level: b.level * 0.5, dull: Math.min(b.dull ?? 9000, 1800) }));
 
 async function sample(ctx: BaseAudioContext, url: string) {
   const res = await fetch(url);
@@ -609,9 +613,9 @@ async function sample(ctx: BaseAudioContext, url: string) {
 }
 
 /** Charge bruitages et nature. Ce qui manque reste fabriqué. */
-export async function equip(synth: Synth, season: Season | 'night', open = () => true) {
+export async function equip(synth: Synth, place: ModeKey, season: Season | 'night', open = () => true) {
   const effects = sample(synth.ctx, EFFECTS).then((b) => open() && synth.equip(b));
-  const beds = BEDS[season];
+  const beds = bedsOf(place, season);
   const nature = Promise.all(beds.map(async (bed) => ({ bed, sound: await sample(synth.ctx, `/sounds/${bed.file}.m4a`) }))).then((l) => open() && l.length && synth.nature(l));
   await Promise.allSettled([effects, nature]);
 }
@@ -713,7 +717,7 @@ function start() {
   synth.score(ctx.currentTime + 4);
   live = { ctx, synth, timer: setInterval(() => ctx.state === 'running' && synth.score(ctx.currentTime + 4), 1500) };
   startTune();
-  void equip(synth, playing.season, () => live?.ctx === ctx);
+  void equip(synth, playing.place, playing.season, () => live?.ctx === ctx);
   addEventListener('pointerdown', wake);
   addEventListener('keydown', wake);
   document.addEventListener('visibilitychange', onHide);
