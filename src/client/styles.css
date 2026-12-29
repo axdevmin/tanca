@@ -1,4 +1,4 @@
-/* Tanca, identité « Grand large » : l'île en pleine mer, l'interface posée dessus.
+/* Tanca, « Les saisons » : une île par saison, une interface de papier et de bois posée dessus.
    Le jaune soleil veut dire « à toi » ou « vas-y » ; rien d'autre ne l'utilise. */
 
 @import './fonts.css';
@@ -140,7 +140,7 @@ body {
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; accent-color: var(--pick); caret-color: var(--accent);
 }
 #root { min-height: 100%; overflow-x: clip; }
-/* Fond des pages hors partie : clair et neutre, les cartes apportent la couleur. */
+/* Fond des pages hors partie : le papier du thème, les cartes apportent la couleur. */
 .table {
   position: fixed; inset: 0; z-index: -1;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .3 0 0 0 0 .16 0 0 0 .5 -.16'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='.34'/%3E%3C/svg%3E"), var(--paper);

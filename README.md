@@ -26,6 +26,8 @@ Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différ�
 - **Pause** des parties en direct : n'importe quel joueur assis met en pause ou relance ; le chrono et les bots s'arrêtent, le temps restant du tour est conservé.
 - **Pendant ton absence** : après plus de 10 minutes sans ouvrir la partie, un résumé montre ce qui a changé dans sa main, les points, ce qui nous concerne et les coups des autres.
 - Discussion par salon, journal de partie, statistiques de dés, notifications navigateur.
+- **Une saison par plateau** : été, première neige, tropiques, cerisiers en fleurs, pluie, automne ou nuit étoilée, et **six thèmes d'interface** au choix, dont deux sombres.
+- **Jouable au pouce ou au clavier** : viser un endroit montre ce qu'il rapporte avant de poser ; flèches, Entrée et Échap suffisent sans souris.
 
 ## Pile technique
 

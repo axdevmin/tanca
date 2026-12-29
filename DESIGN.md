@@ -1,30 +1,36 @@
-# Design de Tanca : « Grand large »
+# Design de Tanca : « Les saisons »
 
-En jeu, l'île est en pleine mer, la mer remplit l'écran et l'interface flotte dessus en plaques claires. Hors partie, le fond est clair et neutre : ce sont les cartes des parties qui apportent la couleur. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
+Une île cosy par plateau, chacune à son moment de l'année, comme une illustration de carnet : couleurs de gouache, grain doux, lumière de fenêtre. L'interface est faite de papier crème et de bois clair, posée sur la mer. Pensé pour un téléphone qu'on sort par à-coups : ce qui t'attend se voit d'abord, et se joue au pouce.
 
 ## Règles
 
 - **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : en-tête de partie à ton tour, étiquette du hall, action principale. Rien d'autre ne l'utilise.
-- **Le rouge (`--accent`) alerte** : erreur, joueur proche de la victoire, message non lu. Un choix sélectionné est bleu lagon (`--pick`).
+- **Le rouge (`--accent`) alerte** : erreur, joueur proche de la victoire, message non lu. Un choix sélectionné, une case cochée, un nombre de choix possibles prennent `--pick`.
 - Le hall montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et l'image du mode la remplace tant qu'il n'y en a pas.
 - Une partie tient sur un écran de téléphone : en-tête, scores, plateau, main, trois actions. Le reste (journal, discussion, réglages) est dans le volet ouvert par le menu ou les scores.
+- La consigne vit sur le plateau (`board-call`) ; quand elle y est, l'en-tête ne la répète pas et donne le tour et le nom du salon. Il tient toujours sur deux lignes, sans changer de hauteur.
 - Fenêtres, menu Construire et panneaux montent du bas sur téléphone, flottent sur grand écran.
 - Un bouton désactivé dit pourquoi quand la raison n'est pas évidente (« Il manque 1 blé »).
 - Texte : 14 px au minimum, contraste d'au moins 4,5:1. Cibles tactiles : 40 px au minimum.
 - La couleur ne parle jamais seule : une ressource a toujours son nom, un joueur aussi.
 
-## Jetons
+## Thèmes et jetons
 
-Tous dans `:root` de `src/client/styles.css`.
+Six thèmes au choix, gardés par appareil (`src/client/themes.tsx`, bloc `[data-theme]` de `src/client/styles.css`) : **Saisons** (papier crème, teinté par le plateau en cours), **Grand large**, **Matcha**, **Cerisier**, et deux sombres, **Veillée** et **Minuit**. Un thème ne change que l'interface : le plateau garde sa saison et les joueurs leurs couleurs. `index.html` le pose avant le premier affichage, pour éviter un éclair clair.
 
-| Rôle | Valeur |
-| --- | --- |
-| Mer, surface, champ | `#10748a`, `#f8fdfc`, `#ffffff` |
-| Encre, encre discrète | `#12323c`, `#3f626b` |
-| Table, texte dessus | `#7a4b2c`, `#fff6e6`, `#f8e4c6` |
-| À toi, action, texte dessus | `#ffc83d`, `#3b2503` |
-| Choix, alerte | `#0d7c93`, `#c03a1e` |
-| Cartes | `--r-wood`, `--r-brick`, `--r-sheep`, `--r-wheat`, `--r-ore`, `--r-paper`, `--r-cloth`, `--r-coin` |
+Un composant ne contient jamais de couleur en dur : il lit un jeton, donc il marche dans les six thèmes. Valeurs du thème Saisons :
+
+| Rôle | Jetons | Valeur |
+| --- | --- | --- |
+| Page, surface, champ | `--paper`, `--surface`, `--raised` | `#f8f0e2`, `#fffaf0`, `#fffefa` |
+| Encre, discrète, légende | `--text`, `--text-2`, `--text-3` | `#3a2a20`, `#654f3d`, `#705a47` |
+| Bouton, bord | `--button`, `--border-strong` | `#f3e6cd`, `#a08a68` |
+| À toi, action, texte dessus | `--sun`, `--on-sun` | `#ffc94f`, `#3b2503` |
+| Choix, alerte | `--pick`, `--accent` | `#0b7083`, `#b93a20` |
+| Fonds : à toi, alerte, gain | `--mine`, `--warn`, `--gain` | `#fff0c6`, `#ffe0cd`, `#d6efd8` |
+| Cartes | `--r-wood`, `--r-brick`, `--r-sheep`, `--r-wheat`, `--r-ore`, `--r-paper`, `--r-cloth`, `--r-coin` | une par ressource |
+
+Un nouveau jeton se règle dans les six thèmes, puis on vérifie ses contrastes. En partie, `data-season` sur `.game` décline Saisons ; les autres thèmes ne changent pas d'un plateau à l'autre.
 
 Polices hébergées sur place : **Nunito** pour l'interface, **Fredoka** pour les titres et les chiffres, rondes comme les tuiles. Rayons : 14 px (boutons, champs), 20 px (surfaces), 26 px (fenêtres). Mouvements de 150 à 300 ms, coupés si le système demande moins d'animation.
 
@@ -34,14 +40,14 @@ L'interface est faite des mêmes objets que le plateau : boutons, cartes et pann
 
 ## L'accueil
 
-- Fond uni `--paper`, fiches blanches. Tes parties d'abord, toutes visibles d'un coup : fiche en largeur sur téléphone (carte à gauche), grille sur grand écran. La page défile normalement.
+- Fond `--paper`, à peine grenu, fiches en `--surface`. Tes parties d'abord, toutes visibles d'un coup : fiche en largeur sur téléphone (carte à gauche), grille sur grand écran. La page défile normalement.
 - Une partie qui t'attend a un contour et une étiquette jaunes ; elle passe devant les autres.
 - La carte est la vraie, prise sur l'appareil (`liveShots.ts`, pièces posées d'un coup par `BoardView.settle()`). Sans vue : l'image du mode, jamais celle d'un autre mode.
 - Les autres salons sont dans une liste, avec la vignette de leur mode.
 
 ## Le choix du mode
 
-Première question de « Nouvelle partie » : une carte en image par mode (`art/modes/`, de vraies parties de bots rendues par `drawModes()` dans `scripts/illustrations.ts`), avec une phrase et le nombre de joueurs. Archipel ouvre le choix de sa carte. Les modes sont décrits dans `src/client/modes.ts`.
+Première question de « Nouvelle partie » : une carte en image par mode (`art/modes/`, de vraies parties de bots rendues par `drawModes()` dans `scripts/illustrations.ts`), avec une phrase et le nombre de joueurs. Archipel ouvre le choix de sa carte. Viennent ensuite les sièges, le rythme, le nom ; le reste est replié sous « Réglages fins », dont la ligne de résumé dit les valeurs choisies. Les modes sont décrits dans `src/client/modes.ts`.
 
 ## L'aide de chaque mode
 
@@ -59,12 +65,24 @@ Les scènes (`art/guide/<mode>-<étape>.webp`) sont rendues par `drawGuides()` d
 
 `src/client/public/art/` : ressources, constructions et île, rendues par `scripts/illustrations.ts` avec Three.js et le code du plateau. Pour les refaire : assembler ce fichier avec esbuild (`--bundle --format=iife`), le charger dans une page servie par le jeu (il lit `/models/`), puis appeler `draw()`.
 
-## Au doigt
+## Jouer
+
+**Au pouce**
 
 - Poser une pièce se fait en deux temps : viser un repère, puis « Poser ici » (ou un second appui). À la souris, un clic suffit.
+- Dès qu'on vise (ou survole) un endroit, la consigne cède la place à ce qu'il vaut : ressources et numéros récoltés, part des lancers, port ; pour la brume, la case arrêtée et qui elle gêne (`Spot.tsx`).
+- Pendant qu'on choisit un endroit, la barre du bas ne montre que « Annuler » : rien d'important en haut de l'écran.
+- « Fin du tour » reste inerte un instant après le lancer : il arrive là où était le pouce.
+- « Construire » porte le nombre de choix possibles tout de suite.
+- Une réponse imposée (défausse, or, cartes progrès) ne se ferme pas, mais s'écarte : « Plateau » la range, « Revenir à mon choix » la ramène telle quelle.
+- Tour fini : si une autre partie t'attend, un bouton y mène ; et une fois par appareil, on propose d'être prévenu.
 - Un double appui n'envoie qu'un coup.
-- Échap ferme ce qui est ouvert, comme le geste retour d'Android quand le navigateur le permet.
 - La dernière action jouée reste affichée sur le plateau ; la toucher ouvre le journal.
+
+**Au clavier**
+
+- Flèches : d'un endroit jouable à l'autre. Entrée : confirmer. Échap : renoncer, ou fermer ce qui est ouvert, comme le geste retour d'Android quand le navigateur le permet.
+- D lance les dés, C ouvre Construire, E ouvre Échanger. « Fin du tour » n'a pas de raccourci, exprès.
 
 ## Pièces des joueurs
 
@@ -76,13 +94,29 @@ Les pièces passent toujours devant le décor (`lifted` dans `pieces3d.ts` avanc
 
 Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons ont des toits de chaume, jamais aux teintes des joueurs. Ses modèles sont dans `src/client/game/decor3d.ts` ; `board3d.ts` ne fait que les placer, sans en changer le nombre.
 
-## Atmosphères
+## Saisons
 
-Un mode se reconnaît sans lire son nom. `src/client/game/moods.ts` règle sa lumière, sa mer, son sable et ses oiseaux : lagon d'été (Classique), jade et lumière rosée (Hanami), mer du Nord claire et vive (Énergies), or et ocre en plein jour (Grande traversée). Constellations a son propre ciel. Jamais de lumière du soir.
+Un mode se reconnaît sans lire son nom : chacun a sa saison, son temps et son heure. `src/client/game/moods.ts` règle lumière, mer, sable, sols, arbres et ce qui traverse l'air.
 
-Chaque terrain porte aussi une petite scène, au fond de la case et tournée vers le joueur, à la place d'un décor existant (la densité ne change pas) : mine, bûcherons et briqueterie (Classique), portiques, sanctuaire, ferme, bassin et four de potier (Hanami), tour de guet, tracteur, pelleteuse et pylône (Énergies), scierie, grange, ranch et chevalement (Grande traversée). Elles sont dans `scripts/modeles/decors.py` et `energies.py`, sans aucune teinte de joueur.
+| Mode | Saison | Ce qui la fait |
+| --- | --- | --- |
+| Classique | Matin d'été | lagon, pollen |
+| Cités et Remparts | Première neige | neige posée, glace sur l'eau, cheminées allumées |
+| Archipel | Tropiques | palmiers, récifs, reflets |
+| Hanami | Printemps | cerisiers, pétales sur l'eau et dans l'air |
+| Énergies | Pluie douce | gouttes, ronds dans l'eau, fenêtres allumées |
+| Grande traversée | Automne | feuilles mortes, citrouilles, or et ocre |
+| Constellations | Nuit étoilée | planètes pastel, nébuleuses |
+
+- Il fait toujours assez jour pour lire : jamais de lumière du soir sur un plateau, les lampes ne font que des halos.
+- Le sol des cases est peint à la gouache, case par case (`ground3d.ts`) : chemins, sillons et ombres suivent le décor posé dessus.
+- Chaque terrain raconte une petite histoire, et la saison en change les accessoires (`scenery3d.ts`, `scripts/modeles/decors.py`), sans aucune teinte de joueur. Le hasard ne dépend que du numéro de la case : tout le monde voit le même décor.
+- Le rendu passe par une courbe de pellicule, un voile et un grain (`lofi3d.ts`). Chaque effet tient en un seul appel de dessin.
+- Au départ d'une partie, les terres arrivent une à une, en un peu plus d'une seconde quelle que soit la carte.
 
 ## Volet de partie
+
+Sur téléphone, il s'ouvre en plein écran, un onglet à la fois : Joueurs (avec les réglages en bas), Journal, Discussion. Les points ouvrent Joueurs, la dernière action ouvre Journal, un message non lu ouvre Discussion.
 
 Sur ordinateur, il prend 27 % de la largeur (340 à 392 px). Un joueur tient en deux lignes : nom, niveaux et points, puis ses cartes ; ses titres s'ajoutent dessous seulement s'il en a.
 
@@ -90,7 +124,7 @@ Le journal (`Journal.tsx`) ouvre un paragraphe par tour, avec l'heure. Les noms 
 
 ## Densité
 
-Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes fines, main en une seule rangée. Les noms des ressources y sont lus par les lecteurs d'écran et écrits dans les fenêtres. Un bouton n'apparaît que s'il sert (« Recentrer » une fois la vue déplacée), et les dés disparaissent tant que le tour n'est pas lancé.
+Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes fines, main en une seule rangée. Couché, l'en-tête, les points et la main passent dans la colonne de droite : l'île a toute la hauteur. Les noms des ressources y sont lus par les lecteurs d'écran et écrits dans les fenêtres. Un bouton n'apparaît que s'il sert (« Recentrer » une fois la vue déplacée), et les dés disparaissent tant que le tour n'est pas lancé.
 
 ## Plateau
 
@@ -100,7 +134,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 - Décors ronds et lisses, sauf la roche, à facettes. Ils sont fusionnés en un maillage par case (`bake`) : ajouter un détail ne coûte pas un appel de dessin.
 - Le rôdeur se tient sur le jeton qu'il bloque, derrière le chiffre, quel que soit l'angle. Quand tu dois le déplacer, il flotte, les cases possibles sont entourées à ta couleur et un pion fantôme se montre là où il irait.
 - Dès qu'un endroit est à choisir, le plateau porte une consigne (`board-call`) : quoi faire, et quoi toucher. Ronds pour un sommet libre, traits pour une route, contours pour une case, flèches pour une pièce déjà posée. Ces repères passent devant tout, et la pièce apparaît en transparence à l'endroit visé.
-- Rien ne monte devant le numéro : rayon libre d'environ 0,45 autour du centre.
+- Rien ne monte devant le numéro : rayon libre d'environ 0,45 autour du centre. Vu de loin, il perd ses points et grossit, jusqu'à moitié plus sur les cartes larges (`sizeTokens`). Sous la brume, il avance d'un pas pour rester lisible.
 - Les maisons du décor ont des murs crème ; celles des joueurs sont entièrement à leur couleur.
 - La mer est peinte par le GPU (`seaGlsl.ts`) à partir d'une carte de distance à la côte (`mapCoast`).
 - Gains : chaque étiquette « +1 Blé » se pose au-dessus de celles déjà affichées (`floatText`), jamais dessus ; les ressources qui volent vers la main s'ouvrent en éventail.
@@ -117,6 +151,10 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 - Quatre éléments, bien espacés : la maison rouge, deux sapins, un champ de blé, un navire. Ne pas en ajouter : le logo doit se lire à 28 px.
 - Cadre de bois et liseré clair. Le mot prend la couleur du texte.
 
+## Fin de partie
+
+Le gagnant d'abord (« Tu as gagné ! »), une poignée de confettis à sa couleur, puis le classement avec ce qui a rapporté les points de chacun. « Regarder le plateau » laisse l'île visible.
+
 ## Sons
 Tous fabriqués par `src/client/sound.ts` (aucun fichier audio, donc aucune licence). Au fond : la mer, quelques mouettes et un kalimba doux qui se tait régulièrement. Par-dessus : du bois pour les constructions et les dés, des notes de kalimba pour les gains (une par carte) et « à toi », du métal pour pièces et chevaliers, des sons graves pour la brume et les Barbares. Les coups des autres sont plus discrets. Coupé par défaut ; le haut-parleur de l'en-tête l'allume, et l'appareil s'en souvient.
 
@@ -126,6 +164,6 @@ Pour les téléphones qui peinent : même plateau, mêmes couleurs, mais la mer 
 
 ## Constellations
 
-- Même interface claire que les autres modes ; seuls les couleurs des ressources, les icônes (`art/space/`) et les noms changent (`src/client/skin.ts`, classe `.game.space`).
+- Même interface que les autres modes ; seuls les couleurs des ressources, les icônes (`art/space/`) et les noms changent (`src/client/skin.ts`, classe `.game.space`).
 - Le ciel est calculé une fois au départ (voiles violets, turquoise et roses sur bleu nuit), puis à peine animé. Les planètes gardent chacune une teinte et un décor : forêts, îlots, géante à anneaux, cristaux, mines, vestiges.
 - La vie autour du plateau (raies stellaires, comètes) passe sous les planètes et ne couvre jamais un numéro. L'affichage simple la retire.
