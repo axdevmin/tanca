@@ -43,6 +43,18 @@ L'interface est faite des mêmes objets que le plateau : boutons, cartes et pann
 
 Première question de « Nouvelle partie » : une carte en image par mode (`art/modes/`, de vraies parties de bots rendues par `drawModes()` dans `scripts/illustrations.ts`), avec une phrase et le nombre de joueurs. Archipel ouvre le choix de sa carte. Les modes sont décrits dans `src/client/modes.ts`.
 
+## L'aide de chaque mode
+
+« Comment jouer » s'ouvre depuis le choix du mode, le salon et le menu de la partie (« Aide et règles »). Elle ne parle que du mode choisi, en trois onglets (`src/client/guide.tsx`) :
+
+- **En images** : cinq étapes, une idée chacune. Une vraie scène de jeu, deux ou trois phrases, puis l'explication en dessins (`2 wheat + 3 ore → city`).
+- **Astuces** : trois à cinq conseils, et le réglage des conseils en partie.
+- **Règles** : le texte complet (`src/client/rules.tsx`).
+
+Pendant la partie, un conseil peut apparaître en bas du plateau (`src/client/game/tips.ts`) : un seul par tour, au moment où il sert, une seule fois par appareil. Il s'efface dès que l'écran demande autre chose, et ne répète jamais la consigne du haut.
+
+Les scènes (`art/guide/<mode>-<étape>.webp`) sont rendues par `drawGuides()` dans `scripts/illustrations.ts`, à relancer si les modèles changent.
+
 ## Illustrations
 
 `src/client/public/art/` : ressources, constructions et île, rendues par `scripts/illustrations.ts` avec Three.js et le code du plateau. Pour les refaire : assembler ce fichier avec esbuild (`--bundle --format=iife`), le charger dans une page servie par le jeu (il lit `/models/`), puis appeler `draw()`.

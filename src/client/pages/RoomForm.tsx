@@ -4,6 +4,8 @@ import type { RoomSummary } from '../../shared/api';
 import { CK_VP } from '../../shared/ck';
 import { SCENARIOS } from '../../shared/scenarios';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS, type ScenarioId } from '../../shared/types';
+import { useState } from 'react';
+import { GuideDialog } from '../guide';
 import { ISLES, MODES, modeOf } from '../modes';
 import { Icon } from '../ui';
 
@@ -109,6 +111,7 @@ export function TurnTimeSelect({ v, set, id }: { v: RoomSettings; set: (p: Parti
 /** Le mode de jeu, choisi sur sa carte. */
 export function ModeField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void }) {
   const mode = modeOf(v);
+  const [help, setHelp] = useState(false);
   function pick(x: ScenarioId | '' | 'ck') {
     const ck = x === 'ck';
     const scenario = ck ? '' : (x as ScenarioId | '');
@@ -134,6 +137,10 @@ export function ModeField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSe
           </button>
         ))}
       </div>
+      <button type="button" className="btn" onClick={() => setHelp(true)}>
+        <Icon name="rules" size={18} /> Comment jouer en mode {mode.name}
+      </button>
+      {help && <GuideDialog mode={mode.key} vp={v.vp} quick={v.board === 'small'} gentle={v.gentle} onClose={() => setHelp(false)} />}
       {mode.key === 'isles' && (
         <div className="maps" role="radiogroup" aria-label="Carte de l’Archipel">
           {ISLES.map((id) => (

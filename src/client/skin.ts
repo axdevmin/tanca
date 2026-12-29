@@ -19,6 +19,8 @@ const HANAMI_ART = new Set(['wheat', 'settlement', 'city', 'road', 'rail', 'volc
 
 const CROSSING_TERRAIN: Partial<Record<Terrain, string>> = { forest: 'Bois de trembles', pasture: 'Prairie', fields: 'Champ de tournesols', hills: 'Roches rouges', desert: 'Terres sèches' };
 const CROSSING_ART = new Set(['settlement', 'city', 'road', 'convoy', 'arch', 'town']);
+/** Dessins que Constellations emprunte au jeu classique. */
+const SPACE_PLAIN = new Set(['knight', 'road', 'wall']);
 const ENERGY_ART = new Set(['settlement', 'city', 'road', 'coal', 'wind', 'power', 'smog']);
 
 export const label = (r: Card) => resLabel({ [skin ?? 'base']: true }, r);
@@ -26,4 +28,5 @@ export const terrainLabel = (t: Tile) =>
   inSpace() ? SPACE_TERRAIN_LABEL[t.terrain] : t.town ? t.town.name : t.volcano ? 'Volcan' : t.spring ? 'Source chaude' : ((inHanami() && HANAMI_TERRAIN[t.terrain]) || (inEnergies() && t.terrain === 'desert' && 'Vieille usine') || (inCrossing() && CROSSING_TERRAIN[t.terrain]) || TERRAIN_LABEL[t.terrain]);
 export const devName = (c: DevCard) => (inSpace() ? SPACE_DEV_LABEL : DEV_LABEL)[c];
 export const devHelp = (c: DevCard) => (inSpace() ? SPACE_DEV_HELP : DEV_HELP)[c];
-export const artOf = (name: string) => `/art/${inSpace() ? 'space/' : inHanami() && HANAMI_ART.has(name) ? 'hanami/' : inEnergies() && ENERGY_ART.has(name) ? 'energies/' : inCrossing() && CROSSING_ART.has(name) ? 'crossing/' : ''}${name}.webp`;
+/** Image d'un objet du jeu ; `as` : habillage voulu, sinon celui de la partie affichée. */
+export const artOf = (name: string, as: Skin = skin) => `/art/${as === 'space' ? (SPACE_PLAIN.has(name) ? '' : 'space/') : as === 'hanami' && HANAMI_ART.has(name) ? 'hanami/' : as === 'energies' && ENERGY_ART.has(name) ? 'energies/' : as === 'crossing' && CROSSING_ART.has(name) ? 'crossing/' : ''}${name}.webp`;

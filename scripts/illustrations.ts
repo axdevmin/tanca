@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { applyAction, createGame, viewFor } from '../src/shared/engine';
 import { Rng } from '../src/shared/board';
 import { botMove } from '../src/shared/bots';
+import type { GameState, ScenarioId, Tile } from '../src/shared/types';
 import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
 import { knightMesh } from '../src/client/game/pawns3d';
@@ -327,4 +328,167 @@ async function drawModes() {
   return out;
 }
 
-Object.assign(window, { draw, drawModes });
+type Spot = { x: number; y: number } | undefined;
+/** Une étape de l'aide : où regarder dans la partie (rien : la partie ne la montre pas encore), et de près ou de loin. */
+type Scene = [look: (s: GameState) => Spot, near?: number, scenario?: ScenarioId];
+const tileOf = (s: GameState, f: (t: Tile) => unknown): Spot => s.board.tiles.find(f);
+const homeOf = (s: GameState, f: (v: number, kind: string) => unknown): Spot => {
+  const v = Object.entries(s.buildings).find(([v, b]) => f(Number(v), b.kind))?.[0];
+  return v === undefined ? undefined : s.board.vertices[Number(v)];
+};
+const around = (s: GameState, v: number) => s.board.vertices[v].tiles.map((t) => s.board.tiles[t]);
+const edgeOf = (s: GameState, e: string | undefined): Spot => (e === undefined ? undefined : { x: (s.board.vertices[s.board.edges[Number(e)].a].x + s.board.vertices[s.board.edges[Number(e)].b].x) / 2, y: (s.board.vertices[s.board.edges[Number(e)].a].y + s.board.vertices[s.board.edges[Number(e)].b].y) / 2 });
+const plant = (s: GameState, kind: string, two = false): Spot => {
+  // Le ciel s'assombrit avec la pollution : on ne le montre que pour en parler.
+  if (kind === 'clean' && s.energy!.smog > 5) return undefined;
+  const list = Object.entries(s.energy!.plants).filter(([, p]) => p.kind === kind).map(([v]) => Number(v));
+  const v = list.find((a) => !two || list.some((b) => b !== a && Math.hypot(s.board.vertices[a].x - s.board.vertices[b].x, s.board.vertices[a].y - s.board.vertices[b].y) < 2.2));
+  return v === undefined ? undefined : s.board.vertices[v];
+};
+const middle: Scene = [(s) => (s.turnNumber < 30 ? undefined : tileOf(s, (t) => t.terrain !== 'sea' && Math.hypot(t.x, t.y) < 1.2)), 11];
+
+/** Aide en images (`guide.tsx`) : dans l'ordre des étapes de chaque mode. À ranger dans `art/guide/`. */
+const GUIDE_SCENES: Record<string, { scenario: ScenarioId | null; ck?: boolean; scenes: Scene[] }> = {
+  base: {
+    scenario: null,
+    scenes: [
+      [(s) => {
+        for (const t of s.board.tiles.filter((t) => (t.number === 8 || t.number === 6) && t.id !== s.robber)) {
+          const v = t.vertices.find((v) => s.buildings[v]);
+          if (v !== undefined) return { x: (t.x + s.board.vertices[v].x) / 2, y: (t.y + s.board.vertices[v].y) / 2 };
+        }
+      }],
+      [(s) => homeOf(s, (v, k) => k === 'settlement' && s.board.vertices[v].edges.filter((e) => s.roads[e] !== undefined).length > 1)],
+      [(s) => { const p = s.board.ports.find((p) => s.buildings[s.board.edges[p.edge].a] || s.buildings[s.board.edges[p.edge].b]); return p && edgeOf(s, String(p.edge)); }],
+      [(s) => tileOf(s, (t) => t.id === s.robber && t.terrain !== 'desert')],
+      middle,
+    ],
+  },
+  ck: {
+    scenario: null,
+    ck: true,
+    scenes: [
+      [(s) => homeOf(s, (v, k) => k === 'city' && !s.ck!.walls.includes(v) && !Object.keys(s.ck!.knights).some((n) => Math.hypot(s.board.vertices[Number(n)].x - s.board.vertices[v].x, s.board.vertices[Number(n)].y - s.board.vertices[v].y) < 1.5) && around(s, v).some((t) => ['forest', 'pasture', 'mountains'].includes(t.terrain)))],
+      [(s) => { const v = Object.values(s.ck!.metropolis).find((v) => v !== null); return v === undefined || v === null ? undefined : s.board.vertices[v]; }],
+      [(s) => { const v = Object.entries(s.ck!.knights).find(([, k]) => k.active)?.[0]; return v ? s.board.vertices[Number(v)] : undefined; }],
+      // Deux chevaliers actifs de joueurs différents, côte à côte.
+      [(s) => {
+        const up = Object.entries(s.ck!.knights).filter(([, k]) => k.active).map(([v, k]) => ({ ...s.board.vertices[Number(v)], owner: k.owner }));
+        for (const a of up) for (const b of up) if (a.owner < b.owner && Math.hypot(a.x - b.x, a.y - b.y) < 3.2) return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      }, 6.5],
+      middle,
+    ],
+  },
+  isles: {
+    scenario: 'shores',
+    scenes: [
+      [(s) => edgeOf(s, Object.keys(s.ships!)[1]), 6.5],
+      [(s) => homeOf(s, (v) => around(s, v).some((t) => typeof t.island === 'number' && !s.homeIslands![s.buildings[v].owner]?.includes(t.island))), 7, 'fourIslands'],
+      [(s) => (s.turnNumber > 8 ? tileOf(s, (t) => t.id === s.pirate) : undefined), 6.5],
+      [(s) => tileOf(s, (t) => t.terrain === 'gold'), 6],
+      [(s) => tileOf(s, (t) => t.hidden && t.vertices.some((v) => s.board.vertices[v].edges.some((e) => s.ships![e] !== undefined || s.roads[e] !== undefined))) ?? tileOf(s, (t) => t.hidden), 8, 'unknown'],
+    ],
+  },
+  stars: {
+    scenario: 'stars',
+    scenes: [
+      [(s) => { const x = s.space!.ships.find((x) => !s.buildings[x.at]); return x && s.board.vertices[x.at]; }],
+      [(s) => homeOf(s, (_, k) => k === 'settlement')],
+      [(s) => tileOf(s, (t) => t.hidden && s.space!.ships.some((x) => Math.hypot(s.board.vertices[x.at].x - t.x, s.board.vertices[x.at].y - t.y) < 3)), 9],
+      [(s) => tileOf(s, (t) => t.pirates && !t.hidden), 7.5],
+      [(s) => homeOf(s, (_, k) => k === 'city')],
+    ],
+  },
+  hanami: {
+    scenario: 'hanami',
+    scenes: [
+      [(s) => (s.hanami!.track.length > 4 ? s.board.tiles[s.hanami!.track[3].to] : undefined), 7],
+      [(s) => tileOf(s, (t) => s.hanami!.masters[t.id] !== undefined), 6],
+      [(s) => homeOf(s, (v) => around(s, v).some((t) => s.hanami!.open.includes(t.id)))],
+      [(s) => tileOf(s, (t) => t.volcano && s.hanami!.smoke > 0), 7],
+      [(s) => tileOf(s, (t) => t.spring), 5.5],
+    ],
+  },
+  energies: {
+    scenario: 'energies',
+    scenes: [
+      [(s) => (s.energy!.smog < 5 && Object.values(s.energy!.plants).some((p) => p.kind === 'clean') ? plant(s, 'coal') : undefined)],
+      [(s) => plant(s, 'clean')],
+      [(s) => plant(s, 'coal', true), 6.5],
+      [(s) => tileOf(s, (t) => t.flooded), 7],
+      [(s) => plant(s, 'clean', true), 7],
+    ],
+  },
+  crossing: {
+    scenario: 'crossing',
+    scenes: [
+      [(s) => { const c = Object.values(s.crossing!.convoys).find((c) => s.buildings[c.at] && !around(s, c.at).some((t) => t.id === s.robber)); return c && s.board.vertices[c.at]; }],
+      [(s) => { const c = Object.values(s.crossing!.convoys).find((c) => !s.buildings[c.at] && c.load.length); return c && s.board.vertices[c.at]; }, 6],
+      [(s) => tileOf(s, (t) => t.town && !t.hidden), 6],
+      [(s) => { const e = Object.keys(s.roads).find((e) => s.board.edges[Number(e)].tiles.length > 1 && [s.board.edges[Number(e)].a, s.board.edges[Number(e)].b].some((v) => around(s, v).some((t) => t.hidden && t.terrain !== 'sea'))); return edgeOf(s, e); }, 7.5],
+      [(s) => (s.turnNumber > 20 ? { x: Math.max(...s.board.tiles.filter((t) => t.terrain !== 'sea').map((t) => t.x)) + 1, y: 0 } : undefined), 7.5],
+    ],
+  },
+};
+
+async function drawGuides(only?: string) {
+  await ready();
+  const box = document.createElement('div');
+  const el = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:405px';
+  el.style.cssText = 'position:absolute;inset:0';
+  box.append(el);
+  document.body.append(box);
+  const out: Record<string, string> = {};
+  const colors = ['#dc4a4a', '#3d8fe6', '#f58b35'];
+  for (const [mode, { scenario, ck, scenes }] of Object.entries(GUIDE_SCENES).filter(([m]) => !only || only.split(',').includes(m))) {
+    // Une même partie sert à plusieurs étapes ; on garde l'état de chaque début de tour.
+    const games = new Map<string, GameState[]>();
+    const play = (map: ScenarioId | null, seed: number) => {
+      const key = `${map}-${seed}`;
+      if (games.has(key)) return games.get(key)!;
+      let s = createGame(colors.map((color, i) => ({ seat: i, name: `J${i}`, color })), seed, Date.now(), { scenario: map, ck: !!ck, vpToWin: 20 });
+      const rng = new Rng(5);
+      const list: GameState[] = [];
+      for (let n = 0; s.turnNumber < (ck ? 90 : 60) && s.phase !== 'ended' && n < 9000; n++) {
+        const p = s.players.findIndex((_, i) => botMove(s, i, 'hard', new Rng(n)));
+        if (p < 0) break;
+        const turn = s.turnNumber;
+        s = applyAction(s, p, botMove(s, p, 'hard', rng)!, Date.now()).state;
+        if (s.turnNumber !== turn && s.turnNumber > 6) list.push(s);
+      }
+      games.set(key, list);
+      return list;
+    };
+    for (const [i, [look, near = 5, map]] of scenes.entries()) {
+      let shot: GameState | undefined;
+      for (let seed = 12; !shot && seed < 18; seed++) shot = play(map ?? scenario, seed).findLast((s) => look(s));
+      if (!shot) {
+        console.error(`Aide : rien à montrer pour ${mode}, étape ${i + 1}.`);
+        continue;
+      }
+      const at = look(shot)!;
+      const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, false, scenario === 'stars');
+      view.sync(viewFor(shot, null));
+      await new Promise((f) => setTimeout(f, 900));
+      view.settle();
+      const { camera, controls, renderer, scene, side } = view as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3 }; renderer: THREE.WebGLRenderer; scene: THREE.Scene; side: boolean };
+      camera.clearViewOffset();
+      controls.target.set(at.x, 0.1, at.y);
+      // Certaines cartes se lisent depuis leur grand côté.
+      const far = Math.sin(0.85) * near;
+      camera.position.set(at.x + (side ? far : 0), 0.1 + Math.cos(0.85) * near, at.y + (side ? 0 : far));
+      camera.lookAt(controls.target);
+      camera.updateMatrixWorld();
+      renderer.render(scene, camera);
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [720, 405];
+      c.getContext('2d')!.drawImage(renderer.domElement, 0, 0, c.width, c.height);
+      out[`${mode}-${i + 1}`] = c.toDataURL('image/webp', 0.78);
+      view.dispose(true);
+    }
+  }
+  return out;
+}
+
+Object.assign(window, { draw, drawModes, drawGuides });

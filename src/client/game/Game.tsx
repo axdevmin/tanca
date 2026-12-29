@@ -24,7 +24,10 @@ import { keepShot } from '../shots';
 import { changesFor, cuesFor, enterGame, setSound, sing, soundOn } from '../sound';
 import { Journal } from './Journal';
 import { AbsenceDialog, useRecap } from './Absence';
-import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, RulesDialog, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
+import { GuideDialog } from '../guide';
+import { modeOf } from '../modes';
+import { markTip, seenTips, tipsFor, tipsOn } from './tips';
+import { DevCardsPanel, DiscardDialog, GoldDialog, OfferPanel, StatsPanel, TradeDialog, VictimDialog } from './dialogs';
 
 type Act = (a: Action) => Promise<Ack>;
 type BuildKind = 'road' | 'settlement' | 'city' | 'ship' | 'moveShip';
@@ -594,6 +597,16 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   // L'en-tête dit déjà à qui c'est : on montre le dernier vrai coup.
   const lastMove = [...view.log].reverse().find((e) => !e.text.startsWith('Au tour d'));
   const mine = myCall && !paused && view.phase !== 'ended';
+  const game = modeOf({ ck: !!view.ck, scenario: room.scenario });
+  /** Tour où un conseil a été lu : un seul par tour. */
+  const [advised, setAdvised] = useState(-1);
+  const quiet = !aim && !victims && !paused && !tile && !modal && !panel && !menu && !build && !pick && !view.trade && !rolling && !absence && !moved && !landings.length;
+  const tip = quiet && tipsOn() && (advised !== view.turnNumber || view.phase === 'setup') ? tipsFor(view, game.key, game.name).find((t) => !seenTips().has(t.id)) : undefined;
+  const closeTip = () => {
+    markTip(tip!.id);
+    // La présentation du mode ne compte pas : un vrai conseil peut suivre.
+    setAdvised(tip!.hello ? -2 : view.turnNumber);
+  };
   const local = pushSupport() === 'no' && 'Notification' in window && Notification.permission === 'default';
   const bell = me !== null && view.phase !== 'ended' && (pushSupport() !== 'no' || local);
   const told = pushOn(room.id);
@@ -612,7 +625,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
     speaker,
     ...(live && me !== null && view.phase !== 'ended' ? [{ icon: paused ? 'play' : 'pause', label: paused ? 'Reprendre' : 'Mettre en pause', go: togglePause }] : []),
     { icon: 'stats', label: 'Statistiques', go: () => (setDetails(false), setPanel(panel === 'stats' ? null : 'stats')) },
-    { icon: 'rules', label: 'Règles', go: () => setModal('rules') },
+    { icon: 'rules', label: 'Aide et règles', go: () => setModal('rules') },
     ...(bell
       ? [
           {
@@ -748,13 +761,33 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
             {tile.pirates && <span className="muted"> · pirates : il faut {tile.pirates} bouclier{tile.pirates > 1 ? 's' : ''}</span>}
           </div>
         )}
+        {tip && (
+          <div className={`floating tip ${tip.hello ? 'hello' : ''} ${view.dice && view.rolled ? 'up' : ''}`} role="status">
+            <Icon name="bulb" size={22} />
+            <span>{tip.text}</span>
+            {tip.hello ? (
+              <>
+                <button className="btn sm ghost" onClick={closeTip}>
+                  Non merci
+                </button>
+                <button className="btn sm primary" onClick={() => (closeTip(), setModal('rules'))}>
+                  Voir l’essentiel
+                </button>
+              </>
+            ) : (
+              <button className="btn sm" onClick={closeTip}>
+                Compris
+              </button>
+            )}
+          </div>
+        )}
         {landings.length > 0 && !aim && !paused && (
           <button className="btn primary landing" onClick={() => (landings.length === 1 ? void run({ type: 'placeSettlement', vertex: landings[0] }) : setBuild('settlement'))}>
             <Art name="settlement" />
             Fonder une base
           </button>
         )}
-        {lastMove && !landings.length && !paused && !view.trade && !moved && !rolling && (
+        {lastMove && !tip && !landings.length && !paused && !view.trade && !moved && !rolling && (
           <button className="floating board-note" onClick={() => setDetails(true)}>
             <span>{lastMove.text}</span>
           </button>
@@ -991,7 +1024,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         />
       )}
       {modal === 'trade' && <TradeDialog view={view} act={act} notify={notify} onClose={() => setModal(null)} defaultAuto={!live} />}
-      {modal === 'rules' && <RulesDialog config={view.config} onClose={() => setModal(null)} />}
+      {modal === 'rules' && <GuideDialog mode={game.key} vp={room.vp} quick={room.board === 'small'} gentle={room.gentle} onClose={() => setModal(null)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
       {view.phase === 'ended' && result && <Victory view={view} onClose={() => setResult(false)} />}
       {/* Une réponse attendue tout de suite passe avant le résumé. */}

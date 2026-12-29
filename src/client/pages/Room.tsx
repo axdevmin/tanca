@@ -6,7 +6,8 @@ import type { Action } from '../../shared/types';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS } from '../../shared/types';
 import { api, creds, listRooms, navigate, owners, roomHeaders, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
-import { modeName } from '../modes';
+import { GuideDialog } from '../guide';
+import { modeName, modeOf } from '../modes';
 import { Game } from '../game/Game';
 import { Icon, Logo, Modal } from '../ui';
 import { AdminRoom } from './AdminRoom';
@@ -141,6 +142,7 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
   const [err, setErr] = useState('');
   const [recover, setRecover] = useState<number | null>(null);
   const [admin, setAdmin] = useState(false);
+  const [help, setHelp] = useState(false);
   const [busy, setBusy] = useState(false);
   const missing = room.seats.filter((s) => !s.claimed).length;
   const seated = room.mySeat !== null && room.mySeat !== undefined;
@@ -270,11 +272,15 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
                 </div>
               ))}
             </dl>
+            <button className="btn" style={{ width: '100%', marginTop: 14 }} onClick={() => setHelp(true)}>
+              <Icon name="rules" size={18} /> Comment jouer
+            </button>
           </div>
           <MiniChat chat={chat} say={say} />
         </section>
       </main>
 
+      {help && <GuideDialog mode={modeOf(room).key} vp={room.vp} quick={room.board === 'small'} gentle={room.gentle} onClose={() => setHelp(false)} />}
       {admin && <AdminRoom room={room} onClose={() => setAdmin(false)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={onSeat} />}
     </div>
