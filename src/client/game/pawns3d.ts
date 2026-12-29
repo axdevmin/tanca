@@ -131,22 +131,24 @@ function prowler() {
 function rampart(color: string) {
   const k = new Kit();
   const r = 0.24;
-  const wall = fade('#a0968a', '#c9c0ae', 0, 0.13);
+  // Autour d'une ville blanche, une pierre plus sombre : la neige et les toits s'en détachent.
+  const stone = (c: string) => shade(c, lightness(color) > 0.6 ? 0.5 : 1);
+  const wall = fade(stone('#a0968a'), stone('#c9c0ae'), 0, 0.13);
   for (let side = 0; side < 4; side++) {
     const a = (side * Math.PI) / 2;
     const at = (u: number, y: number, out: number): [number, number, number] => [Math.cos(a) * u + Math.sin(a) * (r + out), y, -Math.sin(a) * u + Math.cos(a) * (r + out)];
-    k.add(new THREE.BoxGeometry(r * 2, 0.11, 0.05), (_x, y) => (y > 0 ? new THREE.Color('#c9c0ae') : new THREE.Color('#a0968a')), ...at(0, 0.055, 0), 0, a);
-    for (let i = -2; i <= 2; i++) k.add(new THREE.BoxGeometry(0.046, 0.034, 0.05), '#cfc6b4', ...at(i * 0.082, 0.126, 0), 0, a);
-    for (const [u, y] of side === 0 ? [[-0.13, 0.07], [0.14, 0.04]] : [[-0.1, 0.07], [0.03, 0.035], [0.13, 0.075]]) k.add(new THREE.BoxGeometry(0.05, 0.022, 0.006), '#958b7e', ...at(u, y, 0.026), 0, a);
+    k.add(new THREE.BoxGeometry(r * 2, 0.11, 0.05), (_x, y) => stone(y > 0 ? '#c9c0ae' : '#a0968a'), ...at(0, 0.055, 0), 0, a);
+    for (let i = -2; i <= 2; i++) k.add(new THREE.BoxGeometry(0.046, 0.034, 0.05), stone('#cfc6b4'), ...at(i * 0.082, 0.126, 0), 0, a);
+    for (const [u, y] of side === 0 ? [[-0.13, 0.07], [0.14, 0.04]] : [[-0.1, 0.07], [0.03, 0.035], [0.13, 0.075]]) k.add(new THREE.BoxGeometry(0.05, 0.022, 0.006), stone('#958b7e'), ...at(u, y, 0.026), 0, a);
   }
   // Porte de bois sous son arc.
-  k.add(box(0.12, 0.13, 0.07, 0.008), STONE, 0, 0.065, r);
+  k.add(box(0.12, 0.13, 0.07, 0.008), stone(STONE), 0, 0.065, r);
   k.add(new THREE.BoxGeometry(0.066, 0.06, 0.012), TIMBER, 0, 0.034, r + 0.034);
   k.add(cylinder(0.033, 0.033, 0.012, 14), TIMBER, 0, 0.064, r + 0.034, Math.PI / 2);
   for (const x of [-1, 1])
     for (const z of [-1, 1]) {
       k.add(turned([[0.07, 0], [0.062, 0.03], [0.055, 0.14], [0.068, 0.155], [0.068, 0.178], [0, 0.178]], 14), wall, x * r, 0, z * r);
-      for (let i = 0; i < 5; i++) k.add(new THREE.BoxGeometry(0.026, 0.026, 0.02), '#cfc6b4', x * r + Math.sin(i * 1.2566) * 0.056, 0.19, z * r + Math.cos(i * 1.2566) * 0.056, 0, i * 1.2566);
+      for (let i = 0; i < 5; i++) k.add(new THREE.BoxGeometry(0.026, 0.026, 0.02), stone('#cfc6b4'), x * r + Math.sin(i * 1.2566) * 0.056, 0.19, z * r + Math.cos(i * 1.2566) * 0.056, 0, i * 1.2566);
       if (z < 0) continue;
       k.add(cylinder(0.004, 0.004, 0.13, 5), TIMBER, x * r, 0.24, z * r);
       const flag = new THREE.Shape([new THREE.Vector2(0, 0.022), new THREE.Vector2(0.07, 0), new THREE.Vector2(0, -0.022)]);

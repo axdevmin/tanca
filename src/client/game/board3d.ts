@@ -11,6 +11,7 @@ import { Smoke } from './smoke3d';
 import { DRIFTS, NOISE, SEA_GLSL } from '../seaGlsl';
 import { cloudShadows, Gulls } from './life3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
+import { cobbleMesh, jettyMesh, rampartsOf } from './remparts3d';
 import { dressTile } from './scenery3d';
 import { asteroids, blackHole, deadStar, domeMesh, flame, groundGlow, heavens, laneDots, laneLines, nebula, PLANET_R, planetMesh, rocketMesh, saucerMesh, siteRing, SKY, stationMesh, trailPuff, wormholeMesh } from './space3d';
 import { gateMesh, ASH_TINT, homeMesh, loopMesh, pathMesh, SPA_TINT, stationMesh as gareMesh, trackMesh, Train, Volcano } from './hanami3d';
@@ -239,6 +240,8 @@ function ghostly(o: THREE.Object3D) {
 /** Matière commune des décors fusionnés : la couleur est portée par les sommets. */
 /** Le jeu devant, le décor derrière : les pièces sont agrandies, les couleurs du décor adoucies. */
 const PIECE = 1.2;
+/** Où se dresse la tour d'une métropole, dans la cour de son château. */
+const METRO_AT = [0.033, 0.1, -0.061] as const;
 
 /** Décor fusionné ; `snow` : épaisseur de neige sur ce qui regarde le ciel. */
 function bakedMat(snow = 0) {
@@ -1048,6 +1051,7 @@ export class BoardView {
         moving.position.y = y;
       };
       for (const t of this.tiles) collect(t.lift, t.group, 0, 0.3);
+      for (const f of this.fires) list.push([...f, 0.6, 1]);
       for (const [k, o] of this.pieceKeys) if (/^(settlement|city|p\d|m[a-z]|g\d)/.test(k)) collect(o, o, o.userData.rest ?? o.position.y, 0.42);
     }
     this.halos.set(list, this.mood.lamps);
@@ -1189,6 +1193,7 @@ export class BoardView {
     }
     this.tiles = [];
     this.boats = [];
+    this.fires = [];
     this.pieceKeys.forEach((o) => this.pieces.remove(o));
     this.pieceKeys.clear();
 
@@ -1200,6 +1205,7 @@ export class BoardView {
     const quays: THREE.Mesh[] = [];
     this.todo = board.ports.map((p) => () => void quays.push(...this.buildPort(board, p.id)));
     this.todo.push(() => this.mergeQuays(quays));
+    if (this.mood.place === 'ck') this.todo.push(() => this.buildRamparts(board));
     this.rising = true;
     this.risen = 0;
     let rank = 0;
@@ -1374,6 +1380,18 @@ export class BoardView {
     dressTile(parent, this.board!.tiles[id], this.mood, { hanami: !!v?.hanami, plains: !!v?.crossing, modern: !!v?.energy, side: this.side, pack: v ? packOf(v) : '', dress: this.dress });
   }
 
+  /** Les feux de la muraille, dans Cités et Remparts. */
+  private fires: [number, number, number][] = [];
+  /** La muraille du royaume monte de la mer avec les premières terres. */
+  private buildRamparts(board: Board) {
+    const { mesh, fires } = rampartsOf(board, this.mood.snow > 0);
+    this.fires = fires;
+    this.world.add(mesh);
+    this.boats.push(mesh);
+    mesh.position.y = -0.7;
+    this.tween(900, (k) => (mesh.position.y = -0.7 + 0.7 * easeOutBack(k)));
+  }
+
   /** Les pontons ne bougent pas : tous les ports tiennent en un seul dessin. */
   private mergeQuays(parts: THREE.Mesh[]) {
     if (!parts.length) return;
@@ -1390,6 +1408,7 @@ export class BoardView {
   /** Pose la barque d'un port, et rend ses pontons à assembler. */
   private buildPort(board: Board, id: number): THREE.Mesh[] {
     const quays: THREE.Mesh[] = [];
+    const deckOf = this.mood.place === 'ck' ? jettyMesh : pierMesh;
     const p = board.ports[id];
     const { quay, ship: mooring } = berth(p);
     const e = board.edges[p.edge];
@@ -1399,7 +1418,7 @@ export class BoardView {
 
     // Deux pontons partent des sommets du port et se rejoignent sur un petit quai ; le bateau est amarré derrière.
     for (const v of [va, vb]) {
-      const plank = pierMesh(Math.hypot(quay.x - v.x, quay.z - v.y));
+      const plank = deckOf(Math.hypot(quay.x - v.x, quay.z - v.y));
       plank.position.set((v.x + quay.x) / 2, 0.09, (v.y + quay.z) / 2);
       plank.rotation.y = -Math.atan2(quay.z - v.y, quay.x - v.x);
       const pile = bollardMesh();
@@ -1407,7 +1426,7 @@ export class BoardView {
       pile.position.set(v.x + (quay.x - v.x) * 0.4 + Math.sin(plank.rotation.y) * side, 0.02, v.y + (quay.z - v.y) * 0.4 + Math.cos(plank.rotation.y) * side);
       quays.push(plank, pile);
     }
-    const deck = pierMesh(0.34);
+    const deck = deckOf(0.34);
     deck.position.set(quay.x, 0.1, quay.z);
     deck.rotation.y = Math.PI / 2 - p.angle;
     quays.push(deck);
@@ -1491,7 +1510,8 @@ export class BoardView {
       this.addPiece(key, this.makeShip(Number(eid), this.colors[owner]));
     }
     for (const [vid, b] of Object.entries(ready ? view.buildings : {})) {
-      const key = `${b.kind}${vid}:${b.owner}`;
+      // Une ville devenue métropole change de château, et le retrouve si elle perd son titre.
+      const key = `${b.kind}${vid}:${b.owner}${this.metroAt(Number(vid)) ? ':m' : ''}`;
       seen.add(key);
       if (this.pieceKeys.has(key)) continue;
       this.addPiece(key, this.makeBuilding(Number(vid), b.kind, this.colors[b.owner]));
@@ -2057,6 +2077,8 @@ export class BoardView {
         () => {
           const g = new THREE.Group();
           g.add(rampartMesh(color));
+          // Cernée comme les pièces : un château blanc ne se fond pas dans sa muraille.
+          outline(g, color, 0.7);
           g.scale.setScalar(1.22);
           return g;
         },
@@ -2072,11 +2094,13 @@ export class BoardView {
         `m${t}${vid}`,
         () => {
           const g = new THREE.Group();
-          // Derrière la ville, pour que ses toits restent visibles.
           const tower = landmarkMesh(t);
-          tower.position.set(0.1, 0, -0.17);
+          // À la place du donjon ; sans les modèles, derrière la ville pour que ses toits restent visibles.
+          if (this.models === 'ready') tower.position.set(...METRO_AT);
+          else tower.position.set(0.1, 0, -0.17);
           g.add(tower);
-          g.scale.setScalar(1.02);
+          outline(g, this.colors[view.buildings[vid]?.owner ?? 0]);
+          g.scale.setScalar(this.models === 'ready' ? 1.12 : 1.02);
           return g;
         },
         v.x,
@@ -2112,7 +2136,7 @@ export class BoardView {
     const [ga, gb] = [this.roadGap(view, e.a), this.roadGap(view, e.b)];
     const a = view.board.vertices[e.a];
     const b = view.board.vertices[e.b];
-    const m = this.view?.crossing ? trailMesh(color, 1 - ga - gb) : this.view?.energy ? streetMesh(color, 1 - ga - gb) : this.view?.hanami ? pathMesh(color, 1 - ga - gb) : roadMesh(color, 1 - ga - gb);
+    const m = this.view?.crossing ? trailMesh(color, 1 - ga - gb) : this.view?.energy ? streetMesh(color, 1 - ga - gb) : this.view?.hanami ? pathMesh(color, 1 - ga - gb) : this.view?.ck ? cobbleMesh(color, 1 - ga - gb) : roadMesh(color, 1 - ga - gb);
     const mid = (1 + ga - gb) / 2;
     m.position.set(a.x + (b.x - a.x) * mid, TOP + 0.05, a.y + (b.y - a.y) * mid);
     m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
@@ -2145,13 +2169,19 @@ export class BoardView {
     return (kind === 'settlement' && !this.space ? -0.55 : 0) + turn;
   }
   private sizeOf(kind: 'settlement' | 'city') {
-    return (this.view?.hanami ? 1.22 : this.space ? (kind === 'city' ? 1.2 : 1.4) : BUILDING_SCALE[kind]) * (this.space ? 1 : PIECE);
+    return (this.view?.hanami ? 1.22 : this.view?.ck ? (kind === 'city' ? 1.04 : 1.2) : this.space ? (kind === 'city' ? 1.2 : 1.4) : BUILDING_SCALE[kind]) * (this.space ? 1 : PIECE);
+  }
+
+  /** Une métropole de Cités et Remparts se tient à ce sommet. */
+  private metroAt(vertex: number) {
+    const m = this.view?.ck?.metropolis;
+    return !!m && Object.values(m).includes(vertex);
   }
 
   private makeBuilding(vertex: number, kind: 'settlement' | 'city', color: string) {
     const v = this.board!.vertices[vertex];
     const g = new THREE.Group();
-    g.add(this.models === 'ready' ? model(packOf(this.view!), kind, color) : this.view?.hanami ? homeMesh(kind, color) : !this.space ? buildingMesh(kind, color) : kind === 'city' ? stationMesh(color) : domeMesh(color));
+    g.add(this.models === 'ready' ? model(packOf(this.view!), kind === 'city' && this.metroAt(vertex) ? 'metropole' : kind, color) : this.view?.hanami ? homeMesh(kind, color) : !this.space ? buildingMesh(kind, color) : kind === 'city' ? stationMesh(color) : domeMesh(color));
     if (this.mood.snow) for (const o of g.children) snowed(o as THREE.Mesh, packOf(this.view!) !== 'classique');
     outline(g, color);
     if (this.space) g.add(groundGlow(color));

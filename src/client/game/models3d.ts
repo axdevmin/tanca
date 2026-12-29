@@ -2,7 +2,7 @@
 // La couleur du joueur, les ombres des creux, les reflets et les fenêtres allumées sont dans les sommets.
 
 import * as THREE from 'three';
-import { box, Kit, modelMesh } from './pieces3d';
+import { box, Kit, lightness, modelMesh } from './pieces3d';
 
 type Head = Record<string, { n: number; i: number; at: number; marks: Record<string, number[]> }>;
 interface Pack {
@@ -64,6 +64,8 @@ function read(file: string, name: string, color: string) {
   o += 4 * n;
   const extra = new Uint8Array(body, o, 3 * n);
   const team = new THREE.Color(color);
+  // Cités et Remparts : sous un toit blanc, les murs de pierre s'assombrissent, sinon tout se confond avec la neige.
+  const wall = file === 'remparts' && /^(settlement|city|metropole)$/.test(name) && lightness(color) > 0.6 ? 0.5 : 1;
   const p = new Float32Array(3 * n);
   const c = new Float32Array(3 * n);
   const surf = new Uint8Array(2 * n);
@@ -72,7 +74,7 @@ function read(file: string, name: string, color: string) {
     const k = extra[3 * v] / 200;
     for (let a = 0; a < 3; a++) {
       p[3 * v + a] = pos[3 * v + a] / 8192;
-      const own = LINEAR[hue[4 * v + a]];
+      const own = LINEAR[hue[4 * v + a]] * (extra[3 * v + 2] ? 1 : wall);
       c[3 * v + a] = (own * (1 - t) + team.toArray()[a] * t) * k;
     }
     surf[2 * v] = extra[3 * v + 1];
@@ -98,7 +100,7 @@ const spare = (color: string) => new Kit().add(box(0.14, 0.14, 0.14), color, 0, 
 /** Un pion à la couleur d'un joueur ; un simple cube si le modèle manque, pour que la partie reste jouable. */
 export const model = (file: string, name: string, color: string) => modelMesh(packs.has(file) ? shape(file, name, color) : spare(color));
 /** Fichier de pions du mode affiché. */
-export const packOf = (v: { space?: unknown; hanami?: unknown; energy?: unknown; crossing?: unknown }) =>
-  v.space ? 'constellations' : v.hanami ? 'hanami' : v.energy ? 'energies' : v.crossing ? 'traversee' : 'classique';
+export const packOf = (v: { space?: unknown; hanami?: unknown; energy?: unknown; crossing?: unknown; ck?: unknown }) =>
+  v.space ? 'constellations' : v.hanami ? 'hanami' : v.energy ? 'energies' : v.crossing ? 'traversee' : v.ck ? 'remparts' : 'classique';
 /** Un élément de décor, à fondre avec le reste de sa case. */
 export const modelShape = (file: string, name: string) => shape(file, name, '#ffffff');

@@ -289,7 +289,7 @@ const PLACES: Record<Exclude<ModeKey, 'stars'>, Place> = {
   /** Le royaume : grève de pierre, eau profonde, foyers allumés. */
   ck: {
     key: 'ck', season: 'winter',
-    tint: { sky: '#efe6ee', clouds: '#efe6ee', sand: '#b3a5a4', water: ['#b9d2d0', '#6d9fab', '#38708a', '#265573'], veil: { ...WINTER.veil, leak: '#ffc98c' }, lamps: 1 },
+    tint: { sky: '#efe6ee', clouds: '#efe6ee', sand: '#b3a5a4', water: ['#b9d2d0', '#6d9fab', '#38708a', '#265573'], veil: { ...WINTER.veil, leak: '#ffc98c' }, lamps: 1, token: { rim: '#5a5762', edge: '#43414a', face: '#fbf5e8' } },
     sand: 0.8, water: 0.8, light: 0.4, ground: 0.15, own: { mountains: 0.6 },
   },
   /** L'archipel : lagon, récifs et palmiers. */

@@ -138,7 +138,7 @@ export const GUIDES: Record<ModeKey, { cards: Card[]; tips: string[] }> = {
   },
 };
 
-const skinOf = (m: ModeKey): Skin => (m === 'stars' ? 'space' : m === 'hanami' || m === 'energies' || m === 'crossing' ? m : null);
+const skinOf = (m: ModeKey): Skin => (m === 'stars' ? 'space' : m === 'hanami' || m === 'energies' || m === 'crossing' || m === 'ck' ? m : null);
 
 /** Une ligne d'explication : images et mots, à la suite. */
 function Sketch({ row, mode }: { row: string; mode: ModeKey }) {

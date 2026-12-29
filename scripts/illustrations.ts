@@ -17,6 +17,7 @@ import { roadMesh } from '../src/client/game/pieces3d';
 import { archMesh, townMesh, trailMesh, wagonMesh } from '../src/client/game/crossing3d';
 import { boltMesh, coalMesh, roofMesh, smogMesh, streetMesh, windMesh } from '../src/client/game/energies3d';
 import { pathMesh, volcanoMesh } from '../src/client/game/hanami3d';
+import { cobbleMesh } from '../src/client/game/remparts3d';
 import { rocketMesh } from '../src/client/game/space3d';
 
 const mat = (color: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
@@ -32,7 +33,7 @@ function put(g: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material, x = 0
 
 /** Colonie ou ville d'un mode, telle que Blender l'a modelée. */
 const pawn = (file: string, name: string) => (g: THREE.Group) => void g.add(model(file, name, '#c9462f'));
-const ready = () => Promise.all(['classique', 'constellations', 'hanami', 'energies', 'traversee'].map(loadModels));
+const ready = () => Promise.all(['classique', 'constellations', 'hanami', 'energies', 'traversee', 'remparts'].map(loadModels));
 
 const MODELS: Record<string, (g: THREE.Group) => void> = {
   wood(g) {
@@ -215,6 +216,13 @@ const HANAMI_MODELS: Record<string, (g: THREE.Group) => void> = {
   },
 };
 
+/** Cités et Remparts : à ranger dans `art/ck/`. */
+const CK_MODELS: Record<string, (g: THREE.Group) => void> = {
+  settlement: pawn('remparts', 'settlement'),
+  city: pawn('remparts', 'city'),
+  road: (g) => void g.add(cobbleMesh('#c9462f', 0.7)),
+};
+
 /** Énergies : à ranger dans `art/energies/`. */
 const ENERGY_MODELS: Record<string, (g: THREE.Group) => void> = {
   coal: (g) => void g.add(coalMesh('#dc4a4a')),
@@ -256,7 +264,7 @@ async function draw() {
   r.shadowMap.enabled = true;
   r.setClearAlpha(0);
   r.setSize(160, 160, false);
-  for (const [name, build] of [...Object.entries(MODELS), ...Object.entries(SPACE_MODELS).map(([k, f]) => [`space/${k}`, f] as const), ...Object.entries(HANAMI_MODELS).map(([k, f]) => [`hanami/${k}`, f] as const), ...Object.entries(ENERGY_MODELS).map(([k, f]) => [`energies/${k}`, f] as const), ...Object.entries(CROSSING_MODELS).map(([k, f]) => [`crossing/${k}`, f] as const)]) {
+  for (const [name, build] of [...Object.entries(MODELS), ...Object.entries(SPACE_MODELS).map(([k, f]) => [`space/${k}`, f] as const), ...Object.entries(HANAMI_MODELS).map(([k, f]) => [`hanami/${k}`, f] as const), ...Object.entries(ENERGY_MODELS).map(([k, f]) => [`energies/${k}`, f] as const), ...Object.entries(CROSSING_MODELS).map(([k, f]) => [`crossing/${k}`, f] as const), ...Object.entries(CK_MODELS).map(([k, f]) => [`ck/${k}`, f] as const)]) {
     const scene = new THREE.Scene();
     lights(scene);
     const g = new THREE.Group();
@@ -289,10 +297,11 @@ async function draw() {
   return out;
 }
 
-/** Hanami est tout en longueur : on cadre l'île du milieu, autour du volcan. */
-function closeUp(view: BoardView) {
+/** Hanami est tout en longueur : on cadre l'île du milieu, autour du volcan. `ahead` : avance vers le bord de l'île. */
+function closeUp(view: BoardView, zoom = 0.5, ahead = 0) {
   const { camera, controls, renderer, scene } = view as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3 }; renderer: THREE.WebGLRenderer; scene: THREE.Scene };
-  camera.position.sub(controls.target).multiplyScalar(0.5).add(controls.target);
+  camera.position.sub(controls.target).multiplyScalar(zoom).add(controls.target);
+  camera.position.z += ahead;
   camera.updateMatrixWorld();
   renderer.render(scene, camera);
   const c = document.createElement('canvas');
@@ -331,7 +340,7 @@ async function drawModes(only?: string) {
     view.sync(viewFor(s, null));
     await new Promise((f) => setTimeout(f, 1500));
     view.settle();
-    out[name] = scenario === 'hanami' || scenario === 'energies' || scenario === 'crossing' ? closeUp(view) : view.snapshot()!;
+    out[name] = name === 'ck' ? closeUp(view, 0.55, 1.75) : scenario === 'hanami' || scenario === 'energies' || scenario === 'crossing' ? closeUp(view) : view.snapshot()!;
     view.dispose(true);
   }
   return out;

@@ -93,6 +93,8 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
   // Énergies : ferme, tracteur, pelleteuse et pylônes, au lieu des moulins et des chaumières.
   const modern = opts.modern && modelsReady('energies');
   const rich = modelsReady(pack);
+  // Cités et Remparts : tour de guet, chapelle et camp des chevaliers.
+  const kingdom = mood.place === 'ck' && rich;
   const scene = (name: string, x: number, z: number, s: number, ry: number) => add(modelShape(pack, name), WHITE, x, Y0, z, s, s, s, ry + (plains && side ? Math.PI / 2 : 0));
   const flip = rng.next() < 0.5 ? -1 : 1;
   const flue = (m: THREE.Mesh, at: readonly [number, number, number]) => {
@@ -123,7 +125,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
     case 'forest': {
       // Une clairière au fond : abri de bûcherons, ou tour de guet. Un sentier y mène.
       const [cx, cz] = [0.37 * flip, -0.44];
-      if (rich) scene(modern ? 'lookout' : 'lumber', cx, cz, 1.2, -0.3 * flip);
+      if (rich) scene(modern ? 'lookout' : kingdom && id % 2 ? 'watch' : 'lumber', cx, cz, kingdom && id % 2 ? 1.3 : 1.2, -0.3 * flip);
       keep(cx, cz, 0.25);
       const way = [[-0.62 * flip, 0.52], [-0.5 * flip, 0.36], [-0.53 * flip, 0.06], [-0.4 * flip, -0.28], [-0.08 * flip, -0.47], [cx * 0.7, cz + 0.04]];
       mark((b) => b.path(way, 0.075, dirt));
@@ -148,7 +150,10 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
       mark((b) => b.path([[bx, 0.86], [bx, 0.42], [0.42 * flip, 0.36], [0.56 * flip, 0.02], [hx + 0.02 * flip, hz + 0.14]], 0.066, dirt));
       if (rich && plains) scene('ranch', side ? -0.44 : 0.3 * flip, side ? 0.3 * flip : -0.45, 1.25, -0.2 * flip);
       else if (modern) add(modelShape('energies', 'barn'), WHITE, 0.36 * flip, Y0, -0.46, 1.25, 1.25, 1.25, -0.3 * flip);
-      else
+      else if (kingdom) {
+        scene('chapel', hx, hz + 0.02, 1.25, -0.35 * flip);
+        flue(add(decor('hamlet'), WHITE, 0.12 * flip, Y0, -0.6, 0.86, 0.86, 0.86, 0.12 * flip), HAMLET_FLUE);
+      } else
         for (const [x, z, s, r] of [[hx, hz, 1.06, -0.35 * flip], [0.14 * flip, -0.6, 0.86, 0.12 * flip]]) flue(add(decor('hamlet'), WHITE, x, Y0, z, s, s, s, r), HAMLET_FLUE);
       keep(0.3 * flip, -0.5, 0.3);
       keep(0.56 * flip, 0.02, 0.1);
@@ -284,6 +289,19 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
       if (opts.modern) {
         add(oldPlant(), WHITE, 0, Y0, 0);
         tufts(spots(9, 0.45, 0.76), '#b7bf6c');
+        break;
+      }
+      if (kingdom) {
+        // La lice : les chevaliers s'y entraînent, sur un sol battu.
+        scene('camp', 0.02, -0.44, 1.35, 0);
+        mark((b) => {
+          b.soft(0, -0.36, 0.5, tinted(mood.ground.desert.top, 0.07), 0.75, 0.6);
+          b.path([[-0.1, -0.24], [-0.5, 0.06], [-0.44, 0.44], [-0.06, 0.84]], 0.08, tinted(mood.ground.desert.top, 0.09));
+        });
+        for (const [x, z, s] of [[-0.68, -0.1, 0.72], [0.66, 0.1, 0.74], [0.5, 0.5, 0.62]]) tree(x, z, s);
+        for (const [x, z] of [[-0.52, 0.42], [0.6, -0.12]]) add(decor('stump'), WHITE, x, Y0, z);
+        for (const [x, z] of spots(3, 0.5, 0.74)) add(decor('rock'), '#aaa5a6', x, Y0 + 0.02, z, 0.6, 0.55, 0.7, rng.next() * 3);
+        if (season !== 'winter') tufts(spots(5, 0.48, 0.76), mood.trees.leaf[0]);
         break;
       }
       if (season === 'winter') {

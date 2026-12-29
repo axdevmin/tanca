@@ -76,7 +76,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
   const space = view.space;
   const hanami = view.hanami;
   const energy = view.energy;
-  const world = space ? 'space' : hanami ? 'hanami' : energy ? 'energies' : view.crossing ? 'crossing' : null;
+  const world = space ? 'space' : hanami ? 'hanami' : energy ? 'energies' : view.crossing ? 'crossing' : view.ck ? 'ck' : null;
   const crossing = view.crossing;
   setSkin(world);
   const season = moodOf(view);

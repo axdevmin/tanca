@@ -89,7 +89,7 @@ Les scènes (`art/guide/<mode>-<étape>.webp`) sont rendues par `drawGuides()` d
 
 Elles priment sur le décor : plus grosses que lui, avec un contour crème (brun autour du blanc). Leurs teintes n'existent sur aucun terrain et ont des clartés étagées : violet, bleu, blanc, rouge, puis noir et rose. La couleur suit le siège (`PLAYER_COLORS`).
 
-Chaque mode a ses colonies et ses villes, modelées par des scripts Blender (`scripts/modeles/`) : colombages et tuiles (Classique), maison de thé et pagode (Hanami), maison de verre et immeuble en terrasses (Énergies), cabane en rondins et relais (Grande traversée), dôme et station (Constellations). Dans tous les cas, le toit porte la couleur du joueur. `scripts/modeles/faire.sh [mode…]` refait les fichiers de `public/models/`, lus par `models3d.ts` ; s'ils ne viennent pas, `pieces3d.ts` garde des pions de secours. Ombres des creux, reflets et fenêtres allumées sont écrits dans les sommets : rien à calculer sur le téléphone. Le contour ne cerne que la silhouette. Les navires sont dans `boats3d.ts` : coque et voile à la couleur du joueur, voile toujours tournée vers lui ; les barques des ports portent la couleur de leur ressource, le corsaire est noir. Chevaliers, marchand, rôdeur, remparts, métropoles et nappes de brume sont dans `pawns3d.ts` : un chevalier actif porte l'or et lève l'épée, un inactif est terne et l'épée basse.
+Chaque mode a ses colonies et ses villes, modelées par des scripts Blender (`scripts/modeles/`) : colombages et tuiles (Classique), maison forte et château de pierre (Cités et Remparts), maison de thé et pagode (Hanami), maison de verre et immeuble en terrasses (Énergies), cabane en rondins et relais (Grande traversée), dôme et station (Constellations). Dans tous les cas, le toit porte la couleur du joueur. `scripts/modeles/faire.sh [mode…]` refait les fichiers de `public/models/`, lus par `models3d.ts` ; s'ils ne viennent pas, `pieces3d.ts` garde des pions de secours. Ombres des creux, reflets et fenêtres allumées sont écrits dans les sommets : rien à calculer sur le téléphone. Le contour ne cerne que la silhouette. Les navires sont dans `boats3d.ts` : coque et voile à la couleur du joueur, voile toujours tournée vers lui ; les barques des ports portent la couleur de leur ressource, le corsaire est noir. Chevaliers, marchand, rôdeur, remparts, métropoles et nappes de brume sont dans `pawns3d.ts` : un chevalier actif porte l'or et lève l'épée, un inactif est terne et l'épée basse. Une métropole garde son château, mais la tour de sa voie y prend la place du donjon (`castle` dans `scripts/modeles/remparts.py`) : elle doit rester la plus haute, pour se voir de loin.
 
 Les pièces passent toujours devant le décor (`lifted` dans `pieces3d.ts` avance leur profondeur) : aucun arbre ne recouvre une colonie, une route ou un pion. Une route s'arrête un peu avant ce qui occupe son bout (`ROAD_GAP`), jamais sous un toit. Les étiquettes gardent une hauteur minimale à l'écran (`keepLegible`) et montrent la ressource par son dessin. Celles des ports n'ont pas de fond : chiffres blancs à contour foncé, posés sur l'eau. Ailes des moulins et fumées s'arrêtent si le joueur a demandé moins d'animations.
 
@@ -104,7 +104,7 @@ L'ambiance d'un plateau a deux couches, réglées dans `src/client/game/moods.ts
 | Plateau | Ce qu'il garde toute l'année | Sa saison |
 | --- | --- | --- |
 | Classique | campagne et sable blond : il suit simplement les saisons | été |
-| Cités et Remparts | grève de pierre, eau profonde, foyers allumés | hiver |
+| Cités et Remparts | île ceinte d'une muraille (`remparts3d.ts`), quais de pierre, routes pavées, eau profonde, feux allumés ; tour de guet, chapelle et lice des chevaliers sur les cases | hiver |
 | Archipel | lagon clair sans glace, récifs, palmiers | été |
 | Hanami | cerisiers en fleurs, pétales, sable rosé, eau nacrée, rizières vertes | printemps |
 | Énergies | quais gris, vitrines et réverbères allumés | printemps |
@@ -123,6 +123,7 @@ L'ambiance d'un plateau a deux couches, réglées dans `src/client/game/moods.ts
 - Un choix de saison ne porte jamais le nom ni l'effet propre d'un lieu : pas de pétales de cerisier hors de Hanami, pas de palmiers hors de l'Archipel.
 - Une partie sans saison choisie prend celle de son plateau, comme les images de l'accueil et de l'aide.
 - Deux plateaux doivent se distinguer à la même saison, et deux saisons sur le même plateau. Tout nouveau décor se vérifie sous les quatre.
+- La muraille de Cités et Remparts reste au niveau des terres et s'ouvre devant les ports : elle ne cache ni route, ni colonie, ni étal. Ses bannières sont ocre et crème, jamais à la couleur d'un joueur.
 - La neige ne tient que sur les faîtes : jamais sur la couleur d'un joueur (`snowed` dans `pieces3d.ts`).
 - Les vignettes (`art/seasons/<plateau>-<saison>.webp`) sont rendues par `drawSeasons()` dans `scripts/illustrations.ts`, à relancer si les teintes changent.
 

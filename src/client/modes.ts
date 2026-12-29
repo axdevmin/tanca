@@ -11,7 +11,7 @@ export const ISLES = ['shores', 'fourIslands', 'unknown'] as const satisfies rea
 /** `always` : ce que le plateau garde en toute saison. */
 export const MODES: { key: ModeKey; name: string; line: string; always?: string; max: number; pick: ScenarioId | '' | 'ck' }[] = [
   { key: 'base', name: 'Classique', line: 'Routes, colonies et villes sur une seule île.', max: 6, pick: '' },
-  { key: 'ck', name: 'Cités et Remparts', line: 'Chevaliers contre barbares, villes à améliorer.', always: 'grève de pierre, eau profonde et foyers allumés', max: 4, pick: 'ck' },
+  { key: 'ck', name: 'Cités et Remparts', line: 'Chevaliers contre barbares, villes à améliorer.', always: 'île ceinte d’une muraille, châteaux et feux allumés', max: 4, pick: 'ck' },
   { key: 'isles', name: 'Archipel', line: 'Des navires, un corsaire et des îles à conquérir.', always: 'lagon clair, récifs et palmiers', max: 4, pick: 'shores' },
   { key: 'stars', name: 'Constellations', line: 'Tes vaisseaux explorent l’espace et fondent des bases.', max: 4, pick: 'stars' },
   { key: 'hanami', name: 'Hanami', line: 'Un train à construire ensemble, sous un volcan, entre les cerisiers.', always: 'cerisiers en fleurs, pétales au vent et sable rosé', max: 4, pick: 'hanami' },
