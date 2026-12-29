@@ -70,15 +70,31 @@ export function lump(balls: number[][], detail = 3, melt = 0.02) {
   const reach = Math.max(...balls.map(([x, y, z, r]) => Math.hypot(x - mid[0], y - mid[1], z - mid[2]) + r)) * 1.15;
   const out = (dx: number, dy: number, dz: number, t: number) => {
     let s = 0;
-    for (const [x, y, z, r] of balls) s += Math.exp((r - Math.hypot(mid[0] + dx * t - x, mid[1] + dy * t - y, mid[2] + dz * t - z)) / melt);
+    for (const [x, y, z, r] of balls) {
+      const [a, b, c] = [mid[0] + dx * t - x, mid[1] + dy * t - y, mid[2] + dz * t - z];
+      s += Math.exp((r - Math.sqrt(a * a + b * b + c * c)) / melt);
+    }
     return s < 1;
+  };
+  // Au-delà de cette marge autour de chaque boule, on est dehors à coup sûr : inutile de le calculer.
+  const slack = melt * Math.log(balls.length) + 1e-6;
+  const enter = (dx: number, dy: number, dz: number) => {
+    let far = 0;
+    for (const [x, y, z, r] of balls) {
+      const [a, b, c] = [x - mid[0], y - mid[1], z - mid[2]];
+      const along = a * dx + b * dy + c * dz;
+      const h = (r + slack) ** 2 - (a * a + b * b + c * c - along * along);
+      if (h > 0) far = Math.max(far, along + Math.sqrt(h));
+    }
+    return far + 1e-6;
   };
   for (let i = 0; i < p.count; i++) {
     const [dx, dy, dz] = [p.getX(i), p.getY(i), p.getZ(i)];
     // On vient du dehors à grands pas, puis on affine.
     const step = reach / 26;
     let t = reach;
-    while (t > step && out(dx, dy, dz, t)) t -= step;
+    const near = enter(dx, dy, dz);
+    while (t > step && (t > near || out(dx, dy, dz, t))) t -= step;
     let [a, b] = [t, t + step];
     for (let k = 0; k < 7; k++) {
       const m = (a + b) / 2;

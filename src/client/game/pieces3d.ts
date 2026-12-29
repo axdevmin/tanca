@@ -47,7 +47,12 @@ export class Kit {
     const a = new Float32Array(n * 3);
     const flat = typeof color === 'function' ? null : new THREE.Color(color);
     const p = g.getAttribute('position');
-    for (let i = 0; i < n; i++) (flat ?? (color as (x: number, y: number, z: number) => THREE.Color)(p.getX(i), p.getY(i), p.getZ(i))).toArray(a, i * 3);
+    for (let i = 0, o = 0; i < n; i++, o += 3) {
+      const c = flat ?? (color as (x: number, y: number, z: number) => THREE.Color)(p.getX(i), p.getY(i), p.getZ(i));
+      a[o] = c.r;
+      a[o + 1] = c.g;
+      a[o + 2] = c.b;
+    }
     g.setAttribute('color', new THREE.BufferAttribute(a, 3));
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
     this.parts.push(g);
@@ -258,6 +263,8 @@ function roadPiece(color: string, length: number) {
 const cache = new Map<string, THREE.BufferGeometry>();
 
 const softened = new WeakSet<THREE.BufferGeometry>();
+/** Où chaque sommet regarde autour de lui : huit directions, trois distances. */
+const LOOK = Array.from({ length: 8 }, (_, a) => [0.035, 0.075, 0.13].flatMap((d) => [Math.cos(a * 0.7854) * d, Math.sin(a * 0.7854) * d, d])).flat();
 /**
  * Ombre des creux pour les modèles faits ici : on relève la hauteur du modèle vu de dessus, puis chaque
  * sommet regarde ce qui le domine autour de lui. Quelques millisecondes, une fois par modèle.
@@ -265,49 +272,52 @@ const softened = new WeakSet<THREE.BufferGeometry>();
 export function soften(g: THREE.BufferGeometry) {
   if (softened.has(g) || g.getAttribute('surf') || !g.getAttribute('color')) return g;
   softened.add(g);
-  const p = g.getAttribute('position');
-  const n = g.getAttribute('normal');
-  const c = g.getAttribute('color');
+  const [p, n, c] = ['position', 'normal', 'color'].map((k) => g.getAttribute(k).array);
+  const count = p.length / 3;
   const glow = g.getAttribute('glow');
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!;
   const span = Math.max(max.x - min.x, max.z - min.z);
-  if (span < 0.05 || p.count > 20_000) return g;
+  if (span < 0.05 || count > 20_000) return g;
   const N = 44;
   const top = new Float32Array(N * N).fill(-1);
-  const col = (x: number) => Math.floor(((x - min.x) / span) * (N - 1));
-  const row = (z: number) => Math.floor(((z - min.z) / span) * (N - 1));
+  const cell = (v: number, from: number) => Math.floor(((v - from) / span) * (N - 1));
   const at = (x: number, z: number) => {
-    const [i, j] = [col(x), row(z)];
+    const i = cell(x, min.x);
+    const j = cell(z, min.z);
     return i < 0 || j < 0 || i >= N || j >= N ? -1 : top[j * N + i];
   };
-  const ix = g.index!;
-  for (let t = 0; t < ix.count; t += 3) {
-    const [a, b, d] = [ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)];
-    const steps = Math.min(12, 1 + Math.ceil((Math.max(Math.hypot(p.getX(a) - p.getX(b), p.getZ(a) - p.getZ(b)), Math.hypot(p.getX(a) - p.getX(d), p.getZ(a) - p.getZ(d)), Math.hypot(p.getX(b) - p.getX(d), p.getZ(b) - p.getZ(d))) / span) * N));
+  const ix = g.index!.array;
+  for (let t = 0; t < ix.length; t += 3) {
+    const [a, b, d] = [ix[t] * 3, ix[t + 1] * 3, ix[t + 2] * 3];
+    const [ax, ay, az, bx, by, bz, dx, dy, dz] = [p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[d], p[d + 1], p[d + 2]];
+    const steps = Math.min(12, 1 + Math.ceil((Math.max(Math.hypot(ax - bx, az - bz), Math.hypot(ax - dx, az - dz), Math.hypot(bx - dx, bz - dz)) / span) * N));
     for (let u = 0; u <= steps; u++)
       for (let v = 0; v <= steps - u; v++) {
-        const [i, j] = [u / steps, v / steps];
+        const i = u / steps;
+        const j = v / steps;
         const w = 1 - i - j;
-        const k = row(p.getZ(a) * w + p.getZ(b) * i + p.getZ(d) * j) * N + col(p.getX(a) * w + p.getX(b) * i + p.getX(d) * j);
-        top[k] = Math.max(top[k], p.getY(a) * w + p.getY(b) * i + p.getY(d) * j);
+        const k = cell(az * w + bz * i + dz * j, min.z) * N + cell(ax * w + bx * i + dx * j, min.x);
+        const y = ay * w + by * i + dy * j;
+        if (y > top[k]) top[k] = y;
       }
   }
-  for (let i = 0; i < p.count; i++) {
+  for (let i = 0, o = 0; i < count; i++, o += 3) {
     if (glow?.getX(i)) continue;
-    const [x, y, z] = [p.getX(i) + n.getX(i) * 0.025, p.getY(i) + 0.012, p.getZ(i) + n.getZ(i) * 0.025];
+    const x = p[o] + n[o] * 0.025;
+    const y = p[o + 1] + 0.012;
+    const z = p[o + 2] + n[o + 2] * 0.025;
     let hid = 0;
-    for (let a = 0; a < 8; a++) {
-      const [dx, dz] = [Math.cos(a * 0.7854), Math.sin(a * 0.7854)];
+    for (let a = 0; a < LOOK.length; ) {
       let high = 0;
-      for (const d of [0.035, 0.075, 0.13]) high = Math.max(high, (at(x + dx * d, z + dz * d) - y) / d);
-      hid += high / Math.hypot(1, high) / 8;
+      for (let r = 0; r < 3; r++, a += 3) high = Math.max(high, (at(x + LOOK[a], z + LOOK[a + 1]) - y) / LOOK[a + 2]);
+      hid += high / Math.sqrt(1 + high * high) / 8;
     }
     // Sous un débord de toit, et au pied des murs.
     const under = at(x, z) - y > 0.03 ? 0.16 : 0;
-    const foot = n.getY(i) < 0.5 ? 0.2 * Math.exp(-Math.max(0, p.getY(i) - Math.max(0, min.y)) / 0.05) : 0;
+    const foot = n[o + 1] < 0.5 ? 0.2 * Math.exp(-Math.max(0, p[o + 1] - Math.max(0, min.y)) / 0.05) : 0;
     const k = Math.max(0.5, 1 - 0.42 * hid - under - foot);
-    c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
+    for (let a = 0; a < 3; a++) c[o + a] *= k;
   }
   return g;
 }

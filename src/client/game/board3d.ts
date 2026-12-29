@@ -148,36 +148,45 @@ function hullOf(geo: THREE.BufferGeometry) {
     // Une silhouette n'a pas besoin des petits détails : les points voisins se confondent en leur milieu.
     const cell = geo.getAttribute('surf') ? 0.011 : 0.004;
     const src = geo.getAttribute('position');
-    const ids = new Map<string, number>();
+    const ids = new Map<number, number>();
     const sum: number[][] = [];
     const to = new Uint32Array(src.count);
+    // Le carreau d'un point, en un seul nombre : 17 bits par axe.
+    const step = (v: number) => Math.round(v / cell) + 65536;
     for (let i = 0; i < src.count; i++) {
-      const at = [src.getX(i), src.getY(i), src.getZ(i)];
-      const key = at.map((v) => Math.round(v / cell)).join();
+      const [x, y, z] = [src.getX(i), src.getY(i), src.getZ(i)];
+      const key = (step(x) * 131072 + step(y)) * 131072 + step(z);
       let id = ids.get(key);
       if (id === undefined) ids.set(key, (id = sum.push([0, 0, 0, 0]) - 1));
       const s = sum[id];
-      for (let k = 0; k < 3; k++) s[k] += at[k];
+      s[0] += x;
+      s[1] += y;
+      s[2] += z;
       s[3]++;
       to[i] = id;
     }
-    const pos = new Float32Array(sum.flatMap(([x, y, z, n]) => [x / n, y / n, z / n]));
-    const ix = geo.index!;
+    const pos = new Float32Array(sum.length * 3);
+    sum.forEach((s, i) => {
+      for (let k = 0; k < 3; k++) pos[i * 3 + k] = s[k] / s[3];
+    });
+    const ix = geo.index!.array;
     const kept: number[] = [];
     const faces: THREE.Vector3[][] = sum.map(() => []);
-    const seen = new Set<string>();
+    const seen = new Set<number>();
     const [u, v, w] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    for (let i = 0; i < ix.count; i += 3) {
-      const t = [to[ix.getX(i)], to[ix.getX(i + 1)], to[ix.getX(i + 2)]];
-      const [a, b, c] = [...t].sort((x, y) => x - y);
-      if (a === b || b === c || seen.has(`${a},${b},${c}`)) continue;
-      seen.add(`${a},${b},${c}`);
-      kept.push(...t);
-      const n = v.fromArray(pos, t[1] * 3).sub(u.fromArray(pos, t[0] * 3)).cross(w.fromArray(pos, t[2] * 3).sub(u)).clone();
-      if (n.lengthSq() < 1e-14) continue;
-      n.normalize();
+    for (let i = 0; i < ix.length; i += 3) {
+      const [a, b, c] = [to[ix[i]], to[ix[i + 1]], to[ix[i + 2]]];
+      if (a === b || b === c || a === c) continue;
+      const [low, high] = [Math.min(a, b, c), Math.max(a, b, c)];
+      const key = (low * sum.length + (a + b + c - low - high)) * sum.length + high;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      kept.push(a, b, c);
+      v.fromArray(pos, b * 3).sub(u.fromArray(pos, a * 3)).cross(w.fromArray(pos, c * 3).sub(u));
+      if (v.lengthSq() < 1e-14) continue;
+      const n = v.clone().normalize();
       // Une fois par orientation : dix triangles d'un même mur ne pèsent pas plus qu'un seul.
-      for (const id of t) if (!faces[id].some((f) => f.dot(n) > 0.96)) faces[id].push(n);
+      for (const id of [a, b, c]) if (!faces[id].some((f) => f.dot(n) > 0.96)) faces[id].push(n);
     }
     // Décalage à épaisseur constante : aux arêtes vives, la pointe s'avance davantage.
     for (const [i, list] of faces.entries()) {
@@ -259,6 +268,14 @@ const SNOWY = bakedMat(0.62);
 /** Le même décor, sous les cendres du volcan. */
 const ASHEN = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, color: '#8b8583' });
 
+/** Place vide d'une case qui attend d'être construite. */
+function awaited(): TileObj {
+  const group = new THREE.Group();
+  const lift = new THREE.Group();
+  group.add(lift);
+  return { group, lift, top: new THREE.Mesh(undefined, new THREE.MeshStandardMaterial()), token: null, mist: null, sails: null, flues: [], hover: 0, liftTarget: 0, awaited: true };
+}
+
 /**
  * Fusionne les décors opaques d'une case en un seul maillage. Une case en compte
  * jusqu'à cent : sans cela, le téléphone paierait un appel de dessin pour chacun.
@@ -271,18 +288,20 @@ function bake(group: THREE.Group, dress = BAKED): THREE.Mesh | null {
     const m = o as THREE.Mesh;
     const material = m.material as THREE.MeshStandardMaterial;
     if (!m.isMesh || m.userData.spin || material.transparent || material.metalness > 0 || material.emissive.getHex()) return;
-    const src = indexed(m.geometry.clone());
+    const src = m.geometry.index ? m.geometry : indexed(m.geometry.clone());
     const g = new THREE.BufferGeometry();
     g.setIndex(src.index);
-    g.setAttribute('position', src.getAttribute('position'));
-    g.setAttribute('normal', src.getAttribute('normal'));
+    g.setAttribute('position', src.getAttribute('position').clone());
+    g.setAttribute('normal', src.getAttribute('normal').clone());
     g.applyMatrix4(m.matrixWorld);
     const n = g.getAttribute('position').count;
     const col = new Float32Array(n * 3);
-    const own = src.getAttribute('color');
-    for (let i = 0; i < n; i++) {
-      material.color.toArray(col, i * 3);
-      if (own) for (let c = 0; c < 3; c++) col[i * 3 + c] *= own.getComponent(i, c);
+    const own = src.getAttribute('color')?.array;
+    const { r, g: green, b } = material.color;
+    for (let o = 0; o < n * 3; o += 3) {
+      col[o] = own ? r * own[o] : r;
+      col[o + 1] = own ? green * own[o + 1] : green;
+      col[o + 2] = own ? b * own[o + 2] : b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const [lit, surf] = [src.getAttribute('glow'), src.getAttribute('surf')];
@@ -456,6 +475,8 @@ interface TileObj {
   flues: THREE.Vector3[];
   hover: number;
   liftTarget: number;
+  /** Place vide : la case n'est pas encore construite. */
+  awaited?: true;
 }
 
 /** La case d'où vient un gain : une case de ce joueur, du bon terrain s'il y en a une. */
@@ -578,6 +599,8 @@ export class BoardView {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     film(this.renderer);
+    // Relire le journal de chaque matière fait attendre la carte graphique : utile en développement seulement.
+    this.renderer.debug.checkShaderErrors = !!import.meta.env?.DEV;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -612,7 +635,7 @@ export class BoardView {
     this.scene.add(this.world);
     if (!this.calm && !space) this.world.add(this.smoke.points);
     this.world.add(this.pieces, this.markers, this.fx, this.robber, this.pirate, this.ghosts.land, this.ghosts.sea);
-    this.buildPirate();
+    this.pirate.visible = false;
     this.buildRobber();
 
     const dom = this.renderer.domElement;
@@ -1043,11 +1066,12 @@ export class BoardView {
     // Au-delà des bords, le large.
     const span = (uSpan.value = Math.max(x1 - x0, z1 - z0) + 2 * (SEA_FAR + 1.3));
     for (let j = 0; j < SEA_TEX; j++) {
+      const z = ((j + 0.5) / SEA_TEX - 0.5) * span + cz;
+      const near = land.filter((t) => Math.abs(z - t.y) - 1 <= SEA_FAR);
       for (let i = 0; i < SEA_TEX; i++) {
         const x = ((i + 0.5) / SEA_TEX - 0.5) * span + cx;
-        const z = ((j + 0.5) / SEA_TEX - 0.5) * span + cz;
         let d = SEA_FAR;
-        for (const t of land) {
+        for (const t of near) {
           // Distance exacte à un hexagone dont deux sommets sont sur l'axe des x.
           let px = Math.abs(x - t.x);
           let pz = Math.abs(z - t.y);
@@ -1071,7 +1095,6 @@ export class BoardView {
     b.scale.setScalar(1.5);
     b.rotation.y = -0.6;
     this.pirate.add(b);
-    this.pirate.visible = false;
   }
 
   /** Position d'une pièce sur une arête : un navire glisse vers le large. */
@@ -1126,7 +1149,6 @@ export class BoardView {
     shade.scale.setScalar(1.25);
     shade.position.z = ROBBER_BACK;
     this.ghosts.land.add(shade);
-    this.ghosts.sea.add(ghostly(corsairMesh()));
     this.ghosts.land.visible = this.ghosts.sea.visible = false;
   }
 
@@ -1143,13 +1165,12 @@ export class BoardView {
       this.boardKey = key;
       this.board = board;
       board.tiles.forEach((t, i) => {
-        if (tileKey(t) === tileKey(old.tiles[i])) return;
-        this.drop(this.tiles[i]);
-        const obj = this.buildTile(t.id, t.terrain, t.number, t.pirates);
-        obj.group.position.set(t.x, -0.8, t.y);
-        this.tween(700, (k) => (obj.group.position.y = -0.8 + 0.8 * easeOutBack(k)));
-        this.world.add(obj.group);
-        this.tiles[i] = obj;
+        // Une case qui attend encore son tour sera construite d'après la nouvelle carte.
+        if (tileKey(t) === tileKey(old.tiles[i]) || this.tiles[i].awaited) return;
+        this.replace(i);
+        const { group } = this.tiles[i];
+        group.position.y = -0.8;
+        this.tween(700, (k) => (group.position.y = -0.8 + 0.8 * easeOutBack(k)));
       });
       this.mapCoast(board);
       return;
@@ -1169,27 +1190,76 @@ export class BoardView {
     this.pieceKeys.clear();
 
     // Entrée en scène : les terres montent de la mer l'une après l'autre, en un peu plus d'une seconde quelle que soit la carte.
+    // Chacune n'est construite qu'à ce moment-là : la mer s'affiche tout de suite, et rien ne se fige.
     const step = Math.min(35, 650 / board.tiles.filter((t) => t.terrain !== 'sea').length);
+    const now = performance.now();
+    const { tiles } = this;
+    const quays: THREE.Mesh[] = [];
+    this.todo = board.ports.map((p) => () => void quays.push(...this.buildPort(board, p.id)));
+    this.todo.push(() => this.mergeQuays(quays));
+    this.rising = true;
+    this.risen = 0;
     let rank = 0;
-    board.tiles.forEach((t, i) => {
-      const obj = this.buildTile(t.id, t.terrain, t.number, t.pirates);
-      obj.group.position.set(t.x, 0, t.y);
-      const delay = t.terrain === 'sea' ? 0 : rank++ * step;
-      obj.group.position.y = -1.2;
-      const tiles = this.tiles;
-      this.tween(
-        650,
-        (k) => {
-          tiles[i].group.position.y = -1.2 + 1.2 * easeOutBack(k);
-        },
-        undefined,
-        delay,
-      );
+    for (const t of board.tiles) {
+      const sea = t.terrain === 'sea';
+      const obj = sea ? this.buildTile(t.id, t.terrain, t.number, t.pirates) : awaited();
+      obj.group.position.set(t.x, sea ? 0 : -1.2, t.y);
       this.world.add(obj.group);
-      this.tiles.push(obj);
-    });
+      tiles.push(obj);
+      this.ringOn(t.id, obj);
+      if (sea) continue;
+      const rise = now + rank++ * step;
+      this.todo.push(() => {
+        this.replace(t.id);
+        const wait = Math.max(0, rise - performance.now());
+        this.risen = performance.now() + wait + 650;
+        this.tween(650, (k) => (tiles[t.id].group.position.y = -1.2 + 1.2 * easeOutBack(k)), undefined, wait);
+      });
+    }
+  }
 
-    this.mergeQuays(board.ports.flatMap((p) => this.buildPort(board, p.id)));
+  /** Ce qui reste à construire, dans l'ordre : un port ou une case à la fois. */
+  private todo: (() => void)[] = [];
+
+  /** Vrai tant que les terres ne sont pas toutes construites et montées ; `risen` : fin de la dernière montée. */
+  private rising = false;
+  private risen = 0;
+
+  /** Construit ce qui attend pendant `ms` millisecondes au plus, puis pose les pièces quand tout est là. */
+  private raise(ms: number) {
+    const from = performance.now();
+    do this.todo.shift()!();
+    while (this.todo.length && performance.now() - from < ms);
+    if (this.todo.length) return;
+    const left = this.risen - performance.now();
+    if (left > 0) this.tween(left, () => {}, () => this.land());
+    else this.land();
+  }
+
+  /** Les terres sont en place : on y pose les pièces. */
+  private land() {
+    if (this.todo.length || !this.view) return;
+    this.rising = false;
+    this.flueKey = this.weather = '';
+    this.bornAt = performance.now();
+    this.sync(this.view);
+  }
+
+  /** Construit une case à la place de celle qui s'y trouve, sans la bouger. */
+  private replace(id: number) {
+    const t = this.board!.tiles[id];
+    const old = this.tiles[id];
+    const obj = this.buildTile(id, t.terrain, t.number, t.pirates);
+    obj.group.position.copy(old.group.position);
+    this.ringOn(id, obj);
+    this.drop(old);
+    this.world.add(obj.group);
+    this.tiles[id] = obj;
+  }
+
+  /** Le contour d'une case à choisir passe sur celle qui la remplace. */
+  private ringOn(id: number, t: TileObj) {
+    for (const r of this.rings) if (r.id === id) t.lift.add(r.edge, r.ring);
   }
 
   /** Retire une case et libère ce qui n'appartient qu'à elle : son tapis peint et son décor assemblé. */
@@ -1384,16 +1454,8 @@ export class BoardView {
   /** Les modèles du décor arrivent après les cases : on les remplace sur place, même si elles montent encore de la mer. */
   private redecorate() {
     if (!this.board) return;
-    this.board.tiles.forEach((t, i) => {
-      if (t.terrain === 'sea' || !this.tiles[i]) return;
-      const old = this.tiles[i];
-      const obj = this.buildTile(t.id, t.terrain, t.number, t.pirates);
-      obj.group.position.copy(old.group.position);
-      this.drop(old);
-      this.world.add(obj.group);
-      this.tiles[i] = obj;
-    });
-    this.weather = '';
+    for (const t of this.board.tiles) if (t.terrain !== 'sea' && !this.tiles[t.id].awaited) this.todo.push(() => this.replace(t.id));
+    this.rising = this.todo.length > 0;
   }
 
   sync(view: GameView) {
@@ -1406,7 +1468,8 @@ export class BoardView {
     const board = view.board;
     const seen = new Set<string>();
 
-    const ready = this.models !== 'waiting';
+    // Les pièces attendent leurs modèles, et que les terres soient sorties de l'eau.
+    const ready = this.models !== 'waiting' && !this.rising;
     for (const [eid, owner] of Object.entries(ready ? view.roads : {})) {
       const e = board.edges[Number(eid)];
       const [ga, gb] = [this.roadGap(view, e.a), this.roadGap(view, e.b)];
@@ -1448,7 +1511,7 @@ export class BoardView {
     const rt = board.tiles[view.robber];
     // Au volcan, elle attend au pied de la pente.
     const foot = rt.volcano ? 0.62 : 0;
-    if (this.robberTile !== view.robber) {
+    if (!this.rising && this.robberTile !== view.robber) {
       const to = new THREE.Vector3(rt.x + (this.side ? foot : 0), ON_TOKEN, rt.y + (this.side ? 0 : foot));
       if (this.robberTile < 0 || !this.robber.visible) {
         this.robber.position.copy(to);
@@ -1471,6 +1534,7 @@ export class BoardView {
     const pt = view.pirate ?? null;
     if (pt === null) this.pirate.visible = false;
     else if (this.pirateTile !== pt) {
+      if (!this.pirate.children.length) this.buildPirate();
       const t = board.tiles[pt];
       const to = new THREE.Vector3(t.x, 0.0, t.y);
       if (!this.pirate.visible) {
@@ -2430,6 +2494,7 @@ export class BoardView {
   /** Une vue de l'île seule, sans l'interface, pour le hall. Rien tant que la vue est déplacée ou animée. */
   /** Pose tout de suite les pièces encore en l'air, pour ne pas attendre avant une prise de vue. */
   settle() {
+    if (this.todo.length) this.raise(Infinity);
     for (let i = 0; i < 20 && this.tweens.length; i++) {
       const list = this.tweens;
       this.tweens = [];
@@ -2441,7 +2506,7 @@ export class BoardView {
   }
 
   snapshot(): string | null {
-    if (this.moved || this.tweens.length || !this.board || this.models === 'waiting') return null;
+    if (this.moved || this.tweens.length || this.todo.length || !this.board || this.models === 'waiting') return null;
     const src = this.renderer.domElement;
     const { cx, cy } = this.free;
     // Rayon, en pixels, du plus petit hexagone (côté plat en haut) qui contient toutes les terres et les ports.
@@ -2508,7 +2573,6 @@ export class BoardView {
       this.boardKey = this.weather = '';
       this.sync(this.view);
       this.settle();
-      if (this.mode.kind === 'robber') this.ringTiles(this.mode.tiles, this.markColor);
     }
   }
 
@@ -2591,9 +2655,10 @@ export class BoardView {
     this.gauge(now);
     // Au repos : une image par seconde en affichage simple (un dessin de port peut arriver en retard),
     // 30 par seconde sur un téléphone, où la mer et les oiseaux n'en demandent pas plus, et 60 sur un écran 120 Hz.
-    const busy = this.tweens.length > 0 || now < this.busyUntil || !!this.down;
+    const busy = this.tweens.length > 0 || this.todo.length > 0 || now < this.busyUntil || !!this.down;
     if (!busy && now - this.lastDraw < (this.light ? 1000 : this.touch ? 30 : 10)) return;
     this.lastDraw = now;
+    if (this.todo.length) this.raise(10);
     const t = this.clock.getElapsedTime();
     const still = this.calm || this.light;
 
@@ -2687,6 +2752,7 @@ export class BoardView {
     for (const [where, ghost] of Object.entries(this.ghosts)) {
       ghost.visible = !!eyedTile && (eyedTile.terrain === 'sea') === (where === 'sea');
       if (!eyedTile || !ghost.visible) continue;
+      if (where === 'sea' && !ghost.children.length) ghost.add(ghostly(corsairMesh()));
       ghost.position.set(eyedTile.x, where === 'sea' ? 0 : ON_TOKEN + this.tiles[eyedTile.id].lift.position.y, eyedTile.y);
       if (where === 'land') ghost.rotation.y = facing;
     }

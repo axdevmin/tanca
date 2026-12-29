@@ -231,7 +231,8 @@ export function footprint(deco: THREE.BufferGeometry | null, floor: number, N = 
   for (let i = 0; i < p.count; i++) {
     const h = p.getY(i) - floor;
     if (h > 0.16) continue;
-    const [u, v] = [Math.floor((p.getX(i) / 2 + 0.5) * N), Math.floor((p.getZ(i) / 2 + 0.5) * N)];
+    const u = Math.floor((p.getX(i) / 2 + 0.5) * N);
+    const v = Math.floor((p.getZ(i) / 2 + 0.5) * N);
     if (u < 0 || v < 0 || u >= N || v >= N) continue;
     // Un objet plaqué au sol (pont, ruisseau) ne doit pas noircir toute sa surface.
     a[v * N + u] = Math.max(a[v * N + u], h < 0.012 ? 0.3 : 1 - h * 4.5);
@@ -250,7 +251,12 @@ export function footprint(deco: THREE.BufferGeometry | null, floor: number, N = 
   c.width = c.height = N;
   const g = c.getContext('2d')!;
   const img = g.createImageData(N, N);
-  for (let i = 0; i < N * N; i++) img.data.set([62, 38, 58, Math.min(1, a[i] * 1.25) * 118], i * 4);
+  for (let i = 0, o = 0; i < N * N; i++, o += 4) {
+    img.data[o] = 62;
+    img.data[o + 1] = 38;
+    img.data[o + 2] = 58;
+    img.data[o + 3] = Math.min(1, a[i] * 1.25) * 118;
+  }
   g.putImageData(img, 0, 0);
   return c;
 }

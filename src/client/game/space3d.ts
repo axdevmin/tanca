@@ -35,13 +35,33 @@ function hash(x: number, y: number, z: number) {
   const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return n - Math.floor(n);
 }
+/**
+ * Les huit coins des mailles déjà tirées : d'un point au suivant on reste presque toujours dans la même,
+ * et tirer un coin coûte bien plus que de le relire.
+ */
+const SLOTS = 1024;
+const cellAt = new Int32Array(SLOTS * 3).fill(0x7fffffff);
+const cellOf = new Float64Array(SLOTS * 8);
+const ease = (v: number) => v * v * (3 - 2 * v);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 function noise(x: number, y: number, z: number) {
-  const [i, j, k] = [Math.floor(x), Math.floor(y), Math.floor(z)];
-  const s = (v: number) => v * v * (3 - 2 * v);
-  const [u, v, w] = [s(x - i), s(y - j), s(z - k)];
-  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-  const face = (c: number) => mix(mix(hash(i, j, c), hash(i + 1, j, c), u), mix(hash(i, j + 1, c), hash(i + 1, j + 1, c), u), v);
-  return mix(face(k), face(k + 1), w);
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const k = Math.floor(z);
+  const slot = (Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791)) & (SLOTS - 1);
+  const at = slot * 3;
+  const o = slot * 8;
+  if (cellAt[at] !== i || cellAt[at + 1] !== j || cellAt[at + 2] !== k) {
+    cellAt[at] = i;
+    cellAt[at + 1] = j;
+    cellAt[at + 2] = k;
+    for (let c = 0; c < 8; c++) cellOf[o + c] = hash(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2));
+  }
+  const u = ease(x - i);
+  const v = ease(y - j);
+  const low = mix(mix(cellOf[o], cellOf[o + 1], u), mix(cellOf[o + 2], cellOf[o + 3], u), v);
+  const high = mix(mix(cellOf[o + 4], cellOf[o + 5], u), mix(cellOf[o + 6], cellOf[o + 7], u), v);
+  return mix(low, high, ease(z - k));
 }
 const fbm = (x: number, y: number, z: number, n = 4) => {
   let [sum, amp, f] = [0, 0.5, 1];
