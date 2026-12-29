@@ -104,4 +104,4 @@ Tanca est un logiciel libre, sous licence [GNU AGPL v3](LICENSE) (`AGPL-3.0-only
 - Qui distribue Tanca ou met en ligne une version modifiée doit en proposer le code source, sous la même licence.
 - L'auteur garde ses droits sur son propre code et peut aussi le proposer sous une autre licence.
 
-Le logo, les illustrations et tous les modèles 3D sont propres à Tanca : ils sont construits par le code du dépôt (`src/client/game/`, `scripts/`), sans image ni modèle extérieur. L'origine et la licence de chaque ressource sont dans [CREDITS.md](CREDITS.md).
+Le logo, les illustrations et tous les modèles 3D sont propres à Tanca : ils sont construits par le code du dépôt (`src/client/game/`, `scripts/`), sans image ni modèle extérieur. Les musiques et bruitages enregistrés sont en CC0 (domaine public). L'origine et la licence de chaque ressource sont dans [CREDITS.md](CREDITS.md).

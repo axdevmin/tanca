@@ -186,6 +186,14 @@ p { margin: 0; text-wrap: pretty; }
 .btn.cream:hover:not(:disabled) { background: var(--on-wood); }
 .btn.ghost, .btn.ghost:active:not(:disabled) { background: transparent; box-shadow: none; }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); }
+.btn.ghost.on:not(:disabled) { background: var(--pick-muted); color: var(--text); box-shadow: inset 0 0 0 2px var(--pick); }
+/* Réglage à deux états : le nom reste le même, l'interrupteur montre l'état. */
+.switch { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 5px 4px; border: 0; border-radius: 14px; background: transparent; color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.switch small { display: block; font-size: 14px; font-weight: 500; color: var(--text-2); }
+.switch > i { flex: none; width: 50px; height: 30px; border-radius: 15px; background: var(--button); box-shadow: inset 0 0 0 2px var(--text-3); position: relative; transition: background .18s, box-shadow .18s; }
+.switch > i::after { content: ''; position: absolute; top: 6px; left: 6px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-3); transition: translate .18s var(--ease), background .18s; }
+.switch[aria-checked=true] > i { background: var(--pick); box-shadow: none; }
+.switch[aria-checked=true] > i::after { translate: 20px; background: var(--surface); }
 .btn.danger:not(:disabled) { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1.5px currentColor; }
 .btn.danger:hover:not(:disabled) { background: var(--accent-muted); }
 .btn.sm { min-height: 40px; padding: 0 14px; font-size: 15px; }
@@ -851,7 +859,6 @@ dialog.modal h2 { font-size: 24px; }
   .feed .entry.big { background: var(--big); }
   .feed .got { background: var(--chip); }
 }
-@media (min-width: 351px) { .speaker-alt { display: none; } }
 /* Très étroit : l'image de Construire cède la place aux trois boutons. */
 @media (max-width: 350px) {
   .skies { gap: 5px; }
@@ -868,7 +875,6 @@ dialog.modal h2 { font-size: 24px; }
 @media (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
   .tools { flex-direction: column; }
   .g-top .speaker { display: none; }
-  .speaker-alt { display: inline-flex !important; }
   /* La colonne de droite a de la place : la dernière nouvelle y va, et l'île garde tout son côté. */
   .board-note { position: fixed; left: auto; right: 8px; width: 314px; max-width: none; }
   .board-dice { right: auto; left: 12px; }

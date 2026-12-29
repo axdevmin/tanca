@@ -660,6 +660,7 @@ if (clientDir) {
     }
   });
   app.use('/assets', express.static(path.join(clientDir, 'assets'), { index: false, maxAge: '1y', immutable: true }));
+  app.use('/sounds', express.static(path.join(clientDir, 'sounds'), { index: false, maxAge: '7d' }));
   app.use(express.static(clientDir, { index: false, maxAge: '1h' }));
   app.get(/^\/(?!api|socket\.io).*/, (_req, res) => res.sendFile(path.join(clientDir, 'index.html')));
 }

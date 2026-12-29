@@ -1,4 +1,8 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CLIPS, EFFECTS } from '../src/client/clips';
+import { MODES } from '../src/client/modes';
 import { cuesFor } from '../src/client/sound';
 
 describe('sons du plateau', () => {
@@ -14,5 +18,23 @@ describe('sons du plateau', () => {
     expect(cuesFor([{ type: 'win', player: 0 }], 0)[0].effect).toBe('win');
     expect(cuesFor([{ type: 'win', player: 1 }], 0)[0].effect).toBe('end');
     expect(cuesFor([{ type: 'win', player: 1 }], null)[0].effect).toBe('end');
+  });
+});
+
+describe('enregistrements', () => {
+  const file = (name: string) => `src/client/public/sounds/${name}.m4a`;
+
+  it('une musique par plateau, et la nature de chaque saison', () => {
+    for (const { key } of MODES) expect(existsSync(file(`music-${key}`))).toBe(true);
+    for (const f of ['sea', 'shore', 'rain', 'wind']) expect(existsSync(file(f))).toBe(true);
+  });
+
+  it('les repères des bruitages vont avec le fichier livré, sans se chevaucher', () => {
+    expect(EFFECTS).toContain(createHash('sha1').update(readFileSync(file('effects'))).digest('hex').slice(0, 8));
+    let end = 0;
+    for (const [at, length] of Object.values(CLIPS)) {
+      expect(at).toBeGreaterThanOrEqual(end);
+      end = at + length;
+    }
   });
 });

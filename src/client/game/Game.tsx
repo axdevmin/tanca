@@ -24,7 +24,7 @@ import { canAct, CK_COSTS, citiesOf, handLimit, knightMoves, knightPiecesLeft, k
 import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
 import { chooseDisplay, reportSlow, simpleDisplay } from '../display';
 import { keepShot } from '../shots';
-import { changesFor, cuesFor, enterGame, setSound, sing, soundOn } from '../sound';
+import { changesFor, cuesFor, enterGame, musicOn, setMusic, setSound, sing, soundOn } from '../sound';
 import { SpotCard, spotOrder } from './Spot';
 import { Journal } from './Journal';
 import { AbsenceDialog, useRecap } from './Absence';
@@ -50,6 +50,15 @@ interface Props {
 
 function afford(hand: ResMap | null, cost: Partial<ResMap>) {
   return !!hand && CARDS.every((r) => (hand[r] ?? 0) >= (cost[r] ?? 0));
+}
+
+/** Réglage activé ou non. */
+interface Switch {
+  icon: string;
+  label: string;
+  hint?: string;
+  on: boolean;
+  go: () => unknown;
 }
 
 export function Game({ room, payload, chat, chatReady, act: send, pause, say, connected }: Props) {
@@ -372,7 +381,12 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
     setSound(!sound);
     setSoundState(!sound);
   };
-  useEffect(() => enterGame(world), []);
+  const [music, setMusicState] = useState(musicOn);
+  const toggleMusic = () => {
+    setMusic(!music);
+    setMusicState(!music);
+  };
+  useEffect(() => enterGame(season.place, season.name), []);
   const heard = useRef(view);
   useEffect(() => {
     if (heard.current !== view) sing([...cuesFor(payload.events, me, calm), ...changesFor(heard.current, view)]);
@@ -682,9 +696,12 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
   const local = pushSupport() === 'no' && 'Notification' in window && Notification.permission === 'default';
   const bell = me !== null && view.phase !== 'ended' && (pushSupport() !== 'no' || local);
   const told = pushOn(room.id);
-  const looks = {
+  /** Réglages à deux états : le nom ne change pas, c'est l'interrupteur qui dit où on en est. */
+  const looks: Switch = {
     icon: 'leaf',
-    label: simple ? 'Affichage complet' : 'Affichage simple',
+    label: 'Affichage simple',
+    hint: 'Plus fluide, ménage la batterie',
+    on: simple,
     go: () => {
       chooseDisplay(!simple);
       boardView.current?.setLight(!simple);
@@ -692,27 +709,25 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
       notify(simple ? (space ? 'Affichage complet.' : 'Affichage complet : mer animée, oiseaux et fumée.') : 'Affichage simple : plus fluide, et la batterie dure plus longtemps.');
     },
   };
-  const speaker = { icon: sound ? 'sound' : 'soundOff', label: sound ? 'Couper le son' : 'Activer le son', go: toggleSound };
+  const speaker: Switch = { icon: sound ? 'sound' : 'soundOff', label: 'Son', on: sound, go: toggleSound };
+  const alerts: Switch = {
+    icon: told ? 'bell' : 'bellOff',
+    label: 'Me prévenir',
+    hint: 'Une notification quand c’est à toi',
+    on: told,
+    go: async () => {
+      // Sans push, l'onglet ouvert peut encore prévenir lui-même.
+      notify(local ? ((await Notification.requestPermission()) === 'granted' ? 'Notifications activées tant que l’onglet reste ouvert.' : 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.') : await togglePush(room));
+      setNow(Date.now());
+    },
+  };
+  const player: Switch = { icon: music ? 'music' : 'musicOff', label: 'Musique', on: music, go: toggleMusic };
+  const switches = [speaker, ...(sound ? [player] : []), ...(bell ? [alerts] : []), looks];
   const quick = [
-    speaker,
     ...(live && me !== null && view.phase !== 'ended' ? [{ icon: paused ? 'play' : 'pause', label: paused ? 'Reprendre' : 'Mettre en pause', go: togglePause }] : []),
     { icon: 'stats', label: 'Statistiques', go: () => (setDetails(false), setPanel(panel === 'stats' ? null : 'stats')) },
     { icon: 'rules', label: 'Aide et règles', go: () => setModal('rules') },
-    ...(bell
-      ? [
-          {
-            icon: told ? 'bellOff' : 'bell',
-            label: told ? 'Ne plus me prévenir' : 'Me prévenir',
-            go: async () => {
-              // Sans push, l'onglet ouvert peut encore prévenir lui-même.
-              notify(local ? ((await Notification.requestPermission()) === 'granted' ? 'Notifications activées tant que l’onglet reste ouvert.' : 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.') : await togglePush(room));
-              setNow(Date.now());
-            },
-          },
-        ]
-      : []),
     { icon: 'palette', label: 'Thème', go: () => setModal('theme') },
-    looks,
   ];
 
   return (
@@ -739,9 +754,14 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
               <Icon name={q.icon} />
             </button>
           ))}
+          {switches.map((s) => (
+            <button key={s.label} className={`btn ghost icon ${s.on ? 'on' : ''}`} onClick={() => void s.go()} aria-pressed={s.on} aria-label={s.label} title={`${s.label} : ${s.on ? 'activé' : 'désactivé'}`}>
+              <Icon name={s.icon} />
+            </button>
+          ))}
         </div>
         {/* Sur un téléphone très étroit, il n'est que dans le volet. */}
-        <button className="btn ghost icon narrow-only speaker" onClick={speaker.go} aria-label={speaker.label}>
+        <button className="btn ghost icon narrow-only speaker" onClick={() => void speaker.go()} aria-pressed={speaker.on} aria-label={speaker.label}>
           <Icon name={speaker.icon} />
         </button>
         <button ref={opener} className="btn ghost icon narrow-only" style={{ position: 'relative' }} onClick={() => show(unread ? 'chat' : 'crew')} aria-label="Joueurs, journal et discussion" aria-expanded={details}>
@@ -1103,8 +1123,18 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
         {view.ck && <BarbarianTrack view={view} />}
 
         <div className="side-section narrow-only quick">
+          {switches.map((s) => (
+            <button key={s.label} className="switch" role="switch" aria-checked={s.on} onClick={() => void s.go()}>
+              <Icon name={s.icon} />
+              <span className="grow">
+                {s.label}
+                {s.hint && <small>{s.hint}</small>}
+              </span>
+              <i aria-hidden="true" />
+            </button>
+          ))}
           {quick.map((q) => (
-            <button key={q.icon} className={`btn sm ${q === speaker ? 'speaker-alt' : ''}`} onClick={() => void q.go()}>
+            <button key={q.icon} className="btn sm" onClick={() => void q.go()}>
               <Icon name={q.icon} size={18} /> {q.label}
             </button>
           ))}

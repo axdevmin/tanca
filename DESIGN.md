@@ -11,6 +11,7 @@ Une île cosy par plateau, chacune à son moment de l'année, comme une illustra
 - La consigne vit sur le plateau (`board-call`) ; quand elle y est, l'en-tête ne la répète pas et donne le tour et le nom du salon. Il tient toujours sur deux lignes, sans changer de hauteur.
 - Fenêtres, menu Construire et panneaux montent du bas sur téléphone, flottent sur grand écran.
 - Un bouton désactivé dit pourquoi quand la raison n'est pas évidente (« Il manque 1 blé »).
+- Un réglage activé ou non garde toujours le même nom ; c'est l'interrupteur (`.switch`) qui montre l'état, ou un cadre bleu autour de l'icône sur ordinateur.
 - Texte : 14 px au minimum, contraste d'au moins 4,5:1. Cibles tactiles : 40 px au minimum.
 - La couleur ne parle jamais seule : une ressource a toujours son nom, un joueur aussi.
 
@@ -175,11 +176,18 @@ Le gagnant d'abord (« Tu as gagné ! »), une poignée de confettis à sa coule
 « Rejouer » est l'action principale, toujours visible même si la liste défile. Il ouvre un nouveau salon, « Nom (2) » : les bots y sont déjà, les autres joueurs y sont invités (fin de partie, bandeau jaune du hall, notification) et la partie ne démarre que quand tous ont repris leur place.
 
 ## Sons
-Tous fabriqués par `src/client/sound.ts` (aucun fichier audio, donc aucune licence). Au fond : la mer, quelques mouettes et un kalimba doux qui se tait régulièrement. Par-dessus : du bois pour les constructions et les dés, des notes de kalimba pour les gains (une par carte) et « à toi », du métal pour pièces et chevaliers, des sons graves pour la brume et les Barbares. Les coups des autres sont plus discrets. Coupé par défaut ; le haut-parleur de l'en-tête l'allume, et l'appareil s'en souvient.
+
+Trois couches, dans `src/client/sound.ts` :
+
+- **La musique du lieu** (`sounds/music-<plateau>.m4a`), très en retrait : un passage, quarante secondes de nature seule, puis elle reprend. Elle s'efface un instant derrière un grand moment (victoire, Barbares, éruption). Elle a son propre interrupteur.
+- **La nature de la saison** : vagues et averses au printemps, vagues et sternes l'été, vent dans l'herbe l'automne, mer sourde et vent grave l'hiver. Rien dans l'espace.
+- **Les bruitages** : bois, cartes, pièces et métal enregistrés. Les notes restent fabriquées par le code : gains (une par carte), « à toi », victoire. Les coups des autres sont plus discrets.
+
+Coupé par défaut, et rien ne se charge tant que c'est coupé ; l'appareil se souvient du choix. Un fichier absent ou pas encore arrivé est remplacé par sa version fabriquée. Un nouveau son doit être en CC0, noté dans [CREDITS.md](CREDITS.md) et passé par `scripts/sons.mjs`, qui égalise les volumes.
 
 ## Affichage simple
 
-Pour les téléphones qui peinent : même plateau, mêmes couleurs, mais la mer est une image fixe, sans oiseaux, nuages ni fumée, et rien n'est redessiné tant que rien ne bouge (une image par seconde au repos). Quand le plateau descend sous 25 images par seconde, la finesse baisse d'abord (de 2 à 1,5 point par pixel) ; si ça ne suffit pas, l'affichage simple s'active seul ; le bouton « Affichage simple / complet » du menu l'emporte toujours, et le choix est gardé par appareil (`src/client/display.ts`). Un nouveau décor animé doit s'éteindre dans `BoardView.setLight`.
+Pour les téléphones qui peinent : même plateau, mêmes couleurs, mais la mer est une image fixe, sans oiseaux, nuages ni fumée, et rien n'est redessiné tant que rien ne bouge (une image par seconde au repos). Quand le plateau descend sous 25 images par seconde, la finesse baisse d'abord (de 2 à 1,5 point par pixel) ; si ça ne suffit pas, l'affichage simple s'active seul ; l'interrupteur « Affichage simple » du menu l'emporte toujours, et le choix est gardé par appareil (`src/client/display.ts`). Un nouveau décor animé doit s'éteindre dans `BoardView.setLight`.
 
 ## Constellations
 
