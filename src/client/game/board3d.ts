@@ -1155,11 +1155,13 @@ export class BoardView {
     this.pieceKeys.forEach((o) => this.pieces.remove(o));
     this.pieceKeys.clear();
 
+    // Entrée en scène : les terres montent de la mer l'une après l'autre, en un peu plus d'une seconde quelle que soit la carte.
+    const step = Math.min(35, 650 / board.tiles.filter((t) => t.terrain !== 'sea').length);
+    let rank = 0;
     board.tiles.forEach((t, i) => {
       const obj = this.buildTile(t.id, t.terrain, t.number, t.pirates);
       obj.group.position.set(t.x, 0, t.y);
-      // Entrée en scène : les cases montent de la mer l'une après l'autre.
-      const delay = i * 35;
+      const delay = t.terrain === 'sea' ? 0 : rank++ * step;
       obj.group.position.y = -1.2;
       const tiles = this.tiles;
       this.tween(

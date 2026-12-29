@@ -1,11 +1,15 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="saisons">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f0f4f3" />
+    <meta name="theme-color" content="#f8f0e2" />
     <meta name="robots" content="noindex" />
     <title>Tanca</title>
+    <script>
+      // Avant le premier affichage : pas d’éclair clair pour qui a choisi un thème sombre.
+      try { document.documentElement.dataset.theme = localStorage.getItem('tanca.theme') || 'saisons'; } catch {}
+    </script>
     <link rel="icon" href="/favicon.png" type="image/png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

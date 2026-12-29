@@ -3,8 +3,8 @@ import { CARDS, PLAYER_COLORS, type GameView, type LogEntry } from '../../shared
 import { artOf, inCrossing, inEnergies, inHanami, inSpace, label } from '../skin';
 
 /** Couleur d'un nom sur fond clair : la teinte du joueur, assez foncée pour se lire. Le blanc se lit dans un cadre. */
-/** Couleurs des joueurs, foncées pour rester lisibles en texte sur le volet transparent. */
-const INK: Record<string, string> = { [PLAYER_COLORS[0]]: '#7429c2', [PLAYER_COLORS[1]]: '#0f56a6', [PLAYER_COLORS[3]]: '#b3192a', [PLAYER_COLORS[5]]: '#a82468' };
+/** Une encre par joueur, propre à chaque thème (`styles.css`) : foncée sur papier clair, claire sur fond sombre. */
+const INK: Record<string, string> = { [PLAYER_COLORS[0]]: 'var(--ink-violet)', [PLAYER_COLORS[1]]: 'var(--ink-blue)', [PLAYER_COLORS[3]]: 'var(--ink-red)', [PLAYER_COLORS[5]]: 'var(--ink-pink)', [PLAYER_COLORS[4]]: 'var(--ink-black)' };
 const WHITE = PLAYER_COLORS[2];
 
 const cards = () => Object.fromEntries(CARDS.map((c) => [label(c).toLowerCase(), c]));

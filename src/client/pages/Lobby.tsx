@@ -8,6 +8,7 @@ import { DEFAULT_SETTINGS, ModeField, RoomFields, settingsBody, type RoomSetting
 import { modeArt, modeName, modeOf } from '../modes';
 import { useLiveShots } from '../liveShots';
 import { pushOn, pushSupport, syncNewPush, togglePush, usePushChoices } from '../pwa';
+import { ThemeDialog } from '../themes';
 import { Icon, Logo, Modal, Toast, Version, Wordmark } from '../ui';
 
 export function Lobby() {
@@ -18,6 +19,7 @@ export function Lobby() {
   const [joining, setJoining] = useState<RoomSummary | null>(null);
   const [admin, setAdmin] = useState<{ room: RoomSummary; removing?: boolean } | null>(null);
   const [toast, setToast] = useState('');
+  const [theming, setTheming] = useState(false);
   const mine = creds.allSeats();
   usePushChoices();
 
@@ -78,12 +80,18 @@ export function Lobby() {
           <Version />
         </div>
         <div className="row" style={{ gap: 4 }}>
+          <button className="btn ghost logout" onClick={() => setTheming(true)} aria-label="Thème" title="Thème">
+            <Icon name="palette" />
+            <span className="wide-only">Thème</span>
+          </button>
           <button className="btn ghost logout" onClick={() => api('POST', '/api/logout').then(() => location.reload())} aria-label="Se déconnecter" title="Se déconnecter">
             <Icon name="logout" />
             <span className="wide-only">Se déconnecter</span>
           </button>
         </div>
       </header>
+
+      {theming && <ThemeDialog onClose={() => setTheming(false)} />}
 
       {failed && (
         <div className="notice" role="alert">

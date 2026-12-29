@@ -9,6 +9,8 @@ import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
 import { BoardView, sourceOf, type Mode } from './board3d';
+import { moodOf } from './moods';
+import { paintBar, ThemeDialog } from '../themes';
 import { flightsOf, MAX_UPGRADE, shipsOf, shipyards, SPACE_COSTS, SPACE_LIMITS, spaceRange } from '../../shared/space';
 import { hanamiPoints, slopes, SPRING_HAND, TRACK_COST, trackOptions, tracksOf } from '../../shared/hanami';
 import { VolcanoBadge } from './hanami';
@@ -61,6 +63,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   const world = space ? 'space' : hanami ? 'hanami' : energy ? 'energies' : view.crossing ? 'crossing' : null;
   const crossing = view.crossing;
   setSkin(world);
+  const season = moodOf(view);
   useEffect(() => () => setSkin(null), []);
   const costs = costsOf(view);
   const me = view.me;
@@ -71,7 +74,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
 
   const [build, setBuild] = useState<BuildKind | null>(null);
   const [panel, setPanel] = useState<null | 'cards' | 'city' | 'stats'>(null);
-  const [modal, setModal] = useState<null | 'trade' | 'rules' | 'power' | 'convoy'>(null);
+  const [modal, setModal] = useState<null | 'trade' | 'rules' | 'power' | 'convoy' | 'theme'>(null);
   const [victims, setVictims] = useState<{ tile: number; list: number[] } | null>(null);
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
@@ -580,8 +583,8 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
   useEffect(() => {
     // La barre du téléphone suit l'en-tête.
     const meta = document.querySelector('meta[name="theme-color"]');
-    meta?.setAttribute('content', space ? '#1d1b47' : '#10748a');
-    return () => meta?.setAttribute('content', '#6b4127');
+    meta?.setAttribute('content', space ? '#1d1b47' : season.water[2]);
+    return paintBar;
   }, [myCall, view.paused]);
   const ckItems = view.ck && me !== null ? knightItems(view, me, hand, run, setPick) : [];
 
@@ -639,11 +642,12 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
           },
         ]
       : []),
+    { icon: 'palette', label: 'Thème', go: () => setModal('theme') },
     looks,
   ];
 
   return (
-    <div className={`game ${world ?? ''}`}>
+    <div className={`game ${world ?? ''}`} data-season={season.name} style={{ '--sea': season.water[2] } as CSSProperties}>
       <header className={`g-top ${mine ? 'mine' : ''}`}>
         <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour au hall">
           <Icon name="back" />
@@ -1024,6 +1028,7 @@ export function Game({ room, payload, chat, act: send, pause, say, connected }: 
         />
       )}
       {modal === 'trade' && <TradeDialog view={view} act={act} notify={notify} onClose={() => setModal(null)} defaultAuto={!live} />}
+      {modal === 'theme' && <ThemeDialog inGame onClose={() => setModal(null)} />}
       {modal === 'rules' && <GuideDialog mode={game.key} vp={room.vp} quick={room.board === 'small'} gentle={room.gentle} onClose={() => setModal(null)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
       {view.phase === 'ended' && result && <Victory view={view} onClose={() => setResult(false)} />}

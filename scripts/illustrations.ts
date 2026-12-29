@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { applyAction, createGame, viewFor } from '../src/shared/engine';
 import { Rng } from '../src/shared/board';
 import { botMove } from '../src/shared/bots';
-import type { GameState, ScenarioId, Tile } from '../src/shared/types';
+import { PLAYER_COLORS, type GameState, type ScenarioId, type Tile } from '../src/shared/types';
 import { BoardView } from '../src/client/game/board3d';
 import { shipMesh } from '../src/client/game/boats3d';
 import { knightMesh } from '../src/client/game/pawns3d';
@@ -300,7 +300,7 @@ function closeUp(view: BoardView) {
 }
 
 /** Une vraie partie de chaque mode, bien avancée, cadrée comme les vues de l'accueil. */
-async function drawModes() {
+async function drawModes(only?: string) {
   await ready();
   const box = document.createElement('div');
   const el = document.createElement('div');
@@ -309,8 +309,9 @@ async function drawModes() {
   box.append(el);
   document.body.append(box);
   const out: Record<string, string> = {};
-  const colors = ['#f58b35', '#3d8fe6', '#dc4a4a'];
+  const colors = [PLAYER_COLORS[0], PLAYER_COLORS[1], PLAYER_COLORS[3]];
   for (const [name, scenario] of [['base', null], ['ck', null], ['stars', 'stars'], ['hanami', 'hanami'], ['energies', 'energies'], ['crossing', 'crossing'], ['shores', 'shores'], ['fourIslands', 'fourIslands'], ['unknown', 'unknown']] as const) {
+    if (only && !only.split(',').includes(name)) continue;
     let s = createGame(colors.map((color, i) => ({ seat: i, name: `J${i}`, color })), 12, Date.now(), { scenario, ck: name === 'ck', vpToWin: 20 });
     const rng = new Rng(5);
     for (let n = 0; s.turnNumber < 42 && n < 4000; n++) {
@@ -440,7 +441,7 @@ async function drawGuides(only?: string) {
   box.append(el);
   document.body.append(box);
   const out: Record<string, string> = {};
-  const colors = ['#dc4a4a', '#3d8fe6', '#f58b35'];
+  const colors = [PLAYER_COLORS[3], PLAYER_COLORS[1], PLAYER_COLORS[0]];
   for (const [mode, { scenario, ck, scenes }] of Object.entries(GUIDE_SCENES).filter(([m]) => !only || only.split(',').includes(m))) {
     // Une même partie sert à plusieurs étapes ; on garde l'état de chaque début de tour.
     const games = new Map<string, GameState[]>();
