@@ -26,7 +26,7 @@ Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différ�
 - **Pause** des parties en direct : n'importe quel joueur assis met en pause ou relance ; le chrono et les bots s'arrêtent, le temps restant du tour est conservé.
 - **Pendant ton absence** : après plus de 10 minutes sans ouvrir la partie, un résumé montre ce qui a changé dans sa main, les points, ce qui nous concerne et les coups des autres.
 - Discussion par salon, journal de partie, statistiques de dés, notifications navigateur.
-- **La météo au choix** : soleil, neige, tropiques, pétales, pluie ou automne, sur tous les plateaux ; au hasard par défaut. Constellations garde sa nuit étoilée. Et **six thèmes d'interface** au choix, dont deux sombres.
+- **La météo au choix** : soleil, neige, tropiques, pétales, pluie ou automne, sur tous les plateaux, qui gardent chacun leur caractère (les pétales de Hanami volent même sous la neige) ; au hasard par défaut. Constellations garde sa nuit étoilée. Et **six thèmes d'interface** au choix, dont deux sombres.
 - **Rejouer** : à la fin, la même table repart avec les mêmes réglages ; chacun reprend sa place d'une touche, depuis la fin de partie ou le hall.
 - **Jouable au pouce ou au clavier** : viser un endroit montre ce qu'il rapporte avant de poser ; flèches, Entrée et Échap suffisent sans souris.
 

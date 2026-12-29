@@ -104,8 +104,8 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
   /** Un arbre de la saison ; les plus bas devant, pour ne rien cacher. */
   const tree = (x: number, z: number, s: number, kind = rng.next()) => {
     const ry = rng.next() * 6;
-    if (season === 'tropics' && kind < 0.55) return add(palmTree(rng.int(4)), WHITE, x, Y0, z, s * 1.05, s * (z > 0.3 ? 0.8 : 1.05), s * 1.05, ry);
-    const share = season === 'tropics' ? 0.7 : mood.trees.share;
+    if (kind < mood.palms) return add(palmTree(rng.int(4)), WHITE, x, Y0, z, s * 1.05, s * (z > 0.3 ? 0.8 : 1.05), s * 1.05, ry);
+    const share = season === 'tropics' ? 0.7 : mood.palms + (1 - mood.palms) * mood.trees.share;
     if (kind < share) return add(pineTree(rng.pick(mood.trees.pine)), WHITE, x, Y0, z, s, s, s, ry);
     return add(season === 'spring' ? cherryTree(rng.int(3)) : leafTree(rng.pick(mood.trees.leaf)), WHITE, x, Y0, z, s * 1.12, s * 1.12, s * 1.12, ry);
   };

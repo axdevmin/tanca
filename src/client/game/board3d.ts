@@ -538,7 +538,7 @@ export class BoardView {
   private veil = new Veil();
   private halos = new Halos();
   private puffs = new Clouds();
-  private air: Weather | null = null;
+  private air: Weather[] = [];
   /** Matière des décors de ce plateau : à nu, ou sous la neige. */
   private dress = BAKED;
   private seas!: { full: THREE.Material; light: THREE.Material };
@@ -677,7 +677,7 @@ export class BoardView {
     this.sun.shadow.map = null;
     this.plain();
     this.veil.mesh.visible = this.puffs.group.visible = !on;
-    if (this.air) this.air.points.visible = !on && !this.calm;
+    for (const a of this.air) a.points.visible = !on && !this.calm;
     this.lightLamps();
     if (this.space) return void (this.pace = { from: 0, last: 0, frames: 0, bad: 0 });
     this.clouds.visible = this.gulls.group.visible = this.smoke.points.visible = !on;
@@ -1016,10 +1016,13 @@ export class BoardView {
 
   /** Pollen, pétales, feuilles, flocons ou pluie : selon la saison, à la taille de la carte. */
   private setAir() {
-    this.air?.dispose();
-    this.air = new Weather(this.mood.air, this.gulls.span);
-    this.air.points.visible = !this.light && !this.calm;
-    this.scene.add(this.air.points);
+    for (const a of this.air) a.dispose();
+    const { air, also } = this.mood;
+    this.air = [new Weather(air, this.gulls.span), ...(also ? [new Weather(also, this.gulls.span, 0.6)] : [])];
+    for (const a of this.air) {
+      a.points.visible = !this.light && !this.calm;
+      this.scene.add(a.points);
+    }
   }
 
   /** Halos des fenêtres et des lanternes, sur les pièces comme dans le décor. */
@@ -2424,13 +2427,13 @@ export class BoardView {
     this.tween(1400, (k) => {
       const s = Math.sin(k * Math.PI);
       m.emissive.setRGB(s * 0.35, s * 0.28, s * 0.1);
-      t.liftTarget = s * 0.12;
+      t.liftTarget = this.calm ? 0 : s * 0.12;
     });
   }
 
   private bounceToken(id: number) {
     const tok = this.tiles[id]?.token;
-    if (!tok) return;
+    if (!tok || this.calm) return;
     this.tween(700, (k) => {
       tok.position.y = TOP + 0.08 + Math.sin(k * Math.PI) * 0.35;
       tok.rotation.y = k * Math.PI * 2;
@@ -2662,8 +2665,10 @@ export class BoardView {
     const t = this.clock.getElapsedTime();
     const still = this.calm || this.light;
 
-    // Interpolations en cours.
-    this.tweens = this.tweens.filter((tw) => {
+    // Interpolations en cours ; celles qu'une autre lance en finissant les rejoignent.
+    const running = this.tweens;
+    this.tweens = [];
+    const left = running.filter((tw) => {
       if (now < tw.t0) return true;
       const k = Math.min(1, (now - tw.t0) / tw.dur);
       tw.update(k);
@@ -2673,6 +2678,7 @@ export class BoardView {
       }
       return true;
     });
+    this.tweens = [...left, ...this.tweens];
 
     // Survol.
     const hit = this.down ? null : busy ? this.pick() : this.hovered;
@@ -2800,7 +2806,7 @@ export class BoardView {
     this.sizeTokens(px);
     this.smoke.update(t, unit * this.renderer.getPixelRatio());
     if (!still) {
-      this.air?.update(t, unit * this.renderer.getPixelRatio());
+      for (const a of this.air) a.update(t, unit * this.renderer.getPixelRatio());
       this.weeds?.update(t);
     }
     if (!this.light) this.halos.update(still ? 0 : t, unit * this.renderer.getPixelRatio());

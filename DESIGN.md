@@ -110,6 +110,7 @@ La météo se choisit à la création, sur image ; « Aléatoire » par défaut,
 
 - Une partie sans météo (commencée avant ce choix) garde celle de son mode, comme les images de l'accueil et de l'aide.
 - Un mode se reconnaît à ses modèles, pas à son temps : volcan et cerisiers de Hanami, tournesols et bourgs de la Traversée restent par tous les temps. Tout nouveau décor se vérifie sous les six.
+- Sous une autre météo que la sienne, un plateau garde aussi une part de ses teintes et le cadre de ses numéros (`Soul` dans `moods.ts`) : pétales, sable rosé et rizières vertes de Hanami, ocre et peupliers dorés de la Traversée, quais gris et vitrines d'Énergies, lagon et palmiers de l'Archipel, foyers allumés de Cités et Remparts. Le classique, lui, suit la météo seule.
 - La neige ne tient que sur les faîtes : jamais sur la couleur d'un joueur (`snowed` dans `pieces3d.ts`).
 - Les vignettes (`art/seasons/`) sont rendues par `drawSeasons()` dans `scripts/illustrations.ts`.
 

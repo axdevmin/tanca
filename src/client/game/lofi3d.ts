@@ -111,13 +111,14 @@ export class Weather {
   readonly points: THREE.Points;
   private uniforms = { uTime: { value: 0 }, uScale: { value: 1 } };
 
-  constructor(air: Air, span: { x: number; z: number; cx: number; cz: number }) {
+  /** `share` : part de la quantité habituelle, quand deux choses se partagent l'air. */
+  constructor(air: Air, span: { x: number; z: number; cx: number; cz: number }, share = 1) {
     const a = AIR[air];
-    const rng = new Rng(11);
+    const rng = new Rng(share === 1 ? 11 : 29);
     const [w, d] = [span.x + 1.6, span.z + 1.6];
     // Une grande carte en demande davantage, pour la même impression.
     const wide = THREE.MathUtils.clamp((w * d) / 32, 0.8, 2.4);
-    const count = Math.round(a.count * wide);
+    const count = Math.round(a.count * wide * share);
     // Vue de plus loin, une grande carte veut des flocons et des pétales un peu plus gros.
     const grow = a.kind === 4 ? 1 : THREE.MathUtils.clamp(Math.sqrt(wide), 1, 1.5);
     const pos = new Float32Array(count * 3);
