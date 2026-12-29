@@ -131,12 +131,14 @@ export function decorate(tile: Tile, add: Add, spots: Spots, side: boolean): boo
       for (const [x, z] of spots(13, 0.5, 0.76).filter(scene('sawmill', -0.34, -0.44, 1.15, 0.3))) {
         const s = (low(x, z) ? 0.62 : 0.92) + rng.next() * 0.34;
         const gold = rng.next() < 0.62;
-        add(gold ? leafTree(rng.pick(['#ffab12', '#ffc62b', '#f58a14'])) : pineTree(rng.pick(['#4d7a45', '#5c8748'])), WHITE, x, Y0, z, s, s * (gold ? 1.2 : 1), s, rng.next() * 6);
+        add(gold ? leafTree(rng.pick(['#f4a83a', '#f6c552', '#e9853a', '#dc6a38'])) : pineTree(rng.pick(['#4d7a45', '#5c8748'])), WHITE, x, Y0, z, s, s * (gold ? 1.2 : 1), s, rng.next() * 6);
       }
       return true;
     case 'fields':
       for (const [x, z] of spots(30, 0.43, 0.8).filter(scene('barn', -0.36, -0.47, 1.12, 0.35))) add(once('sunflower', sunflower), WHITE, x, Y0, z, 1.15, low(x, z) ? 0.8 : 1.25, 1.15, (side ? Math.PI / 2 : 0) + (rng.next() - 0.5) * 0.7);
       add(once('pump', pump), WHITE, side ? -0.5 : 0.42, Y0, side ? 0.36 : -0.48, 1.25);
+      // La récolte attend au coin du champ.
+      add(decor('pumpkins'), WHITE, side ? 0.5 : -0.34, Y0, side ? 0.34 : 0.56, 1.35, 1.35, 1.35, rng.next() * 6);
       return true;
     case 'hills': {
       const big: [number, number, number][] = side ? [[-0.5, -0.34, 1.1], [-0.52, 0.32, 0.86]] : [[-0.36, -0.48, 1.1], [0.36, -0.5, 0.86]];

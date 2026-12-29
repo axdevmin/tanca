@@ -279,6 +279,7 @@ export function paintGround(terrain: Terrain, id: number, pal: Ground, mood: Moo
 
   if (mood.snow && terrain !== 'fog') snowfall(b, mood.snow);
   if (mood.air === 'rain' && terrain !== 'fog') puddles(b, mood);
+  if (mood.air === 'leaves' && terrain !== 'fog') litter(b, terrain === 'forest' ? 130 : terrain === 'pasture' ? 60 : 26);
   if (shadow) {
     g.globalCompositeOperation = 'multiply';
     g.imageSmoothingQuality = 'high';
@@ -320,6 +321,12 @@ function puddles(b: Brush, mood: Mood) {
     g.stroke();
   }, 0.5, 0.84);
   g.globalAlpha = 1;
+}
+
+/** Feuilles mortes : poussées en petits tas au bord des cases. */
+function litter(b: Brush, n: number) {
+  const hues = ['#d9762e', '#e8a03a', '#b9502c', '#c98a3a'];
+  b.sow(n, (x, z, r) => b.dab(x, z, 0.015 + r() * 0.01, 0.009, r() * 3, hues[Math.floor(r() * hues.length)], 0.9), 0.4);
 }
 
 /** Neige : épaisse au bord des cases, en plaques ailleurs ; la teinte du terrain reste au milieu. */

@@ -178,11 +178,11 @@ const AUTUMN: Mood = {
   sky: '#ffeed8', bounce: '#d39a68', skyPower: 1.7,
   sun: '#ffd79c', sunPower: 2.85, sunAt: [-10, 9.5, 5],
   sand: '#f0d09a',
-  water: ['#e4ecd8', '#92cdc3', '#4fa2aa', '#397f93'],
+  water: ['#e4ede0', '#93cbd0', '#4c9cb6', '#37799c'],
   foam: '#fff8e4', drift: 'leaves', web: 0.3,
   birds: '#a87f5c', clouds: '#fff3de',
   veil: { shade: '#432c42', amount: 0.42, leak: '#ffc27a', glow: 0.22 },
-  air: 'leaves', lamps: 0.55, snow: 0,
+  air: 'leaves', lamps: 0.34, snow: 0,
   token: { rim: '#9a5f34', edge: '#6e4022', face: '#fdf0d2' },
   trees: { pine: ['#6d8a4a', '#7c944c', '#5e7d48'], leaf: ['#f0a52c', '#e8842a', '#f3c04a', '#d8622c'], share: 0.3 },
   ground: {

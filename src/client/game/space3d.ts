@@ -99,32 +99,33 @@ const kept = (key: string, make: () => THREE.CanvasTexture) => {
 
 const SKINS: Partial<Record<Terrain, () => Ink>> = {
   forest: () => {
-    const r = ramp([[0.3, '#1f7fa8'], [0.42, '#3fb6cf'], [0.445, '#f0dd9a'], [0.475, '#8ccf4e'], [0.6, '#57a43c'], [0.75, '#3b8037']]);
-    return (x, y, z) => [r(fbm(x * 2.1 + 3, y * 2.1, z * 2.1))];
+    const r = ramp([[0.3, '#4f9fb8'], [0.42, '#83cfd2'], [0.45, '#f6e6b8'], [0.485, '#a9d27c'], [0.6, '#7fb968'], [0.75, '#5e9c62']]);
+    return (x, y, z) => [r(fbm(x * 1.7 + 3, y * 1.7, z * 1.7, 3))];
   },
   pasture: () => {
-    const r = ramp([[0.25, '#1467ab'], [0.45, '#2b9fd8'], [0.57, '#5fd6e2'], [0.625, '#c9f5e4'], [0.64, '#f5e3a8'], [0.7, '#86c955']]);
-    return (x, y, z) => [r(fbm(x * 2.6 + 9, y * 2.6, z * 2.6))];
+    const r = ramp([[0.25, '#4a8fc4'], [0.45, '#6dbbe0'], [0.56, '#a2e2e4'], [0.615, '#dcf6e8'], [0.635, '#f8e9bf'], [0.7, '#a6d47c']]);
+    return (x, y, z) => [r(fbm(x * 2.1 + 9, y * 2.1, z * 2.1, 3))];
   },
   hills: () => {
-    const r = ramp([[0, '#b9501c'], [0.25, '#f0903a'], [0.42, '#ffcb82'], [0.55, '#e8772c'], [0.72, '#ffe0ab'], [0.86, '#d9632a'], [1, '#f6a552']]);
+    const r = ramp([[0, '#d98560'], [0.25, '#f2ab78'], [0.42, '#fbd9ab'], [0.55, '#eb9a72'], [0.72, '#ffe9c8'], [0.86, '#e08d6c'], [1, '#f7c08c']]);
     return (x, y, z) => {
-      const swirl = fbm(x * 2.4, y * 5, z * 2.4) - 0.5;
+      const swirl = fbm(x * 1.8, y * 3, z * 1.8, 3) - 0.5;
       // Grande tempête, comme un œil dans les bandes.
       const eye = Math.hypot(x - 0.55, (y - 0.2) * 1.9, z - 0.72);
-      const v = eye < 0.42 ? 0.5 + Math.sin(eye * 26) * 0.2 : 0.5 + 0.5 * Math.sin((y + swirl * 0.3) * 13);
+      const v = eye < 0.42 ? 0.5 + Math.sin(eye * 26) * 0.2 : 0.5 + 0.5 * Math.sin((y + swirl * 0.26) * 10);
       return [r(v)];
     };
   },
   fields: () => {
-    const r = ramp([[0.25, '#7a2f8f'], [0.42, '#b54bb0'], [0.55, '#e383cd'], [0.7, '#ffc3ea']]);
+    const r = ramp([[0.25, '#a274bd'], [0.42, '#c994cf'], [0.55, '#e8b6dc'], [0.7, '#fbdcec']]);
+    // De larges remous, comme de la glace à la framboise.
     return (x, y, z) => {
-      const vein = Math.abs(fbm(x * 3.2, y * 3.2, z * 3.2) - 0.5);
-      return [vein < 0.022 ? col('#ffe3fa') : r(fbm(x * 2 + 5, y * 2, z * 2))];
+      const turn = fbm(x * 1.4 + 5, y * 1.4, z * 1.4, 3);
+      return [r(0.48 + 0.2 * Math.sin((y * 1.6 + turn * 2.4 + x * 0.5) * 5.2) + (turn - 0.5) * 0.3)];
     };
   },
   mountains: () => {
-    const r = ramp([[0.25, '#5f6078'], [0.45, '#8b8ca0'], [0.6, '#aeb0c0'], [0.75, '#d0d2dc']]);
+    const r = ramp([[0.25, '#8d8aa8'], [0.45, '#aba8c2'], [0.6, '#c8c5d8'], [0.75, '#e2e0ec']]);
     const rng = new Rng(61);
     const holes = Array.from({ length: 26 }, () => {
       const [u, a] = [rng.next() * 2 - 1, rng.next() * 6.283];
@@ -132,19 +133,22 @@ const SKINS: Partial<Record<Terrain, () => Ink>> = {
       return [s * Math.cos(a), u, s * Math.sin(a), 0.07 + rng.next() * 0.15];
     });
     return (x, y, z) => {
-      const c = r(fbm(x * 2.7, y * 2.7, z * 2.7) + 0.02);
+      const c = r(fbm(x * 2, y * 2, z * 2, 3) + 0.02);
       for (const [a, b, d, k] of holes) {
         const e = Math.hypot(x - a, y - b, z - d) / k;
-        if (e < 1.12) return [c.multiplyScalar(e > 0.86 ? 1.22 : 0.58 + e * 0.3)];
+        if (e < 1.12) return [c.multiplyScalar(e > 0.88 ? 1.12 : 0.76 + THREE.MathUtils.smoothstep(e, 0.3, 0.88) * 0.16)];
       }
       return [c];
     };
   },
   gold: () => {
-    const r = ramp([[0.25, '#a65a12'], [0.42, '#e6a42a'], [0.56, '#ffd558'], [0.72, '#fff3b0']]);
+    const r = ramp([[0.25, '#d69a4c'], [0.42, '#efc068'], [0.56, '#fadd8c'], [0.72, '#fff3c8']]);
+    const lake = ramp([[0, '#7fd8c8'], [0.6, '#a9ecd8'], [1, '#fff6d8']]);
+    // Dunes dorées et petits lacs de menthe.
     return (x, y, z) => {
-      const vein = Math.abs(fbm(x * 2.8 + 4, y * 2.8, z * 2.8) - 0.5);
-      return [vein < 0.03 ? col('#7dfbe0') : r(fbm(x * 2.2, y * 2.2, z * 2.2))];
+      const pond = fbm(x * 2.3 + 4, y * 2.3, z * 2.3, 2);
+      if (pond > 0.66) return [lake(1 - Math.min(1, (pond - 0.66) * 22))];
+      return [r(fbm(x * 1.7, y * 1.7, z * 1.7, 3) + Math.sin((y + x * 0.4) * 17) * 0.028)];
     };
   },
 };
@@ -155,7 +159,7 @@ const cloudSkin = () => {
 
 const SPHERE = new THREE.SphereGeometry(PLANET_R, 36, 24);
 /** Air : liseré clair devant, lueur diffuse derrière. */
-const AIR: Record<string, string> = { forest: '#9dffc4', pasture: '#8fe6ff', hills: '#ffc27a', fields: '#ff9df0', mountains: '#c3ccff', gold: '#ffe27a', desert: '#ff8a5c' };
+const AIR: Record<string, string> = { forest: '#c8f2cf', pasture: '#bfe8f7', hills: '#ffd9ae', fields: '#f6c6ea', mountains: '#d8d6f7', gold: '#ffeab0', desert: '#ffb48c' };
 const airs = new Map<string, THREE.ShaderMaterial>();
 function air(t: Terrain, back: boolean) {
   const key = t + back;
@@ -165,8 +169,8 @@ function air(t: Terrain, back: boolean) {
       uniforms: { uColor: { value: col(AIR[t] ?? '#ffffff') } },
       vertexShader: 'varying vec3 vN; varying vec3 vV; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-p.xyz); gl_Position = projectionMatrix * p; }',
       fragmentShader: back
-        ? 'varying vec3 vN; varying vec3 vV; uniform vec3 uColor; void main() { float k = max(dot(-normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uColor, pow(k, 2.6) * 0.95);\n#include <colorspace_fragment>\n}'
-        : 'varying vec3 vN; varying vec3 vV; uniform vec3 uColor; void main() { float k = 1.0 - max(dot(normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uColor, pow(k, 2.4) * 0.8);\n#include <colorspace_fragment>\n}',
+        ? 'varying vec3 vN; varying vec3 vV; uniform vec3 uColor; void main() { float k = max(dot(-normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uColor, pow(k, 2.8) * 0.62);\n#include <colorspace_fragment>\n}'
+        : 'varying vec3 vN; varying vec3 vV; uniform vec3 uColor; void main() { float k = 1.0 - max(dot(normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uColor, pow(k, 2.6) * 0.6);\n#include <colorspace_fragment>\n}',
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -240,7 +244,7 @@ const prop = {
       const w = i ? 0.035 + rng.next() * 0.02 : 0.062;
       const a = (i / n) * 6.283;
       const g = turned([[0, 0], [w * 0.8, 0], [w, h * 0.7], [0, h]], 6);
-      k.add(g.toNonIndexed(), fade('#a63aa0', i % 2 ? '#ffd9f6' : '#ff9ee6', 0, h), i ? Math.cos(a) * 0.075 : 0, -0.02, i ? Math.sin(a) * 0.075 : 0, i ? Math.sin(a) * 0.5 : 0, 0, i ? -Math.cos(a) * 0.5 : 0);
+      k.add(g.toNonIndexed(), fade('#b878c6', i % 2 ? '#ffe9f7' : '#f9bfe6', 0, h), i ? Math.cos(a) * 0.075 : 0, -0.02, i ? Math.sin(a) * 0.075 : 0, i ? Math.sin(a) * 0.5 : 0, 0, i ? -Math.cos(a) * 0.5 : 0);
     }
     return k.merge();
   },
@@ -307,16 +311,16 @@ export function planetMesh(terrain: Terrain, id: number, ground: THREE.MeshStand
   };
   let glowing = 0;
   if (terrain === 'forest') {
-    const tree = (i: number) => (i % 4 === 3 ? leafTree(i % 8 === 3 ? '#e8a83e' : '#8ccf4e') : pineTree(i % 2 ? '#2f7a3c' : '#4c9a45'));
+    const tree = (i: number) => (i % 4 === 3 ? leafTree(i % 8 === 3 ? '#f0bd72' : '#a4d07a') : pineTree(i % 2 ? '#4a8a5c' : '#64a266'));
     spread(13, 0.82, 0.12, (a, d, i) => plant(k, tree(i), a, d, 0.5 + rng.next() * 0.16, i));
     spread(15, 1.12, 0.16, (a, d, i) => plant(k, i % 7 === 2 ? decor('hamlet') : tree(i + 1), a, d, i % 7 === 2 ? 0.62 : 0.55 + rng.next() * 0.2, -a + 1.57));
     spread(11, 1.45, 0.2, (a, d, i) => plant(k, tree(i), a, d, 0.46 + rng.next() * 0.14, i));
   } else if (terrain === 'mountains') {
-    spread(6, 0.86, 0.1, (a, d, i) => plant(k, mountain(i % 3), a, d, 0.36 + rng.next() * 0.1, i));
-    spread(9, 1.18, 0.14, (a, d, i) => (i % 3 === 1 ? plant(k, once('rig', prop.rig), a, d, 0.95, -a + 1.57) : plant(k, mountain(i % 3), a, d, 0.3 + rng.next() * 0.16, i)));
-    spread(6, 1.5, 0.12, (a, d, i) => plant(k, mountain((i + 1) % 3), a, d, 0.28 + rng.next() * 0.1, i));
+    spread(6, 0.86, 0.1, (a, d, i) => plant(k, peakOf(i % 3, '#8f8aae', '#f4f2fb'), a, d, 0.36 + rng.next() * 0.1, i));
+    spread(9, 1.18, 0.14, (a, d, i) => (i % 3 === 1 ? plant(k, once('rig', prop.rig), a, d, 0.95, -a + 1.57) : plant(k, peakOf(i % 3, '#8f8aae', '#f4f2fb'), a, d, 0.3 + rng.next() * 0.16, i)));
+    spread(6, 1.5, 0.12, (a, d, i) => plant(k, peakOf((i + 1) % 3, '#8f8aae', '#f4f2fb'), a, d, 0.28 + rng.next() * 0.1, i));
   } else if (terrain === 'fields') {
-    glowing = 0.42;
+    glowing = 0.26;
     for (const [n, d, s] of [[7, 0.84, 0.72], [9, 1.14, 0.95], [7, 1.45, 0.72]]) spread(n, d, 0.12, (a, dn, i) => plant(k, once(`gem${i % 4}`, () => prop.crystals(70 + (i % 4))), a, dn, s * (0.8 + rng.next() * 0.45), i));
   } else if (terrain === 'pasture') {
     spread(5, 0.98, 0.2, (a, d, i) => plant(k, i === 1 ? once('beacon', prop.beacon) : once('islet', prop.islet), a, d, 0.85 + rng.next() * 0.25, -a + 1.57));
@@ -324,11 +328,11 @@ export function planetMesh(terrain: Terrain, id: number, ground: THREE.MeshStand
   } else if (terrain === 'hills') {
     spread(4, 1.05, 0.2, (a, d) => plant(k, once('balloon', prop.balloon), a, d, 1, -a + 1.57, 0.09));
   } else if (terrain === 'gold') {
-    glowing = 0.3;
+    glowing = 0.2;
     spread(5, 0.98, 0.1, (a, d) => plant(k, once('relic', prop.relic), a, d, 0.85, 0));
-    spread(8, 1.3, 0.14, (a, d, i) => plant(k, mountainGold(i % 3), a, d, 0.36 + rng.next() * 0.1, i));
+    spread(8, 1.3, 0.14, (a, d, i) => plant(k, peakOf(i % 3, '#d3964a', '#fff3c2'), a, d, 0.36 + rng.next() * 0.1, i));
   }
-  const deco = new THREE.Mesh(k.merge(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: glowing ? 0.35 : 0.85, emissive: glowing ? (terrain === 'gold' ? '#c98118' : '#b8379c') : '#000000', emissiveIntensity: glowing }));
+  const deco = new THREE.Mesh(k.merge(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: glowing ? 0.35 : 0.85, emissive: glowing ? (terrain === 'gold' ? '#c08a3c' : '#a85a9c') : '#000000', emissiveIntensity: glowing }));
   deco.receiveShadow = true;
   g.add(mute(deco));
 
@@ -355,11 +359,11 @@ export function planetMesh(terrain: Terrain, id: number, ground: THREE.MeshStand
   g.add(rim, halo);
   return g;
 }
-const mountainGold = (i: number) =>
-  once(`peakGold${i}`, () => {
+const peakOf = (i: number, low: string, high: string) =>
+  once(`peak${low}${i}`, () => {
     const g = mountain(i).clone();
     const c = (g.getAttribute('color') as THREE.BufferAttribute).clone();
-    const to = [col('#b8741c'), col('#fff0a0')];
+    const to = [col(low), col(high)];
     const mix = new THREE.Color();
     for (let n = 0; n < c.count; n++) {
       mix.lerpColors(to[0], to[1], THREE.MathUtils.clamp(c.getY(n) * 1.4, 0, 1));
@@ -538,7 +542,7 @@ const gas = (seed: number) => {
 export function nebula(id: number) {
   const g = new THREE.Group();
   const rng = new Rng(900 + id);
-  const tints = [['#7a5cff', '#ff6fc4', '#ffb27a'], ['#4d7dff', '#a566ff', '#ff8ad8'], ['#38b6d9', '#6f6bff', '#d977ff']][id % 3];
+  const tints = [['#a48fe8', '#f3a5cf', '#ffd0a6'], ['#8fa9ee', '#bd9bea', '#f7b4da'], ['#86c9dc', '#9f9cec', '#dfa8ea']][id % 3];
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * 6.283 + rng.next() * 0.5;
     const r = i < 3 ? 0.2 : 0.62;
@@ -587,7 +591,7 @@ const GLSL_FBM = `
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-  float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.5; } return s; }`;
+  float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.46; } return s; }`;
 const SKY_SIZE = 66;
 /** Le ciel peint se prolonge en miroir, sans raccord, jusqu'à se fondre dans la nuit. */
 const SKY_REACH = 11;
@@ -603,18 +607,19 @@ function bakeSky(renderer: THREE.WebGLRenderer) {
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `varying vec2 vUv; ${GLSL_FBM}
         void main() {
-          vec2 p = (vUv - 0.5) * 9.0;
-          vec2 q = vec2(fbm(p * 0.7 + 1.7), fbm(p * 0.7 + 8.3));
-          float f = fbm(p * 0.8 + q * 2.6);
-          float g = fbm(p * 1.1 - q * 1.9 + 14.0);
-          float h = fbm(p * 0.45 + 31.0);
-          vec3 c = mix(vec3(0.010, 0.012, 0.062), vec3(0.030, 0.042, 0.165), h);
-          c = mix(c, vec3(0.115, 0.060, 0.420), smoothstep(0.42, 0.78, f) * 0.95);
-          c = mix(c, vec3(0.020, 0.230, 0.420), smoothstep(0.50, 0.80, g) * 0.85);
-          c += vec3(0.46, 0.075, 0.30) * pow(smoothstep(0.52, 0.86, f * 0.62 + q.x * 0.5), 1.6);
-          c += vec3(0.50, 0.21, 0.07) * pow(smoothstep(0.60, 0.88, f * 0.6 + q.y * 0.5), 2.2);
-          // Sillons sombres qui creusent les nuages.
-          c *= 1.0 - 0.55 * smoothstep(0.035, 0.0, abs(fbm(p * 1.5 + q * 2.0) - 0.5)) * smoothstep(0.4, 0.7, f);
+          vec2 p = (vUv - 0.5) * 7.0;
+          vec2 q = vec2(fbm(p * 0.55 + 1.7), fbm(p * 0.55 + 8.3));
+          float f = fbm(p * 0.6 + q * 1.7);
+          float g = fbm(p * 0.7 - q * 1.4 + 14.0);
+          float h = fbm(p * 0.4 + 31.0);
+          // De l'indigo à la prune, avec des nuages mauves, un peu de rose et de bleu canard.
+          vec3 c = mix(vec3(0.022, 0.022, 0.092), vec3(0.052, 0.044, 0.165), smoothstep(0.3, 0.7, h));
+          c = mix(c, vec3(0.135, 0.085, 0.300), smoothstep(0.36, 0.68, f) * 0.95);
+          c = mix(c, vec3(0.040, 0.160, 0.270), smoothstep(0.46, 0.72, g) * 0.75);
+          c += vec3(0.300, 0.105, 0.190) * pow(smoothstep(0.46, 0.76, f * 0.62 + q.x * 0.5), 1.5);
+          c += vec3(0.300, 0.165, 0.090) * pow(smoothstep(0.54, 0.82, f * 0.6 + q.y * 0.5), 2.0);
+          // Les nuages se posent en couches, bord clair en haut.
+          c *= 0.94 + 0.12 * smoothstep(0.02, 0.0, abs(fract(f * 5.0) - 0.5) - 0.46);
           gl_FragColor = vec4(sqrt(clamp(c, 0.0, 1.0)), 1.0);
         }`,
       depthTest: false,
@@ -677,7 +682,7 @@ export function heavens(renderer: THREE.WebGLRenderer) {
   const rng = new Rng(77);
   const n = 1500;
   const [pos, look, tint] = [new Float32Array(n * 3), new Float32Array(n * 2), new Float32Array(n * 3)];
-  const hues = ['#ffffff', '#cfe0ff', '#ffe6b8', '#ffc9e6', '#b9fff2'].map(col);
+  const hues = ['#fff8ea', '#dfe6ff', '#ffe6bf', '#ffd6e4', '#fff1cf'].map(col);
   for (let i = 0; i < n; i++) {
     const big = i % 24 === 0;
     pos.set([(rng.next() - 0.5) * STAR_FIELD, -5.6 + rng.next() * 3.6, (rng.next() - 0.5) * STAR_FIELD], i * 3);
@@ -725,7 +730,7 @@ export function heavens(renderer: THREE.WebGLRenderer) {
     group.add(holder);
   }
   for (const [x, z, r, t] of [[14.5, -10.5, 2.9, 'pasture'], [-15, 5, 1.6, 'fields']] as [number, number, number, Terrain][]) {
-    const moon = new THREE.Mesh(SPHERE, new THREE.MeshStandardMaterial({ map: kept(t, () => paintBall(SKINS[t]!())), color: '#565a9c', roughness: 1 }));
+    const moon = new THREE.Mesh(SPHERE, new THREE.MeshStandardMaterial({ map: kept(t, () => paintBall(SKINS[t]!())), color: '#7f7fb8', roughness: 1 }));
     moon.position.set(x, -4.2 - r * 0.4, z);
     moon.scale.setScalar(r / PLANET_R);
     const h = new THREE.Mesh(SPHERE, air(t, true));
@@ -848,10 +853,10 @@ export function asteroids(spots: { x: number; y: number }[], y: number) {
 /** Étoile mourante, au centre de la carte. */
 export function deadStar() {
   const g = new THREE.Group();
-  const r = ramp([[0.3, '#7a1420'], [0.45, '#e2502a'], [0.6, '#ffb04a'], [0.75, '#fff0b8']]);
-  const ball = new THREE.Mesh(SPHERE, new THREE.MeshBasicMaterial({ map: kept('star', () => paintBall((x, y, z) => [r(fbm(x * 3 + fbm(x * 2, y * 2, z * 2) * 2, y * 3, z * 3))], 256)) }));
+  const r = ramp([[0.3, '#e07a52'], [0.45, '#f5a463'], [0.6, '#ffcf86'], [0.75, '#fff0c4']]);
+  const ball = new THREE.Mesh(SPHERE, new THREE.MeshBasicMaterial({ map: kept('star', () => paintBall((x, y, z) => [r(fbm(x * 1.9 + fbm(x * 1.5, y * 1.5, z * 1.5, 3) * 1.6, y * 1.9, z * 1.9, 3))], 256)) }));
   ball.scale.setScalar(0.62);
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow('halo', '#ff7a3c'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow('halo', '#ffb070'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.75 }));
   halo.scale.setScalar(3);
   g.add(halo, ball);
   g.traverse((o) => void mute(o));
