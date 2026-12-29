@@ -133,6 +133,11 @@ async function subscribe(roomId: string): Promise<boolean> {
   }
 }
 
+/** Une partie rejouée garde le choix de la précédente : coupées, elles le restent. */
+export function followPush(from: string, to: string) {
+  if (choices()[from] === false && choices()[to] === undefined) choose(to, false);
+}
+
 /** Si l'autorisation est déjà donnée, (ré)enregistre l'abonnement pour ce salon, sans rien demander. */
 export async function syncPush(roomId: string): Promise<boolean> {
   if (pushSupport() !== 'ok' || !granted() || choices()[roomId] === false) return false;

@@ -5,6 +5,7 @@ import { costsOf, movableShips, robberSpots, robberVictims, sheltered, startsWit
 import { isLand, isSea } from '../../shared/scenarios';
 import { de, CARDS, RESOURCES, rollChance, TERRAIN_RESOURCE, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, listRooms, navigate, remaining, turnLabel } from '../api';
+import { listNames, REMATCH_LABEL, REMATCH_SHORT, rematchState, replay } from '../rematch';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { Art, Cost, Icon, Logo, Modal, Toast, useCloseWatcher } from '../ui';
 import { RecoverSeat, ShareButton } from '../pages/Room';
@@ -617,6 +618,11 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
   useCloseWatcher(!!panel, () => setPanel(null));
   const [absence, closeAbsence] = useRecap(room.id, view, me);
   const [result, setResult] = useState(true);
+  const [reopening, setReopening] = useState(false);
+  const again = () => {
+    setReopening(true);
+    replay(room).catch((e: Error) => (setReopening(false), notify(e.message, true)));
+  };
   const [tab, setTab] = useState<SideTab>('crew');
   const show = (t: SideTab) => (setTab(t), setDetails(true));
   /** Messages des autres pas encore lus, même arrivés pendant une absence. */
@@ -932,9 +938,16 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
         )}
         <div className="hand-actions" hidden={!!aim || canCancel || view.pending?.kind === 'placeKnight'}>
           {view.phase === 'ended' && !result && (
-            <button className="btn primary lg" onClick={() => setResult(true)}>
-              Voir le résultat
-            </button>
+            <>
+              <button className={`btn lg ${me === null ? 'primary' : ''}`} onClick={() => setResult(true)}>
+                {me === null ? 'Voir le résultat' : 'Résultat'}
+              </button>
+              {me !== null && (
+                <button className="btn primary lg" disabled={reopening} onClick={again}>
+                  {REMATCH_SHORT[rematchState(room)]}
+                </button>
+              )}
+            </>
           )}
           {next && !myCall && view.phase !== 'ended' && (
             <button className="btn lg next-game" onClick={() => navigate(`/r/${next.id}`)}>
@@ -1120,7 +1133,7 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
       {modal === 'theme' && <ThemeDialog inGame onClose={() => setModal(null)} />}
       {modal === 'rules' && <GuideDialog mode={game.key} vp={room.vp} quick={room.board === 'small'} gentle={room.gentle} onClose={() => setModal(null)} />}
       {recover !== null && <RecoverSeat roomId={room.id} seat={recover} onClose={() => setRecover(null)} onDone={() => location.reload()} />}
-      {view.phase === 'ended' && result && <Victory view={view} onClose={() => setResult(false)} />}
+      {view.phase === 'ended' && result && <Victory view={view} room={room} busy={reopening} onReplay={again} onClose={() => setResult(false)} />}
       {/* Une réponse attendue tout de suite passe avant le résumé. */}
       {absence && !request && goldNeed === undefined && discardNeed === undefined && view.phase !== 'ended' && <AbsenceDialog view={view} recap={absence} myCall={myCall} onClose={closeAbsence} />}
       {toast && <Toast key={toast.text} text={toast.text} err={toast.err} />}
@@ -1353,13 +1366,23 @@ function Confetti({ color }: { color: string }) {
   );
 }
 
-function Victory({ view, onClose }: { view: GameView; onClose: () => void }) {
+function Victory({ view, room, busy, onReplay, onClose }: { view: GameView; room: RoomSummary; busy: boolean; onReplay: () => void; onClose: () => void }) {
+  const rematch = rematchState(room);
+  const others = room.next?.names ?? [];
+  const note = {
+    none: 'Même table, mêmes réglages, nouvelle île.',
+    invited: others.length ? `${listNames(others)} ${others.length > 1 ? 'veulent' : 'veut'} rejouer avec toi.` : 'La table est relancée.',
+    seated: 'Ta place est prise dans la nouvelle partie.',
+    missed: 'La nouvelle partie a commencé sans toi.',
+  }[rematch];
   const ranking = view.players.map((p, i) => ({ ...p, i })).sort((a, b) => Number(b.i === view.winner) - Number(a.i === view.winner) || b.points - a.points);
   return (
     <Modal onClose={onClose}>
       <Confetti color={view.players[view.winner!].color} />
       <div className="col winner" style={{ gap: 14 }}>
-        <Logo size={96} />
+        <span className="logo-end">
+          <Logo size={96} />
+        </span>
         <h2 className="crown">{view.winner === view.me ? 'Tu as gagné !' : `${view.players[view.winner!].name} gagne`}</h2>
         <div className="muted">En {view.turnNumber} tours{view.me !== null && view.winner !== view.me ? `, et tu finis ${rank(ranking.findIndex((p) => p.i === view.me) + 1)}` : ''}.</div>
         <ol className="podium">
@@ -1380,12 +1403,24 @@ function Victory({ view, onClose }: { view: GameView; onClose: () => void }) {
             );
           })}
         </ol>
-        <button className="btn primary lg block" onClick={() => navigate('/')}>
-          Retour au hall
-        </button>
-        <button className="btn ghost block" onClick={onClose}>
-          Regarder le plateau
-        </button>
+        {view.me !== null && (
+          <div className="replay">
+            <button className="btn primary lg block" disabled={busy} onClick={onReplay}>
+              {REMATCH_LABEL[rematch]}
+            </button>
+            <p className="muted" role="status">
+              {note}
+            </p>
+          </div>
+        )}
+        <div className="after">
+          <button className={`btn ${view.me === null ? 'primary' : ''}`} onClick={() => navigate('/')}>
+            Retour au hall
+          </button>
+          <button className="btn" onClick={onClose}>
+            Regarder le plateau
+          </button>
+        </div>
       </div>
     </Modal>
   );

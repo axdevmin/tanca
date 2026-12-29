@@ -4,7 +4,9 @@
 import * as THREE from 'three';
 import { Rng } from '../../shared/board';
 import type { Tile } from '../../shared/types';
-import { decor, fade, leafTree, pineTree, turned } from './decor3d';
+import { decor, fade, leafTree, palmTree, pineTree, turned } from './decor3d';
+import { cherryTree } from './hanami3d';
+import type { Mood } from './moods';
 import { modelShape, modelsReady } from './models3d';
 import { box, Kit, lightness, modelMesh, shade } from './pieces3d';
 
@@ -70,7 +72,7 @@ function pump() {
 }
 
 /** Bourg : une place, une tour d'horloge et des maisons à façade haute, étals devant. */
-function town() {
+function town(leaves: string) {
   const k = new Kit();
   k.add(turned([[0.6, 0], [0.58, 0.018], [0, 0.02]], 24, (a) => [1 + Math.sin(a * 4) * 0.03, 0]), '#dcbf90', 0, 0, 0.02);
   // Tour d'horloge.
@@ -97,7 +99,7 @@ function town() {
     for (const p of [-0.06, 0.06]) h.glow(box(0.036, 0.036, 0.01, 0.003), GLOW, p, 0.066, 0.077);
     k.include(h.merge().scale(1.3, 1.3, 1.3).rotateY(ry).translate(x, 0.015, z));
   }
-  for (const [x, z, s] of [[-0.18, -0.52, 0.8], [0.2, -0.54, 0.95], [0.62, 0.3, 0.55]]) k.include(leafTree('#ffb01f').clone().scale(s, s, s).translate(x, 0, z));
+  for (const [x, z, s] of [[-0.18, -0.52, 0.8], [0.2, -0.54, 0.95], [0.62, 0.3, 0.55]]) k.include(leafTree(leaves).clone().scale(s, s, s).translate(x, 0, z));
   // Étal rayé et marchandises.
   for (let i = 0; i < 5; i++) k.add(box(0.042, 0.01, 0.13, 0.003), i % 2 ? '#fff6e4' : '#d5533f', -0.2 + i * 0.04, 0.142, 0.4, 0.24);
   for (const x of [-0.21, -0.03]) for (const z of [0.35, 0.45]) k.add(new THREE.CylinderGeometry(0.005, 0.005, 0.13, 5), TIMBER, x, 0.07, z);
@@ -106,18 +108,20 @@ function town() {
   return k.merge();
 }
 
-export const townMesh = () => modelMesh(once('town', town), false);
+const townShape = (leaves = '#ffb01f') => once(`town${leaves}`, () => town(leaves));
+export const townMesh = () => modelMesh(townShape(), false);
 
 type Add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number, sx?: number, sy?: number, sz?: number, ry?: number) => THREE.Mesh;
 type Spots = (n: number, rMin?: number, rMax?: number) => [number, number][];
 
 /** Vrai si la case a reçu son décor ; les autres gardent celui du jeu classique. */
-export function decorate(tile: Tile, add: Add, spots: Spots, side: boolean): boolean {
+export function decorate(tile: Tile, add: Add, spots: Spots, side: boolean, mood: Mood): boolean {
+  const autumn = mood.name === 'autumn';
   const rng = new Rng(900 + tile.id * 41);
   // Le devant de la case, là où le décor cacherait le numéro.
   const low = (x: number, z: number) => (side ? x : z) > 0.3;
   if (tile.town) {
-    add(once('town', town), WHITE, 0, Y0 - 0.004, 0, 1.12, 1.12, 1.12, side ? Math.PI / 2 : 0);
+    add(townShape(autumn ? undefined : mood.trees.leaf[0]), WHITE, 0, Y0 - 0.004, 0, 1.12, 1.12, 1.12, side ? Math.PI / 2 : 0);
     return true;
   }
   // La scène du terrain, au fond de la case et tournée vers le joueur : scierie, grange, mine.
@@ -130,8 +134,10 @@ export function decorate(tile: Tile, add: Add, spots: Spots, side: boolean): boo
     case 'forest':
       for (const [x, z] of spots(13, 0.5, 0.76).filter(scene('sawmill', -0.34, -0.44, 1.15, 0.3))) {
         const s = (low(x, z) ? 0.62 : 0.92) + rng.next() * 0.34;
-        const gold = rng.next() < 0.62;
-        add(gold ? leafTree(rng.pick(['#f4a83a', '#f6c552', '#e9853a', '#dc6a38'])) : pineTree(rng.pick(['#4d7a45', '#5c8748'])), WHITE, x, Y0, z, s, s * (gold ? 1.2 : 1), s, rng.next() * 6);
+        const gold = rng.next() < (autumn ? 0.62 : 1 - mood.trees.share);
+        const pine = () => pineTree(rng.pick(autumn ? ['#4d7a45', '#5c8748'] : mood.trees.pine));
+        const leafy = () => (autumn ? leafTree(rng.pick(['#f4a83a', '#f6c552', '#e9853a', '#dc6a38'])) : mood.name === 'spring' ? cherryTree(rng.int(3)) : mood.name === 'tropics' ? palmTree(rng.int(4)) : leafTree(rng.pick(mood.trees.leaf)));
+        add(gold ? leafy() : pine(), WHITE, x, Y0, z, s, s * (gold ? 1.2 : 1), s, rng.next() * 6);
       }
       return true;
     case 'fields':

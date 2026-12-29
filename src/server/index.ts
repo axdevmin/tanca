@@ -12,10 +12,12 @@ import { Store, type RoomRow } from './db';
 import { hashPassword, hmac, loadSecret, newToken, parseCookies, RateLimiter, safeEqual, sha256, verifyPassword } from './security';
 import { actionSchema, claimSchema, createRoomSchema, editPlayingSchema, editWaitingSchema, passwordSchema, pushEndpointSchema, pushSubSchema } from './schemas';
 import { endpointAllowed, Push } from './push';
+import { joinRematch, openRematch, rematchOf } from './rematch';
 import { remindAt, reminderText, tradeNotices } from './notices';
 import { applyAction, autoPlay, createGame, GameError, publicPoints, setPaused, totalPoints, viewFor, waitingOn } from '../shared/engine';
 import { BOT_MAX_ACTIONS_PER_TURN, botDelay, botMove, type BotLevel } from '../shared/bots';
 import { Rng } from '../shared/board';
+import { seasonFor } from '../shared/seasons';
 import { PLAYER_COLORS, type GameEvent, type GameState } from '../shared/types';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient } from '../shared/api';
 
@@ -85,6 +87,7 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
   if (!room) return null;
   const state = loadState(room);
   const online = onlineSeats(roomId);
+  const next = room.status === 'ended' ? rematchOf(store, room) : undefined;
   return {
     id: room.id,
     name: room.name,
@@ -97,6 +100,7 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     scenario: room.scenario ?? null,
     ck: !!room.ck,
     gentle: !!room.gentle,
+    season: room.season,
     locked: !!room.password_hash,
     seats: store.seats(roomId).map((s) => ({
       idx: s.idx,
@@ -115,6 +119,8 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     paused: !!state?.paused,
     deadline: state && state.phase !== 'ended' ? state.deadline : null,
     mySeat,
+    next: next ? { id: next.id, status: next.status, names: store.seats(next.id).flatMap((s) => (s.name && !s.bot ? [s.name] : [])) } : null,
+    rematch: store.previousRoom(roomId) !== null,
   };
 }
 
@@ -128,7 +134,7 @@ function maybeStart(roomId: string) {
     seats.map((s) => ({ seat: s.idx, name: s.name!, color: s.color })),
     randomInt(2 ** 31),
     now,
-    { turnMs: room.turn_seconds * 1000, board: room.board, vpToWin: room.vp, dice: room.dice, scenario: room.scenario ?? null, ck: !!room.ck, gentle: !!room.gentle },
+    { turnMs: room.turn_seconds * 1000, board: room.board, vpToWin: room.vp, dice: room.dice, scenario: room.scenario ?? null, ck: !!room.ck, gentle: !!room.gentle, season: seasonFor(room.season, room.scenario ?? null, randomInt(2 ** 31)) },
   );
   cache.set(roomId, state);
   store.saveState(roomId, state, 'playing');
@@ -373,11 +379,13 @@ app.get('/api/rooms', (_req, res) => {
 /** Message d'un réglage refusé : les nôtres sont en français, ceux de zod restent génériques. */
 const issue = (e: { issues: { code: string; message: string }[] }) => e.issues.find((i) => i.code === 'custom')?.message ?? 'Champs invalides.';
 
+const newRoomId = () => newToken().slice(0, 10).replace(/[-_]/g, 'x');
+
 app.post('/api/rooms', (req, res) => {
   if (!roomLimiter.allow(`create:${req.ip}`)) return void res.status(429).json({ error: 'Trop de salons créés, patiente un peu.' });
   const body = createRoomSchema.safeParse(req.body);
   if (!body.success) return void res.status(400).json({ error: issue(body.error) });
-  const id = newToken().slice(0, 10).replace(/[-_]/g, 'x');
+  const id = newRoomId();
   const now = Date.now();
   const d = body.data;
   const owner = newToken();
@@ -397,6 +405,7 @@ app.post('/api/rooms', (req, res) => {
       scenario: d.scenario,
       ck: d.ck ? 1 : 0,
       gentle: d.gentle ? 1 : 0,
+      season: d.season,
       created_at: now,
     },
     PLAYER_COLORS,
@@ -472,8 +481,8 @@ app.post('/api/rooms/:id/seats/:idx/claim', (req, res) => {
   const token = newToken();
   if (!store.claimSeat(w.room.id, idx, body.data.name, sha256(token))) return void res.status(409).json({ error: 'Ce siège vient d’être pris.' });
   res.json({ token, seat: idx });
-  pushRoom(w.room.id);
   maybeStart(w.room.id);
+  pushTable(w.room.id);
   io.emit('lobby');
 });
 
@@ -516,7 +525,31 @@ app.post('/api/rooms/:id/leave', (req, res) => {
   store.removeSeatPush(w.room.id, w.seat);
   store.releaseSeat(w.room.id, w.seat);
   res.json({ ok: true });
-  pushRoom(w.room.id);
+  pushTable(w.room.id);
+  io.emit('lobby');
+});
+
+/** « Rejouer » : ouvre la partie suivante si personne ne l'a fait, et y rassied le joueur. */
+app.post('/api/rooms/:id/rematch', (req, res) => {
+  const w = who(req);
+  if (!w || w.seat === null) return void res.status(403).json({ error: 'Seuls les joueurs de cette partie peuvent la relancer.' });
+  if (w.room.status !== 'ended') return void res.status(409).json({ error: 'La partie n’est pas finie.' });
+  const was = store.seats(w.room.id).find((s) => s.idx === w.seat)!;
+  let next = rematchOf(store, w.room);
+  let owner: string | undefined;
+  if (!next) {
+    if (!roomLimiter.allow(`create:${req.ip}`)) return void res.status(429).json({ error: 'Trop de salons créés, patiente un peu.' });
+    owner = newToken();
+    next = openRematch(store, w.room, newRoomId(), sha256(owner), Date.now());
+    // La notification ramène à la fin de partie, où une seule touche suffit pour se rasseoir.
+    const s = loadState(w.room);
+    s?.players.forEach((p, i) => p.seat !== was.idx && tell(w.room, s, i, `${was.name} veut rejouer : ta place t’attend.`));
+  }
+  const token = hmac(SECRET, `rematch:${next.id}:${was.idx}`);
+  const seat = joinRematch(store, next, was, token);
+  res.json({ id: next.id, access: roomAccess(next), owner, ...(seat === null ? {} : { seat, token, name: was.name }) });
+  maybeStart(next.id);
+  pushTable(next.id);
   io.emit('lobby');
 });
 
@@ -544,6 +577,7 @@ app.patch('/api/rooms/:id', (req, res) => {
       scenario: d.scenario,
       ck: d.ck ? 1 : 0,
       gentle: d.gentle ? 1 : 0,
+      season: d.season,
       seats_count: d.seats.length,
       ...(d.newPassword === undefined ? {} : { password_hash: d.newPassword ? hashPassword(d.newPassword) : '' }),
     });
@@ -570,8 +604,8 @@ app.patch('/api/rooms/:id', (req, res) => {
     }
   }
   res.json({ access: roomAccess(store.getRoom(room.id)!) });
-  pushRoom(room.id);
   maybeStart(room.id);
+  pushTable(room.id);
   io.emit('lobby');
 });
 
@@ -582,9 +616,11 @@ app.delete('/api/rooms/:id', (req, res) => {
   timers.delete(room.id);
   clearTimeout(reminders.get(room.id));
   reminders.delete(room.id);
+  const before = store.previousRoom(room.id);
   store.deleteRoom(room.id);
   cache.delete(room.id);
   for (const s of socketsOf(room.id)) s.disconnect(true);
+  if (before) pushRoom(before);
   res.json({ ok: true });
   io.emit('lobby');
 });
@@ -655,6 +691,13 @@ function pushRoom(roomId: string) {
     const sum = summary(roomId, s.data.seat);
     if (sum) s.emit('room', sum);
   }
+}
+
+/** Un siège a bougé dans un salon : la partie dont il est la suite l'affiche aussi. */
+function pushTable(roomId: string) {
+  pushRoom(roomId);
+  const before = store.previousRoom(roomId);
+  if (before) pushRoom(before);
 }
 
 function playerIndex(state: GameState, seat: number | null): number | null {

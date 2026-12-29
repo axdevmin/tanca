@@ -1,3 +1,4 @@
+import type { SeasonChoice } from '../shared/seasons';
 import type { ScenarioId } from '../shared/types';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -24,10 +25,14 @@ export interface RoomRow {
   ck: number;
   /** Brume clémente (0 ou 1). */
   gentle: number;
+  /** Météo demandée. */
+  season: SeasonChoice;
   status: 'waiting' | 'playing' | 'ended';
   state: string | null;
   /** Échéance pour laquelle le rappel est déjà parti. */
   reminded_for: number | null;
+  /** « Rejouer » : le salon de la partie suivante. */
+  next_id: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -163,6 +168,17 @@ export class Store {
       if (!rooms.includes('gentle')) this.db.exec(`ALTER TABLE rooms ADD COLUMN gentle INTEGER NOT NULL DEFAULT 0`);
       this.db.exec('PRAGMA user_version = 9');
     }
+    if (version < 10) {
+      const rooms = (this.db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map((c) => c.name);
+      if (!rooms.includes('next_id')) this.db.exec(`ALTER TABLE rooms ADD COLUMN next_id TEXT`);
+      this.db.exec('CREATE INDEX IF NOT EXISTS rooms_next ON rooms(next_id)');
+      this.db.exec('PRAGMA user_version = 10');
+    }
+    if (version < 11) {
+      const rooms = (this.db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map((c) => c.name);
+      if (!rooms.includes('season')) this.db.exec(`ALTER TABLE rooms ADD COLUMN season TEXT NOT NULL DEFAULT 'random'`);
+      this.db.exec('PRAGMA user_version = 11');
+    }
   }
 
   addPush(roomId: string, seat: number, sub: PushSub) {
@@ -192,13 +208,13 @@ export class Store {
     this.db.prepare(`DELETE FROM push_subs WHERE room_id = ? AND seat = ?`).run(roomId, seat);
   }
 
-  createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at' | 'reminded_for'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
+  createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at' | 'reminded_for' | 'next_id'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
     this.db
       .prepare(
-        `INSERT INTO rooms (id, name, password_hash, owner_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, gentle, status, state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
+        `INSERT INTO rooms (id, name, password_hash, owner_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, gentle, season, status, state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, ?)`,
       )
-      .run(r.id, r.name, r.password_hash, r.owner_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.dice, r.scenario, r.ck, r.gentle, r.created_at, r.created_at);
+      .run(r.id, r.name, r.password_hash, r.owner_hash, r.seats_count, r.turn_hours, r.mode, r.turn_seconds, r.board, r.vp, r.dice, r.scenario, r.ck, r.gentle, r.season, r.created_at, r.created_at);
     const ins = this.db.prepare(`INSERT INTO seats (room_id, idx, color, name, token_hash, claimed_at, bot) VALUES (?, ?, ?, ?, ?, ?, ?)`);
     for (let i = 0; i < r.seats_count; i++) {
       const b = bots[i];
@@ -219,7 +235,7 @@ export class Store {
     return this.db.prepare(`SELECT * FROM rooms WHERE id = ?`).get(id) as unknown as RoomRow | undefined;
   }
 
-  updateRoom(id: string, r: Partial<Pick<RoomRow, 'name' | 'password_hash' | 'mode' | 'turn_seconds' | 'turn_hours' | 'board' | 'vp' | 'dice' | 'scenario' | 'ck' | 'gentle' | 'seats_count'>>) {
+  updateRoom(id: string, r: Partial<Pick<RoomRow, 'name' | 'password_hash' | 'mode' | 'turn_seconds' | 'turn_hours' | 'board' | 'vp' | 'dice' | 'scenario' | 'ck' | 'gentle' | 'season' | 'seats_count'>>) {
     const keys = Object.keys(r) as (keyof typeof r)[];
     if (!keys.length) return;
     this.db.prepare(`UPDATE rooms SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => r[k] ?? null), Date.now(), id);
@@ -262,6 +278,15 @@ export class Store {
 
   saveState(id: string, state: GameState, status: RoomRow['status']) {
     this.db.prepare(`UPDATE rooms SET state = ?, status = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(state), status, Date.now(), id);
+  }
+
+  setNext(id: string, next: string) {
+    this.db.prepare(`UPDATE rooms SET next_id = ? WHERE id = ?`).run(next, id);
+  }
+
+  /** La partie terminée dont ce salon est la suite. */
+  previousRoom(id: string): string | null {
+    return (this.db.prepare(`SELECT id FROM rooms WHERE next_id = ?`).get(id) as { id: string } | undefined)?.id ?? null;
   }
 
   setReminded(id: string, deadline: number) {

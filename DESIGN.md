@@ -96,17 +96,22 @@ Le décor des tuiles reste fourni, c'est lui qui fait l'ambiance ; ses maisons o
 
 ## Saisons
 
-Un mode se reconnaît sans lire son nom : chacun a sa saison, son temps et son heure. `src/client/game/moods.ts` règle lumière, mer, sable, sols, arbres et ce qui traverse l'air.
+La météo se choisit à la création, sur image ; « Aléatoire » par défaut, tirée au sort au départ par le serveur, donc la même pour toute la table. Elle ne change que le décor. `src/client/game/moods.ts` règle lumière, mer, sable, sols, arbres et ce qui traverse l'air ; noms et tirage sont dans `src/shared/seasons.ts`.
 
-| Mode | Saison | Ce qui la fait |
+| Météo | Ce qui la fait | Mode d'origine |
 | --- | --- | --- |
-| Classique | Matin d'été | lagon, pollen |
-| Cités et Remparts | Première neige | neige posée, glace sur l'eau, cheminées allumées |
-| Archipel | Tropiques | palmiers, récifs, reflets |
-| Hanami | Printemps | cerisiers, pétales sur l'eau et dans l'air |
-| Énergies | Pluie douce | gouttes, ronds dans l'eau, fenêtres allumées |
-| Grande traversée | Automne | feuilles mortes, citrouilles, or et ocre |
-| Constellations | Nuit étoilée | planètes pastel, nébuleuses |
+| Soleil | lagon, pollen | Classique |
+| Neige | neige posée, glace sur l'eau, cheminées allumées | Cités et Remparts |
+| Tropiques | palmiers, récifs, reflets | Archipel |
+| Pétales | cerisiers, pétales sur l'eau et dans l'air | Hanami |
+| Pluie | gouttes, ronds dans l'eau, fenêtres allumées | Énergies |
+| Automne | feuilles mortes, or et ocre | Grande traversée |
+| Nuit étoilée | planètes pastel, nébuleuses | Constellations, toujours |
+
+- Une partie sans météo (commencée avant ce choix) garde celle de son mode, comme les images de l'accueil et de l'aide.
+- Un mode se reconnaît à ses modèles, pas à son temps : volcan et cerisiers de Hanami, tournesols et bourgs de la Traversée restent par tous les temps. Tout nouveau décor se vérifie sous les six.
+- La neige ne tient que sur les faîtes : jamais sur la couleur d'un joueur (`snowed` dans `pieces3d.ts`).
+- Les vignettes (`art/seasons/`) sont rendues par `drawSeasons()` dans `scripts/illustrations.ts`.
 
 - Il fait toujours assez jour pour lire : jamais de lumière du soir sur un plateau, les lampes ne font que des halos.
 - Le sol des cases est peint à la gouache, case par case (`ground3d.ts`) : chemins, sillons et ombres suivent le décor posé dessus.
@@ -154,6 +159,8 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 ## Fin de partie
 
 Le gagnant d'abord (« Tu as gagné ! »), une poignée de confettis à sa couleur, puis le classement avec ce qui a rapporté les points de chacun. « Regarder le plateau » laisse l'île visible.
+
+« Rejouer » est l'action principale, toujours visible même si la liste défile. Il ouvre un nouveau salon, « Nom (2) » : les bots y sont déjà, les autres joueurs y sont invités (fin de partie, bandeau jaune du hall, notification) et la partie ne démarre que quand tous ont repris leur place.
 
 ## Sons
 Tous fabriqués par `src/client/sound.ts` (aucun fichier audio, donc aucune licence). Au fond : la mer, quelques mouettes et un kalimba doux qui se tait régulièrement. Par-dessus : du bois pour les constructions et les dés, des notes de kalimba pour les gains (une par carte) et « à toi », du métal pour pièces et chevaliers, des sons graves pour la brume et les Barbares. Les coups des autres sont plus discrets. Coupé par défaut ; le haut-parleur de l'en-tête l'allume, et l'appareil s'en souvient.

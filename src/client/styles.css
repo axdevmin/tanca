@@ -246,6 +246,13 @@ select.input {
 .modes button:last-child:nth-child(odd) img { aspect-ratio: 2 / 1; }
 .modes button.on, .maps button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
 .modes button.on img { width: calc(100% - 6px); margin: 3px 3px 6.5px; border-radius: 11px 11px 0 0; }
+/* La météo : sept vignettes de la même côte. */
+.skies { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
+.skies button { display: flex; flex-direction: column; padding: 0 0 7px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--border-strong); overflow: hidden; cursor: pointer; }
+.skies img { width: calc(100% - 3px); margin: 1.5px 1.5px 5px; aspect-ratio: 5 / 4; object-fit: cover; border-radius: 12.5px 12.5px 0 0; }
+.skies span { width: 100%; padding-inline: 2px; font-size: 14px; font-weight: 700; line-height: 1.15; text-align: center; text-wrap: balance; }
+.skies button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
+.skies button.on img { width: calc(100% - 6px); margin: 3px 3px 5.9px; border-radius: 11px 11px 0 0; }
 .maps { display: grid; gap: 8px; margin-top: 6px; }
 .maps button { align-items: center; gap: 12px; padding: 8px 12px 8px 8px; }
 .maps img { flex: none; width: 88px; height: 66px; object-fit: cover; border-radius: 9px; }
@@ -265,6 +272,12 @@ select.input {
 .my-games { display: flex; flex-direction: column; gap: 12px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .section-head h2 { font-size: 24px; white-space: nowrap; }
+/* Une table relancée t'attend : jaune, comme tout ce qui est à toi de décider. */
+.invite { display: flex; align-items: center; gap: 8px 10px; padding: 12px 8px 14px 16px; border-radius: var(--r-lg); background: var(--mine); box-shadow: 0 0 0 2px var(--sun); }
+.invite p { flex: 1 1 0; min-width: 0; margin: 0; }
+.invite strong { display: block; line-height: 1.25; overflow-wrap: anywhere; }
+.invite p span { display: block; font-size: 15px; color: var(--text-2); }
+@media (max-width: 480px) { .invite { flex-wrap: wrap; } .invite p { flex-basis: calc(100% - 60px); } .invite .icon { order: 1; } .invite .primary { order: 2; flex: 1 1 100%; margin-right: 8px; } }
 .no-game { padding: 26px 20px; border-radius: var(--r-lg); background: var(--raised); color: var(--text-2); text-align: center; }
 .games { display: grid; gap: 12px; }
 .game-card { position: relative; display: grid; grid-template-columns: 128px minmax(0, 1fr); background: var(--raised); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--border), 0 5px 14px -8px rgb(var(--shade) / .35); overflow: hidden; cursor: pointer; transition: box-shadow .2s var(--ease); }
@@ -692,6 +705,12 @@ dialog.modal h2 { font-size: 24px; }
 .podium strong, .podium small { display: block; line-height: 1.3; }
 .podium small { font-size: 14.5px; color: var(--text-2); }
 .podium b { font-size: 25px; line-height: 1; }
+/* Rejouer d'abord ; le reste tient sur une ligne. */
+.replay { position: sticky; bottom: 0; z-index: 1; width: 100%; padding: 6px 0 2px; background: var(--surface); }
+.replay p { margin: 6px 0 0; }
+.after { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.after .btn { flex: 1 1 150px; }
+@media (max-height: 640px) { .winner .logo-end { display: none; } .podium li { padding-block: 4px; } }
 .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .confetti i { position: absolute; top: -16px; width: 9px; height: 14px; border-radius: 3px; opacity: 0; animation: fall 2.2s cubic-bezier(.3, .2, .6, 1) both; }
 @keyframes fall { 0% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--sway), 620px) rotate(var(--turn)); } }
@@ -708,6 +727,7 @@ dialog.modal h2 { font-size: 24px; }
   .game-card.mine .info { padding-top: 17px; }
   .game-card h3 { font-size: 21px; }
   .modes { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .skies { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .modes button { grid-column: span 2; }
   .modes button:nth-child(n + 4):nth-child(n + 4) { grid-column: span 3; }
   .modes button:nth-child(n + 4) img { aspect-ratio: 2 / 1; }

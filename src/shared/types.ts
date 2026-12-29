@@ -1,5 +1,7 @@
 // Types partagés entre le serveur (moteur de règles) et le client (rendu).
 
+import type { Season } from './seasons';
+
 export const RESOURCES = ['wood', 'brick', 'sheep', 'wheat', 'ore'] as const;
 export type Resource = (typeof RESOURCES)[number];
 /** Cités et Remparts : marchandises produites par les villes. */
@@ -260,6 +262,8 @@ export interface GameConfig {
   ck?: boolean;
   /** Brume clémente : elle épargne qui n'a que ses points de départ. */
   gentle?: boolean;
+  /** Météo du plateau ; absente : celle du mode (anciennes parties, Constellations). */
+  season?: Season;
 }
 
 /** Phase de construction spéciale (Grande tablée, 5-6 joueurs). */

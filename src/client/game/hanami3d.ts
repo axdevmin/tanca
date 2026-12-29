@@ -16,6 +16,8 @@ const STONE = '#a7a59d';
 const GLOW = '#ffdf8a';
 
 export const SPA_TINT = { top: '#c2ccb4', side: '#76695a' };
+/** Sol du volcan, par tous les temps. */
+export const ASH_TINT = { top: '#8f7a73', side: '#5a4844' };
 
 // ───────────────────────── Modèles de décor ─────────────────────────
 
@@ -256,6 +258,8 @@ export const gateMesh = () => modelMesh(once('gate', gate), false);
 type Add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number, sx?: number, sy?: number, sz?: number, ry?: number) => THREE.Mesh;
 const WHITE = '#ffffff';
 const PINKS = ['#f58fb0', '#f9a9c2', '#ee7aa2'];
+/** Cerisier en fleurs, dans l'un des trois roses. */
+export const cherryTree = (i: number) => once(`cherry${i % 3}`, () => cherry(PINKS[i % 3]));
 /** La gare tient dans un coin de la case, entre deux passages de rail. */
 const STATION = { x: -0.3, z: -0.52, ry: Math.atan2(0.3, 0.52) };
 
@@ -320,7 +324,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
     });
     add(once('bath', bath), WHITE, 0.02, Y0, 0.1);
     if (!tile.station) add(once('bathhouse', bathhouse), WHITE, -0.34, Y0, -0.46, 1.1, 1.1, 1.1, 0.45);
-    tree(once(`cherry${PINKS[0]}`, () => cherry(PINKS[0])), 0.36, -0.5, 1.15);
+    tree(cherryTree(0), 0.36, -0.5, 1.15);
     tree(leafTree('#d2583a'), 0.62, 0.02, 0.9);
     add(once('lantern', lantern), WHITE, -0.55, Y0, 0.12, 1.2);
     add(decor('bush'), WHITE, 0.4, Y0, 0.56, 0.8);
@@ -334,7 +338,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
         const s = tall(z);
         const [tx, tz] = [-z / 0.56, x / 0.56];
         if (i % 3 === 1) {
-          tree(once(`cherry${PINKS[i % 3]}`, () => cherry(PINKS[i % 3])), x * 1.05, z * 1.05, 1.3 * s);
+          tree(cherryTree(i), x * 1.05, z * 1.05, 1.3 * s);
           return void tree(once('bamboo', bamboo), x * 1.3, z * 1.18, 0.85 * s);
         }
         tree(once('bamboo', bamboo), x + tx * 0.1, z + tz * 0.1, 1.05 * s);
@@ -358,7 +362,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
       each((x, z, i) => {
         if (i === 0 || i === 4) {
           add(decor('bush'), WHITE, x * 1.32, Y0, z * 1.2 + 0.06, 0.8);
-          return void tree(once(`cherry${PINKS[i % 3]}`, () => cherry(PINKS[i % 3])), x * 1.05, z * 1.05, 1.4 * tall(z));
+          return void tree(cherryTree(i), x * 1.05, z * 1.05, 1.4 * tall(z));
         }
         add(decor('sheep'), WHITE, x, Y0, z, 1.15, 1.15, 1.15, rng.next() * 6);
         if (i % 2) add(decor('sheep'), WHITE, x * 1.2 + 0.08, Y0, z * 0.86, 1, 1, 1, rng.next() * 6);

@@ -1,3 +1,4 @@
+import type { SeasonChoice } from './seasons';
 import type { GameEvent, GameView, ScenarioId } from './types';
 
 export interface SeatInfo {
@@ -28,6 +29,8 @@ export interface RoomSummary {
   ck: boolean;
   /** Variante Brume clémente. */
   gentle: boolean;
+  /** Météo demandée ; au hasard, elle se découvre au départ. */
+  season: SeasonChoice;
   seats: SeatInfo[];
   createdAt: number;
   updatedAt: number;
@@ -37,6 +40,10 @@ export interface RoomSummary {
   paused: boolean;
   deadline: number | null;
   mySeat?: number | null;
+  /** Partie terminée : celle qui la suit, si quelqu'un a relancé la table, et les joueurs déjà assis. */
+  next: { id: string; status: 'waiting' | 'playing' | 'ended'; names: string[] } | null;
+  /** Ce salon reprend la table d'une partie terminée. */
+  rematch: boolean;
 }
 
 export interface ChatMessage {

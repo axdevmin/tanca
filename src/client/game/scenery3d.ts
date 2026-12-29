@@ -8,7 +8,7 @@ import { decorate as decoratePlains } from './crossing3d';
 import { decor, HAMLET_FLUE, leafTree, massifOf, MILL_HUB, mountain, palmTree, pineTree, terracesOf } from './decor3d';
 import { oldPlant } from './energies3d';
 import { inHex, tinted, type Painter } from './ground3d';
-import { decorate as decorateSpring } from './hanami3d';
+import { cherryTree, decorate as decorateSpring } from './hanami3d';
 import { modelShape, modelsReady } from './models3d';
 import type { Mood } from './moods';
 
@@ -87,7 +87,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
     if (!tile.volcano && !tile.spring) for (const o of parent.children) if (o.castShadow && o.position.y > TOP && o.position.length() > 0.45) o.scale.multiplyScalar(0.84);
     return;
   }
-  if (plains && decoratePlains(tile, add, spots, side)) return;
+  if (plains && decoratePlains(tile, add, spots, side, mood)) return;
 
   // Énergies : ferme, tracteur, pelleteuse et pylônes, au lieu des moulins et des chaumières.
   const modern = opts.modern && modelsReady('energies');
@@ -107,7 +107,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
     if (season === 'tropics' && kind < 0.55) return add(palmTree(rng.int(4)), WHITE, x, Y0, z, s * 1.05, s * (z > 0.3 ? 0.8 : 1.05), s * 1.05, ry);
     const share = season === 'tropics' ? 0.7 : mood.trees.share;
     if (kind < share) return add(pineTree(rng.pick(mood.trees.pine)), WHITE, x, Y0, z, s, s, s, ry);
-    return add(leafTree(rng.pick(mood.trees.leaf)), WHITE, x, Y0, z, s * 1.12, s * 1.12, s * 1.12, ry);
+    return add(season === 'spring' ? cherryTree(rng.int(3)) : leafTree(rng.pick(mood.trees.leaf)), WHITE, x, Y0, z, s * 1.12, s * 1.12, s * 1.12, ry);
   };
   const flowers = (list: [number, number][], hues: string[], n = 3) => {
     for (const [x, z] of list)
@@ -155,7 +155,7 @@ export function dressTile(parent: THREE.Group, tile: Tile, mood: Mood, opts: { h
       add(decor('bridge'), WHITE, bx, Y0, brook(bx));
       // Un pommier et sa barrière, de l'autre côté du hameau.
       if (season === 'tropics') add(palmTree(id % 4), WHITE, -0.58 * flip, Y0, -0.34, 1.15, 1.15, 1.15, flip > 0 ? 0.4 : 2.6);
-      else add(leafTree(rng.pick(mood.trees.leaf), mood.snow ? undefined : '#e8734a'), WHITE, -0.55 * flip, Y0, -0.34, 1.22);
+      else add(season === 'spring' ? cherryTree(0) : leafTree(rng.pick(mood.trees.leaf), mood.snow ? undefined : '#e8734a'), WHITE, -0.55 * flip, Y0, -0.34, 1.22);
       keep(-0.55 * flip, -0.34, 0.2);
       if (!plains) add(decor('fence'), WHITE, -0.63 * flip, Y0, -0.06, 1, 1, 1, flip * 1.05);
       keep(-0.63 * flip, -0.06, 0.14);

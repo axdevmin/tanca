@@ -3,6 +3,7 @@
 import type { RoomSummary } from '../../shared/api';
 import { CK_VP } from '../../shared/ck';
 import { SCENARIOS } from '../../shared/scenarios';
+import { hasSeason, SEASON_NAMES, SEASONS, type SeasonChoice } from '../../shared/seasons';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS, type ScenarioId } from '../../shared/types';
 import { useState, type ReactNode } from 'react';
 import { GuideDialog } from '../guide';
@@ -38,6 +39,7 @@ export interface RoomSettings {
   scenario: ScenarioId | '';
   ck: boolean;
   gentle: boolean;
+  season: SeasonChoice;
   vp: number;
   /** `from` : siège d'origine à l'administration ; `player` : joueur déjà assis. */
   seats: { from: number | null; kind: SeatKind; player?: string }[];
@@ -52,6 +54,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   scenario: '',
   ck: false,
   gentle: false,
+  season: 'random',
   vp: 10,
   seats: Array.from({ length: 4 }, () => ({ from: null, kind: 'human' as const })),
 };
@@ -66,6 +69,7 @@ export function settingsOf(room: RoomSummary): RoomSettings {
     scenario: room.scenario ?? '',
     ck: room.ck,
     gentle: room.gentle,
+    season: room.season,
     vp: room.vp,
     seats: room.seats.map((s) => ({ from: s.idx, kind: s.bot ?? 'human', player: s.claimed && !s.bot ? (s.name ?? undefined) : undefined })),
   };
@@ -83,6 +87,7 @@ export const settingsBody = (v: RoomSettings) => ({
   scenario: v.scenario || null,
   ck: v.ck,
   gentle: v.gentle,
+  season: v.season,
 });
 
 /** Garde une durée hors liste (salon réglé autrement) parmi les choix. */
@@ -158,6 +163,26 @@ export function ModeField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSe
   );
 }
 
+/** La météo du plateau, choisie sur image. Elle ne change que le décor. */
+function SeasonField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void }) {
+  return (
+    <div className="field">
+      <span className="legend">Météo</span>
+      <div className="skies" role="radiogroup" aria-label="Météo">
+        {(['random', ...SEASONS] as const).map((s) => (
+          <button key={s} type="button" role="radio" aria-checked={v.season === s} className={v.season === s ? 'on' : ''} onClick={() => set({ season: s })}>
+            <img src={`/art/seasons/${s}.webp`} alt="" />
+            <span>{SEASON_NAMES[s]}</span>
+          </button>
+        ))}
+      </div>
+      <span className="faint" style={{ fontSize: 15 }}>
+        {v.season === 'random' ? 'Tirée au sort au départ, la même pour toute la table.' : 'Elle change le décor, pas les règles.'}
+      </span>
+    </div>
+  );
+}
+
 /** `children` : champs glissés avant les réglages fins. */
 export function RoomFields({ v, set, children }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void; children?: ReactNode }) {
   const seats = v.seats;
@@ -171,6 +196,8 @@ export function RoomFields({ v, set, children }: { v: RoomSettings; set: (p: Par
   const sum = [`${v.vp} points pour gagner`, quick && 'partie éclair', v.gentle && (v.scenario === 'stars' ? 'trou noir clément' : 'brume clémente'), !v.scenario && !quick && (v.board === 'classic' && seats.length <= 4 ? 'plateau classique' : 'plateau aléatoire'), !v.ck && (v.dice === 'deck' ? 'paquet du destin' : 'dés')].filter(Boolean).join(', ');
   return (
     <>
+        {hasSeason(v.scenario) && <SeasonField v={v} set={set} />}
+
         <div className="field">
           <span className="legend">Sièges</span>
           <div className="col" style={{ gap: 6 }}>

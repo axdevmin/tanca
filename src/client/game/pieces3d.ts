@@ -200,15 +200,15 @@ function surfaced(sh: { vertexShader: string; fragmentShader: string }) {
  */
 export function lifted<M extends THREE.Material>(m: M): M {
   const shiny = m.userData.surf === true;
-  const snowy = m.userData.snow === true;
+  const snow = m.userData.snow as number | undefined;
   m.onBeforeCompile = (sh) => {
     if (shiny) surfaced(sh);
     // Un liseré de neige sur les faîtes et les cheminées : le toit garde la couleur du joueur.
-    if (snowy)
+    if (snow)
       sh.fragmentShader = sh.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.965, 1.0), smoothstep(0.86, 0.93, (vec4(normal, 0.0) * viewMatrix).y));`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.965, 1.0), smoothstep(${snow.toFixed(3)}, ${(snow + (1 - snow) / 2).toFixed(3)}, (vec4(normal, 0.0) * viewMatrix).y));`,
       );
     sh.vertexShader = sh.vertexShader.replace(
       '#include <logdepthbuf_vertex>',
@@ -217,16 +217,18 @@ export function lifted<M extends THREE.Material>(m: M): M {
       gl_Position.z = front.z / front.w * gl_Position.w;`,
     );
   };
-  m.customProgramCacheKey = () => `lifted${shiny ? '-surf' : ''}${snowy ? '-neige' : ''}`;
+  m.customProgramCacheKey = () => `lifted${shiny ? '-surf' : ''}${snow ? `-neige${snow}` : ''}`;
   return m;
 }
 
 const MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
 const PIECE = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, userData: { surf: true } }));
-const SNOWED = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, userData: { surf: true, snow: true } }));
-/** Pose un peu de neige sur une construction. */
-export function snowed(m: THREE.Mesh) {
-  if (m.material === PIECE) m.material = SNOWED;
+/** Neige sur les pièces : `snow` dit à partir de quelle pente elle tient, de 0 (à pic) à 1 (à plat). */
+const snowy = (snow: number) => lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, userData: { surf: true, snow } }));
+const [STEEP, LOW] = [snowy(0.86), snowy(0.965)];
+/** Pose un peu de neige sur une construction ; `low` : toits peu pentus, où elle cacherait la couleur du joueur. */
+export function snowed(m: THREE.Mesh, low = false) {
+  if (m.material === PIECE) m.material = low ? LOW : STEEP;
 }
 /** Taille des bâtiments sur le plateau : bien visibles, sans que leur toit avale les routes. */
 export const BUILDING_SCALE = { settlement: 1.08, city: 0.98 } as const;

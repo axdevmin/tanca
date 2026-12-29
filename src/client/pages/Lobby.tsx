@@ -8,6 +8,7 @@ import { DEFAULT_SETTINGS, ModeField, RoomFields, settingsBody, type RoomSetting
 import { modeArt, modeName, modeOf } from '../modes';
 import { useLiveShots } from '../liveShots';
 import { pushOn, pushSupport, syncNewPush, togglePush, usePushChoices } from '../pwa';
+import { declineRematch, listNames, rematchInvites, replay } from '../rematch';
 import { ThemeDialog } from '../themes';
 import { Icon, Logo, Modal, Toast, Version, Wordmark } from '../ui';
 
@@ -54,6 +55,7 @@ export function Lobby() {
   const joinable = list.filter((r) => !isMine(r) && r.status === 'waiting');
   const watch = list.filter((r) => !isMine(r) && r.status === 'playing');
   const ended = list.filter((r) => r.status === 'ended');
+  const invites = rematchInvites(list);
   const lists = [
     { key: 'join', label: 'À rejoindre', rooms: joinable, act: 'Rejoindre' },
     { key: 'watch', label: 'À regarder', rooms: watch, act: 'Regarder' },
@@ -114,6 +116,9 @@ export function Lobby() {
                 <Icon name="plus" size={18} /> Nouvelle partie
               </button>
             </div>
+            {invites.map((r) => (
+              <Invite key={r.id} r={r} onError={setToast} onPass={() => (declineRematch(r.next!.id), setRooms([...list]))} />
+            ))}
             {toPlay.length + running.length > 0 ? (
               <div className="games">
                 {[...toPlay, ...running].map((r) => (
@@ -190,6 +195,33 @@ const SeatDots = ({ r }: { r: RoomSummary }) => (
     ))}
   </span>
 );
+
+/** Quelqu'un relance une table où tu as joué : une touche pour te rasseoir. */
+function Invite({ r, onError, onPass }: { r: RoomSummary; onError: (m: string) => void; onPass: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const names = r.next!.names;
+  return (
+    <div className="invite">
+      <p>
+        <strong>{names.length ? `${listNames(names)} ${names.length > 1 ? 'veulent' : 'veut'} rejouer` : 'La table est relancée'}</strong>
+        <span className="clip">Suite de « {r.name} »</span>
+      </p>
+      <button
+        className="btn primary"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          replay(r).catch((e: Error) => (setBusy(false), onError(e.message)));
+        }}
+      >
+        Reprendre ma place
+      </button>
+      <button className="btn ghost icon" onClick={onPass} aria-label={`Sans moi : ${r.name}`} title="Sans moi">
+        <Icon name="x" />
+      </button>
+    </div>
+  );
+}
 
 /** Une de tes parties : sa carte telle qu'elle est maintenant, et où elle en est. */
 function GameCard({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; shot: string | null; onBell?: () => Promise<void>; onOpen: () => void; onAdmin?: (removing: boolean) => void }) {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ownWorld, SCENARIOS } from '../shared/scenarios';
+import { SEASONS } from '../shared/seasons';
 import type { Action, ScenarioId } from '../shared/types';
 
 const res = z.enum(['wood', 'brick', 'sheep', 'wheat', 'ore']);
@@ -96,6 +97,7 @@ const settings = {
   scenario: z.enum(Object.keys(SCENARIOS) as [ScenarioId, ...ScenarioId[]]).nullable().default(null),
   ck: z.boolean().default(false),
   gentle: z.boolean().default(false),
+  season: z.enum([...SEASONS, 'random']).default('random'),
   vp: z.number().int().min(5).max(20),
 };
 

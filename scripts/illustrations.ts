@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { applyAction, createGame, viewFor } from '../src/shared/engine';
 import { Rng } from '../src/shared/board';
+import { SEASONS } from '../src/shared/seasons';
 import { botMove } from '../src/shared/bots';
 import { PLAYER_COLORS, type GameState, type ScenarioId, type Tile } from '../src/shared/types';
 import { BoardView } from '../src/client/game/board3d';
@@ -329,6 +330,49 @@ async function drawModes(only?: string) {
   return out;
 }
 
+/** Le même bout de côte à chaque saison ; « random » : une bande de chacune. */
+async function drawSeasons() {
+  await ready();
+  const box = document.createElement('div');
+  const el = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:660px';
+  el.style.cssText = 'position:absolute;inset:0';
+  box.append(el);
+  document.body.append(box);
+  const out: Record<string, string> = {};
+  const [w, h] = [260, 208];
+  const all = document.createElement('canvas');
+  [all.width, all.height] = [w, h];
+  for (const [i, season] of SEASONS.entries()) {
+    const s = createGame([0, 1].map((k) => ({ seat: k, name: `J${k}`, color: PLAYER_COLORS[k] })), 12, Date.now(), { season });
+    const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, false, false);
+    view.sync(viewFor(s, null));
+    await new Promise((f) => setTimeout(f, 1500));
+    view.settle();
+    const { camera, controls, renderer, scene } = view as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3 }; renderer: THREE.WebGLRenderer; scene: THREE.Scene };
+    const at = s.board.tiles.filter((t) => t.terrain === 'pasture').sort((a, b) => b.y - a.y)[0];
+    camera.clearViewOffset();
+    camera.aspect = w / h;
+    camera.fov = 30;
+    camera.updateProjectionMatrix();
+    controls.target.set(at.x, 0.1, at.y + 0.35);
+    camera.position.set(at.x, 0.1 + Math.cos(0.85) * 6.4, at.y + 0.35 + Math.sin(0.85) * 6.4);
+    camera.lookAt(controls.target);
+    camera.updateMatrixWorld();
+    renderer.setSize(w * 2, h * 2);
+    renderer.render(scene, camera);
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [w, h];
+    c.getContext('2d')!.drawImage(renderer.domElement, 0, 0, w, h);
+    out[season] = c.toDataURL('image/webp', 0.82);
+    const x = (w / SEASONS.length) * i;
+    all.getContext('2d')!.drawImage(c, x, 0, w / SEASONS.length, h, x, 0, w / SEASONS.length, h);
+    view.dispose(true);
+  }
+  out.random = all.toDataURL('image/webp', 0.82);
+  return out;
+}
+
 type Spot = { x: number; y: number } | undefined;
 /** Une étape de l'aide : où regarder dans la partie (rien : la partie ne la montre pas encore), et de près ou de loin. */
 type Scene = [look: (s: GameState) => Spot, near?: number, scenario?: ScenarioId];
@@ -492,4 +536,4 @@ async function drawGuides(only?: string) {
   return out;
 }
 
-Object.assign(window, { draw, drawModes, drawGuides });
+Object.assign(window, { draw, drawModes, drawSeasons, drawGuides });

@@ -1,7 +1,8 @@
-// Les saisons de Tanca : à chaque mode son moment et son temps. Lumière, eau, sable, sols, arbres et ce qui
-// flotte dans l'air sont réglés ici. On doit savoir où l'on joue d'un coup d'œil, sans lire le nom du mode.
+// Les saisons de Tanca. Lumière, eau, sable, sols, arbres et ce qui flotte dans l'air sont réglés ici.
+// La météo se choisit (ou se tire au sort) à la création ; sans choix, chaque mode garde la sienne.
 
 import * as THREE from 'three';
+import type { Season } from '../../shared/seasons';
 import type { GameView, Terrain } from '../../shared/types';
 
 /** Ce qui traverse l'air. */
@@ -15,7 +16,7 @@ export interface Ground {
 }
 
 export interface Mood {
-  name: 'summer' | 'winter' | 'tropics' | 'spring' | 'rain' | 'autumn' | 'night';
+  name: Season | 'night';
   sky: string;
   bounce: string;
   skyPower: number;
@@ -134,14 +135,14 @@ const SPRING: Mood = {
   veil: { shade: '#5b4a78', amount: 0.36, leak: '#ffc9d3', glow: 0.24 },
   air: 'petals', lamps: 0.55, snow: 0,
   token: { rim: '#a8473a', edge: '#4a3330', face: '#fff7ea' },
-  trees: { pine: ['#5b9168', '#6a9c67'], leaf: ['#d4663f', '#e0824a'], share: 0.5 },
+  trees: { pine: ['#5b9168', '#6a9c67'], leaf: ['#f58fb0', '#f9a9c2', '#ee7aa2'], share: 0.5 },
   ground: {
     fields: { top: '#ccd87a', side: '#876a45' },
     forest: { top: '#93bd6b', side: '#74563f' },
     pasture: { top: '#b6d885', side: '#866646' },
     hills: { top: '#e3a27c', side: '#8f5840' },
     mountains: { top: '#b3b8bd', side: '#6d7079' },
-    desert: { top: '#8f7a73', side: '#5a4844' },
+    desert: { top: '#e6cbb0', side: '#8f6c5a' },
     gold: { top: '#b0d07c', side: '#866646' },
     fog: FOG, sea: SEA,
   },
@@ -208,8 +209,10 @@ const NIGHT: Mood = {
   token: { rim: '#6a5aa0', edge: '#443a72', face: '#fbf6ff' },
 };
 
-/** L'ambiance du mode affiché ; l'Archipel est le seul scénario de mer sans état à lui. */
+const MOODS: Record<Season, Mood> = { summer: SUMMER, winter: WINTER, tropics: TROPICS, spring: SPRING, rain: RAIN, autumn: AUTUMN };
+
+/** La météo de la partie, ou à défaut celle du mode ; l'Archipel est le seul scénario de mer sans état à lui. */
 export const moodOf = (v: Pick<GameView, 'space' | 'hanami' | 'energy' | 'crossing' | 'ck' | 'config'>): Mood =>
-  v.space ? NIGHT : v.hanami ? SPRING : v.energy ? RAIN : v.crossing ? AUTUMN : v.ck ? WINTER : v.config?.scenario ? TROPICS : SUMMER;
+  v.space ? NIGHT : v.config?.season ? MOODS[v.config.season] : v.hanami ? SPRING : v.energy ? RAIN : v.crossing ? AUTUMN : v.ck ? WINTER : v.config?.scenario ? TROPICS : SUMMER;
 export const waterOf = (m: Mood) => m.water.map((c) => new THREE.Vector3(...new THREE.Color(c).toArray()));
 export { NIGHT, SUMMER };

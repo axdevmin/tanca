@@ -13,7 +13,7 @@ import { cloudShadows, Gulls } from './life3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { dressTile } from './scenery3d';
 import { asteroids, blackHole, deadStar, domeMesh, flame, groundGlow, heavens, laneDots, laneLines, nebula, PLANET_R, planetMesh, rocketMesh, saucerMesh, siteRing, SKY, stationMesh, trailPuff, wormholeMesh } from './space3d';
-import { gateMesh, homeMesh, loopMesh, pathMesh, SPA_TINT, stationMesh as gareMesh, trackMesh, Train, Volcano } from './hanami3d';
+import { gateMesh, ASH_TINT, homeMesh, loopMesh, pathMesh, SPA_TINT, stationMesh as gareMesh, trackMesh, Train, Volcano } from './hanami3d';
 import { coalFlue, coalMesh, lighthouseMesh, roofMesh, streetMesh, windMesh } from './energies3d';
 import { loadModels, markOf, model, modelsReady, packOf } from './models3d';
 import { moodOf, SUMMER, waterOf, type Mood } from './moods';
@@ -1193,7 +1193,7 @@ export class BoardView {
     if (this.space) return this.buildPlanet(id, terrain, num, pirates);
     const tile = this.board!.tiles[id];
     const spring = !!this.view?.hanami;
-    const pal = spring && tile.spring ? SPA_TINT : this.mood.ground[terrain];
+    const pal = spring && tile.spring ? SPA_TINT : tile.volcano ? ASH_TINT : this.mood.ground[terrain];
     const group = new THREE.Group();
     const lift = new THREE.Group();
     group.add(lift);
@@ -2057,7 +2057,7 @@ export class BoardView {
     const v = this.board!.vertices[vertex];
     const g = new THREE.Group();
     g.add(this.models === 'ready' ? model(packOf(this.view!), kind, color) : this.view?.hanami ? homeMesh(kind, color) : !this.space ? buildingMesh(kind, color) : kind === 'city' ? stationMesh(color) : domeMesh(color));
-    if (this.mood.snow) for (const o of g.children) snowed(o as THREE.Mesh);
+    if (this.mood.snow) for (const o of g.children) snowed(o as THREE.Mesh, packOf(this.view!) !== 'classique');
     outline(g, color);
     if (this.space) g.add(groundGlow(color));
     // De biais, pour montrer façade et pignon ; une ville fortifiée reste dans l'axe de ses remparts.

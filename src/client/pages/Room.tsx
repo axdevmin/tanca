@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { io, type Socket } from 'socket.io-client';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient, StatePayload } from '../../shared/api';
 import type { Action } from '../../shared/types';
+import { hasSeason, SEASON_NAMES } from '../../shared/seasons';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS } from '../../shared/types';
 import { api, creds, listRooms, navigate, owners, roomHeaders, turnLabel } from '../api';
 import { BOT_LEVEL_LABEL } from '../../shared/bots';
@@ -153,6 +154,7 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
     ['Rythme', `${room.mode === 'live' ? 'en direct' : 'en différé'}, ${turnLabel(room)}`],
     ['Mode', modeName(room)],
     ['Victoire', `${room.vp} points`],
+    ...(hasSeason(room.scenario) ? ([['Météo', room.season === 'random' ? 'au hasard' : SEASON_NAMES[room.season].toLowerCase()]] as [string, string][]) : []),
     ...(room.scenario || room.board === 'small' ? [] : ([['Plateau', room.board === 'classic' ? 'classique' : 'aléatoire']] as [string, string][])),
     ...(room.board === 'small' || room.gentle ? ([['Variantes', [room.board === 'small' && 'Partie éclair', room.gentle && (room.scenario === 'stars' ? 'Trou noir clément' : 'Brume clémente')].filter(Boolean).join(', ')]] as [string, string][]) : []),
     ...(room.dice === 'deck' ? ([['Production', 'Paquet du destin']] as [string, string][]) : []),
@@ -204,7 +206,11 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
       <div className="col" style={{ gap: 12 }}>
         <h1 style={{ fontSize: 34, overflowWrap: 'anywhere' }}>{room.name}</h1>
         <p style={{ fontSize: 18 }}>
-          {missing ? `Il manque ${missing} joueur${missing > 1 ? 's' : ''} pour commencer. Envoie le lien du salon.` : 'La partie démarre…'}
+          {!missing
+            ? 'La partie démarre…'
+            : room.rematch
+              ? `Il manque ${missing} joueur${missing > 1 ? 's' : ''}. Ceux de la dernière partie sont invités dans leur hall ; tu peux aussi envoyer le lien.`
+              : `Il manque ${missing} joueur${missing > 1 ? 's' : ''} pour commencer. Envoie le lien du salon.`}
         </p>
         <div>
           <ShareButton roomId={room.id} />

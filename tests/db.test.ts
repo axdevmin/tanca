@@ -10,7 +10,7 @@ beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'tanca-'))));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const COLORS = ['a', 'b', 'c', 'd', 'e', 'f'];
-const room = { id: 'r1', name: 'Jeudi', password_hash: '', owner_hash: null, seats_count: 3, turn_hours: 1, mode: 'live' as const, turn_seconds: 90, board: 'random' as const, vp: 10, dice: 'dice' as const, scenario: null, ck: 0, gentle: 0, created_at: 1 };
+const room = { id: 'r1', name: 'Jeudi', password_hash: '', owner_hash: null, seats_count: 3, turn_hours: 1, mode: 'live' as const, turn_seconds: 90, board: 'random' as const, vp: 10, dice: 'dice' as const, scenario: null, ck: 0, gentle: 0, season: 'random' as const, created_at: 1 };
 
 describe('base de données', () => {
   it('réagencer les sièges garde les joueurs assis et leurs notifications', () => {
@@ -45,8 +45,8 @@ describe('base de données', () => {
     const s = new Store(dir);
     s.createRoom({ ...room, password_hash: 'scrypt:x:y' }, COLORS, [null, null, null]);
     const db = new DatabaseSync(join(dir, 'tanca.sqlite'));
-    db.exec('ALTER TABLE rooms DROP COLUMN owner_hash; ALTER TABLE rooms DROP COLUMN ck; ALTER TABLE rooms DROP COLUMN gentle; PRAGMA user_version = 5');
+    db.exec('ALTER TABLE rooms DROP COLUMN owner_hash; ALTER TABLE rooms DROP COLUMN ck; ALTER TABLE rooms DROP COLUMN gentle; ALTER TABLE rooms DROP COLUMN season; PRAGMA user_version = 5');
     db.close();
-    expect(new Store(dir).getRoom('r1')).toMatchObject({ name: 'Jeudi', password_hash: 'scrypt:x:y', owner_hash: null, ck: 0, gentle: 0 });
+    expect(new Store(dir).getRoom('r1')).toMatchObject({ name: 'Jeudi', password_hash: 'scrypt:x:y', owner_hash: null, ck: 0, gentle: 0, season: 'random' });
   });
 });
