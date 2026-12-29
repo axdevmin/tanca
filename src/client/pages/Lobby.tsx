@@ -346,6 +346,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
     <Modal title="Nouvelle partie" onClose={onClose} wide>
       <form className="col" style={{ gap: 16 }} onSubmit={submit}>
         <ModeField v={v} set={(p) => setV({ ...v, ...p })} />
+        <RoomFields v={v} set={(p) => setV({ ...v, ...p })}>
         <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <div className="field grow" style={{ minWidth: 200 }}>
             <label htmlFor="rn">Nom du salon</label>
@@ -359,7 +360,7 @@ function CreateRoom({ onClose }: { onClose: () => void }) {
             </span>
           </div>
         </div>
-        <RoomFields v={v} set={(p) => setV({ ...v, ...p })} />
+        </RoomFields>
         {err && <div className="error" role="alert">{err}</div>}
         <button className="btn primary lg stick" disabled={(pw.length > 0 && pw.length < 3) || busy}>
           Créer et choisir mon siège

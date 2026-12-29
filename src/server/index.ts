@@ -222,7 +222,7 @@ function notifyTurn(roomId: string, prev: GameState | null, next: GameState) {
   if (next.phase === 'ended') {
     if (prev?.phase === 'ended') return;
     const w = next.winner !== null ? next.players[next.winner].name : null;
-    next.players.forEach((_, p) => send(p, w ? `Partie terminée : ${w} l'emporte.` : 'Partie terminée.'));
+    next.players.forEach((_, p) => send(p, w ? `Partie terminée : ${w} l’emporte.` : 'Partie terminée.'));
     return;
   }
   const before = new Set(prev ? waitingOn(prev) : []);
@@ -238,7 +238,7 @@ function notifyTurn(roomId: string, prev: GameState | null, next: GameState) {
     else if (pend?.kind === 'respond' && pend.requests[p]) body = pend.requests[p].reason;
     else if (next.phase === 'setup') body = 'À toi de placer tes pièces de départ.';
     else if (prev && prev.current !== p && prev.phase === 'main') body = `${prev.players[prev.current].name} a fini son tour : à toi de jouer !`;
-    else body = "C'est à toi de jouer.";
+    else body = "C’est à toi de jouer.";
     send(p, body);
   }
 }

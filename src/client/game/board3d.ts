@@ -404,8 +404,10 @@ function textSprite(text: string, color: string, opts: { size?: number; bg?: str
 }
 
 const tokenTextures = new Map<number, THREE.CanvasTexture>();
-function tokenTexture(n: number) {
-  let t = tokenTextures.get(n);
+/** `far` : vu de loin, le chiffre prend toute la place des points, illisibles à cette taille. */
+function tokenTexture(n: number, far = false) {
+  const key = far ? -n : n;
+  let t = tokenTextures.get(key);
   if (t) return t;
   const c = document.createElement('canvas');
   c.width = c.height = 256;
@@ -425,10 +427,10 @@ function tokenTexture(n: number) {
   g.fillStyle = hot ? '#a5342a' : '#33281f';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = '600 150px "Fredoka", sans-serif';
-  g.fillText(String(n), 128, 112);
+  g.font = `600 ${far ? (n > 9 ? 178 : 214) : 150}px "Fredoka", sans-serif`;
+  g.fillText(String(n), 128, far ? 138 : 112);
   // Des points comme sur les vrais jetons ; le pourcentage s'affiche en touchant la case.
-  const pips = 6 - Math.abs(7 - n);
+  const pips = far ? 0 : 6 - Math.abs(7 - n);
   for (let i = 0; i < pips; i++) {
     g.beginPath();
     g.arc(128 + (i - (pips - 1) / 2) * 22, 196, 8, 0, Math.PI * 2);
@@ -437,7 +439,7 @@ function tokenTexture(n: number) {
   t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  tokenTextures.set(n, t);
+  tokenTextures.set(key, t);
   return t;
 }
 
@@ -1277,6 +1279,7 @@ export class BoardView {
     face.position.y = 0.043;
     token.add(disc, plate, face);
     token.userData.face = face;
+    token.userData.num = num;
     token.position.y = TOP + 0.08;
     return token;
   }
@@ -1894,6 +1897,23 @@ export class BoardView {
   }
   private gangs: THREE.Group[] = [];
 
+  /** Les numéros vus de loin perdent leurs points et grossissent un peu : c'est eux qu'on lit sur un téléphone. */
+  private far = false;
+  private sizeTokens(px: number) {
+    // Hauteur du chiffre à l'écran, avec une marge pour ne pas hésiter entre les deux.
+    const tall = 0.24 * px;
+    if (tall < 13) this.far = true;
+    else if (tall > 14.5) this.far = false;
+    // Plus la carte est loin, plus il grossit, sans jamais atteindre les pièces posées aux sommets.
+    const k = this.far ? THREE.MathUtils.clamp(1.22 * (7.6 / tall) ** 0.7, 1.06, 1.46) : 1;
+    for (const { token } of this.tiles) {
+      if (!token || (token.userData.far === this.far && Math.abs(token.scale.x - k) < 0.01)) continue;
+      token.userData.far = this.far;
+      token.scale.setScalar(k);
+      ((token.userData.face as THREE.Mesh).material as THREE.MeshBasicMaterial).map = tokenTexture(token.userData.num, this.far);
+    }
+  }
+
   /** Garde une étiquette au-dessus de `min` pixels de haut, même quand la carte est vue de loin. */
   private keepLegible(sprite: THREE.Sprite, min: number) {
     // Rien ne passe devant une étiquette.
@@ -1929,7 +1949,7 @@ export class BoardView {
           const badge = textSprite(String(k.level), '#33281f', { bg: k.active ? '#f6c650' : '#e0d6c4', size: 0.23 });
           badge.position.set(0, 0.6, -0.02);
           g.userData.faces = true;
-          this.keepLegible(badge, 17);
+          this.keepLegible(badge, 15);
           g.add(badge);
           return g;
         },
@@ -1982,14 +2002,15 @@ export class BoardView {
           outline(g, this.colors[owner]);
           g.scale.setScalar(1.15);
           const tag = textSprite('2:1', '#1d1608', { bg: '#e2b23c', size: 0.22 });
-          tag.position.set(0, 0.62, 0);
+          tag.position.set(0, 0.5, 0);
           g.userData.faces = true;
-          this.keepLegible(tag, 17);
+          this.keepLegible(tag, 15);
           g.add(tag);
           return g;
         },
-        t.x - 0.36,
-        t.y + 0.3,
+        // Dans le coin de la case, à l'écart du numéro.
+        t.x - 0.5,
+        t.y + 0.38,
       );
     }
   }
@@ -2097,6 +2118,10 @@ export class BoardView {
 
   // ───────────────────── Modes et marqueurs ─────────────────────
 
+  /** Endroit jouable survolé à la souris : l'interface dit ce qu'il vaut. */
+  onSpot?: (id: number | null) => void;
+  private eyed: number | null = null;
+
   /** Repère visé, en attente de confirmation. */
   private aim: number | null = null;
   setAim(id: number | null) {
@@ -2112,6 +2137,8 @@ export class BoardView {
     this.markColor = color;
     this.mode = mode;
     this.aim = null;
+    // L'endroit survolé appartenait à l'ancien choix.
+    if (this.eyed !== null) this.onSpot?.((this.eyed = null));
     this.markers.clear();
     for (const { ring, edge } of this.rings) {
       ring.removeFromParent();
@@ -2564,7 +2591,13 @@ export class BoardView {
     const facing = this.controls.getAzimuthalAngle();
     this.tiles.forEach((obj, i) => {
       // Les numéros restent droits quand on tourne autour du plateau.
-      if (obj.token) (obj.token.userData.face as THREE.Mesh).rotation.z = facing;
+      if (obj.token) {
+        (obj.token.userData.face as THREE.Mesh).rotation.z = facing;
+        // Sous la brume, le numéro avance d'un pas : le rôdeur ne le cache plus.
+        const ahead = i === this.view?.robber && !this.space ? 0.17 : 0;
+        obj.token.position.x = Math.sin(facing) * ahead;
+        obj.token.position.z = Math.cos(facing) * ahead;
+      }
       if (obj.mist && !still) {
         obj.mist.position.y = TOP + Math.sin(t * 0.7 + i * 1.3) * 0.02;
         obj.mist.rotation.y = Math.sin(t * 0.22 + i) * 0.09;
@@ -2582,6 +2615,8 @@ export class BoardView {
     // Marqueurs qui respirent ; la pièce apparaît à l'endroit visé.
     const spotted = this.aim ?? (hit && (hit.userData.kind === 'vertex' || hit.userData.kind === 'edge') ? (hit.userData.id as number) : null);
     this.showGhost(spotted !== null && this.markers.children.length ? { kind: this.mode.kind, id: spotted } : null);
+    const under = this.mode.kind === 'none' ? null : this.mode.kind === 'robber' ? (this.mode.tiles.includes(hoverTile) ? hoverTile : null) : spotted;
+    if (under !== this.eyed) this.onSpot?.((this.eyed = under));
     const beat = still ? 0 : Math.sin(t * 4);
     for (const m of this.markers.children) {
       if (m.userData.still) continue;
@@ -2668,6 +2703,7 @@ export class BoardView {
       const k = THREE.MathUtils.clamp(l.min / (l.h * parent * px), 1, 2);
       l.sprite.scale.set(l.w * k, l.h * k, 1);
     }
+    this.sizeTokens(px);
     this.smoke.update(t, unit * this.renderer.getPixelRatio());
     if (!still) {
       this.air?.update(t, unit * this.renderer.getPixelRatio());

@@ -4,7 +4,7 @@ import type { RoomSummary } from '../../shared/api';
 import { CK_VP } from '../../shared/ck';
 import { SCENARIOS } from '../../shared/scenarios';
 import { PLAYER_COLOR_NAMES, PLAYER_COLORS, type ScenarioId } from '../../shared/types';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { GuideDialog } from '../guide';
 import { ISLES, MODES, modeOf } from '../modes';
 import { Icon } from '../ui';
@@ -158,34 +158,19 @@ export function ModeField({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSe
   );
 }
 
-export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void }) {
+/** `children` : champs glissés avant les réglages fins. */
+export function RoomFields({ v, set, children }: { v: RoomSettings; set: (p: Partial<RoomSettings>) => void; children?: ReactNode }) {
   const seats = v.seats;
   const setSeats = (s: RoomSettings['seats']) => set({ seats: s });
   const quick = v.board === 'small';
   const maxSeats = v.scenario || v.ck || quick ? 4 : 6;
   const humans = seats.filter((s) => s.kind === 'human').length;
+  const tuned = quick || v.gentle || v.dice === 'deck' || v.board === 'classic' || v.vp !== (v.ck ? CK_VP : v.scenario ? SCENARIOS[v.scenario].vp : 10);
+  // Déjà réglés autrement à l'ouverture : on les montre.
+  const [fine] = useState(tuned);
+  const sum = [`${v.vp} points pour gagner`, quick && 'partie éclair', v.gentle && (v.scenario === 'stars' ? 'trou noir clément' : 'brume clémente'), !v.scenario && !quick && (v.board === 'classic' && seats.length <= 4 ? 'plateau classique' : 'plateau aléatoire'), !v.ck && (v.dice === 'deck' ? 'paquet du destin' : 'dés')].filter(Boolean).join(', ');
   return (
     <>
-        <div className="field">
-          <span className="legend">Rythme</span>
-          <Segmented
-            label="Rythme de la partie"
-            value={v.mode}
-            onChange={(mode) => set({ mode })}
-            options={[
-              ['live', 'En direct', 'Tout le monde est là ; tours chronométrés'],
-              ['async', 'En différé', 'Chacun joue quand il peut'],
-            ]}
-          />
-        </div>
-
-        <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <div className="field grow" style={{ minWidth: 160 }}>
-            <label htmlFor="rt">Temps par tour</label>
-            <TurnTimeSelect id="rt" v={v} set={set} />
-          </div>
-        </div>
-
         <div className="field">
           <span className="legend">Sièges</span>
           <div className="col" style={{ gap: 6 }}>
@@ -226,6 +211,36 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
         </div>
 
         <div className="field">
+          <span className="legend">Rythme</span>
+          <Segmented
+            label="Rythme de la partie"
+            value={v.mode}
+            onChange={(mode) => set({ mode })}
+            options={[
+              ['live', 'En direct', 'Tout le monde est là ; tours chronométrés'],
+              ['async', 'En différé', 'Chacun joue quand il peut'],
+            ]}
+          />
+        </div>
+
+        <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <div className="field grow" style={{ minWidth: 160 }}>
+            <label htmlFor="rt">Temps par tour</label>
+            <TurnTimeSelect id="rt" v={v} set={set} />
+          </div>
+        </div>
+
+        {children}
+
+        <details className="fine" open={fine}>
+          <summary>
+            <span>
+              <strong>Réglages fins</strong>
+              <small>{sum}</small>
+            </span>
+            <Icon name="chevron" />
+          </summary>
+        <div className="field">
           <span className="legend">Variantes</span>
           <div className="segmented" role="group" aria-label="Variantes">
             {!v.scenario && !v.ck && (
@@ -265,7 +280,7 @@ export function RoomFields({ v, set }: { v: RoomSettings; set: (p: Partial<RoomS
             <input id="rv" className="input" type="number" min={5} max={20} value={v.vp} onChange={(e) => set({ vp: Math.max(5, Math.min(20, Number(e.target.value) || 10)) })} />
           </div>
         </div>
-
+        </details>
     </>
   );
 }

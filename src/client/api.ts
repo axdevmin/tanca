@@ -112,7 +112,7 @@ export function navigate(to: string) {
 export function ago(ts: number | null | undefined, now = Date.now()): string {
   if (!ts) return 'jamais';
   const m = Math.round((now - ts) / 60000);
-  if (m < 1) return "à l'instant";
+  if (m < 1) return "à l’instant";
   if (m < 60) return `il y a ${m} min`;
   const h = Math.round(m / 60);
   if (h < 24) return `il y a ${h} h`;

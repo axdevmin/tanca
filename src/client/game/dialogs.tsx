@@ -83,7 +83,7 @@ export function GoldDialog({ view, need, act }: { view: GameView; need: number; 
   const [err, setErr] = useState('');
   const total = resTotal(pick);
   return (
-    <Modal title={`${inHanami() ? 'Le train arrive !' : "De l'or !"} Choisis ${want} ressource${want > 1 ? 's' : ''}`}>
+    <Modal title={`${inHanami() ? 'Le train arrive !' : "De l’or !"} Choisis ${want} ressource${want > 1 ? 's' : ''}`}>
       <p className="muted" style={{ margin: 0 }}>
         {inHanami() ? 'Tu as posé un rail sur ce trajet : prends la ressource de ton choix à la banque.' : 'Chaque pépite se change contre la ressource de ton choix, prise à la banque.'}
       </p>
@@ -136,7 +136,11 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
   const me = view.me!;
   const hand = view.players[me].resources!;
   const [tab, setTab] = useState<'bank' | 'players'>(() => (view.players.length > 1 && !kindsOf(view).some((r) => (hand[r] ?? 0) >= tradeRate(view, me, r)) ? 'players' : 'bank'));
-  const [give, setGive] = useState<Card | null>(null);
+  // Une seule ressource se troque à la banque : elle est déjà choisie.
+  const [give, setGive] = useState<Card | null>(() => {
+    const able = kindsOf(view).filter((r) => (hand[r] ?? 0) >= tradeRate(view, me, r));
+    return able.length === 1 ? able[0] : null;
+  });
   const [get, setGet] = useState<Card | null>(null);
   const [count, setCount] = useState(1);
   const [offerGive, setOfferGive] = useState<ResMap>(emptyRes());
@@ -211,14 +215,14 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
             ))}
           </div>
           <label className="row" style={{ gap: 10, cursor: 'pointer', alignItems: 'flex-start' }}>
-            <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} style={{ marginTop: 3, accentColor: 'var(--accent)' }} />
+            <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} style={{ marginTop: 3 }} />
             <span>
               <strong style={{ fontWeight: 600 }}>Conclure avec le premier qui accepte</strong>
               <span className="faint" style={{ display: 'block', fontSize: 15 }}>
                 {auto
-                  ? "L'échange se fait dès qu'un joueur accepte, même si tu n'es plus là. Pratique en différé."
+                  ? "L’échange se fait dès qu’un joueur accepte, même si tu n’es plus là. Pratique en différé."
                   : 'Tu choisiras toi-même avec qui conclure parmi ceux qui acceptent.'}{' '}
-                L'offre reste ouverte jusqu'à la fin de ton tour.
+                L’offre reste ouverte jusqu’à la fin de ton tour.
               </span>
             </span>
           </label>
@@ -233,7 +237,7 @@ export function TradeDialog({ view, act, onClose, notify, defaultAuto }: { view:
               } else notify(r.error ?? 'Erreur', true);
             }}
           >
-            {!resTotal(offerGive) || !resTotal(offerGet) ? 'Choisis ce que tu donnes et veux' : "Proposer l'échange"}
+            {!resTotal(offerGive) || !resTotal(offerGet) ? 'Choisis ce que tu donnes et veux' : "Proposer l’échange"}
           </button>
         </div>
       )}
@@ -288,7 +292,7 @@ export function OfferPanel({ view, act, notify }: { view: GameView; act: Act; no
             ),
           )}
           <button className="btn sm ghost" onClick={() => run({ type: 'cancelTrade' })}>
-            Retirer l'offre
+            Retirer l’offre
           </button>
         </div>
       ) : (

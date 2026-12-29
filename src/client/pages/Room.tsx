@@ -13,6 +13,8 @@ import { Icon, Logo, Modal } from '../ui';
 import { AdminRoom } from './AdminRoom';
 import { JoinRoom } from './Lobby';
 
+const NO_CHAT: ChatMessage[] = [];
+
 export type RoomSocket = Socket<ServerToClient, ClientToServer>;
 
 /** Lien de reprise : /r/<id>#seat=<idx>.<jeton>, à ouvrir sur un autre appareil. */
@@ -27,7 +29,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   consumeResumeLink(roomId);
   const [room, setRoom] = useState<RoomSummary | null>(null);
   const [state, setState] = useState<StatePayload | null>(null);
-  const [chat, setChat] = useState<ChatMessage[]>([]);
+  /** `null` tant que le serveur n'a pas envoyé l'historique. */
+  const [chat, setChat] = useState<ChatMessage[] | null>(null);
   const [denied, setDenied] = useState<null | 'password' | 'missing'>(null);
   const [connected, setConnected] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
@@ -68,7 +71,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     s.on('room', setRoom);
     s.on('state', setState);
     s.on('chatHistory', setChat);
-    s.on('chat', (m) => setChat((c) => [...c, m].slice(-300)));
+    s.on('chat', (m) => setChat((c) => [...(c ?? []), m].slice(-300)));
     return () => {
       document.removeEventListener('visibilitychange', onVis);
       s.disconnect();
@@ -131,9 +134,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
     );
 
   if (room.status === 'waiting' || !state) {
-    return <WaitingRoom room={room} onSeat={() => setGen((g) => g + 1)} chat={chat} say={say} connected={connected} />;
+    return <WaitingRoom room={room} onSeat={() => setGen((g) => g + 1)} chat={chat ?? []} say={say} connected={connected} />;
   }
-  return <Game room={room} payload={state} chat={chat} act={act} pause={pause} say={say} connected={connected} />;
+  return <Game room={room} payload={state} chat={chat ?? NO_CHAT} chatReady={chat !== null} act={act} pause={pause} say={say} connected={connected} />;
 }
 
 function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolean; room: RoomSummary; onSeat: () => void; chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {
@@ -374,7 +377,7 @@ export function RecoverSeat({ roomId, seat, onClose, onDone }: { roomId: string;
     <Modal title="Reprendre ce siège" onClose={onClose}>
       <form className="col" style={{ gap: 14 }} onSubmit={submit}>
         <p className="muted" style={{ margin: 0 }}>
-          L'appareil qui occupait ce siège en perdra l'accès. À n'utiliser que pour ton propre siège.
+          L’appareil qui occupait ce siège en perdra l’accès. À n’utiliser que pour ton propre siège.
         </p>
         {!owner && (
           <div className="field">

@@ -433,7 +433,7 @@ export function applyAction(prev: GameState, player: number, action: Action, now
       ckRespond(ctx, action);
       break;
     default:
-      assert(player === s.current, "Ce n'est pas ton tour.");
+      assert(player === s.current, "Ce n’est pas ton tour.");
       if (s.phase === 'setup') doSetup(ctx, action);
       else doMain(ctx, action);
   }
@@ -449,7 +449,7 @@ export function applyAction(prev: GameState, player: number, action: Action, now
 /** Met la partie en pause ou la relance ; le temps restant du tour est conservé. */
 export function setPaused(prev: GameState, player: number, paused: boolean, now: number): GameState {
   assert(prev.phase !== 'ended', 'La partie est terminée.');
-  assert(!!prev.paused !== paused, paused ? 'La partie est déjà en pause.' : "La partie n'est pas en pause.");
+  assert(!!prev.paused !== paused, paused ? 'La partie est déjà en pause.' : "La partie n’est pas en pause.");
   const s = structuredClone(prev);
   if (paused) s.paused = { at: now, by: player };
   else {
@@ -533,9 +533,9 @@ export function startTurnClock(s: GameState, now: number) {
 function doSetup(ctx: Ctx, action: Action) {
   const { s, now, player } = ctx;
   const st = s.setup!;
-  assert(s.pending?.kind !== 'gold', "On attend le choix de l'or.");
+  assert(s.pending?.kind !== 'gold', "On attend le choix de l’or.");
   if (action.type === 'placeShip') {
-    assert(st.need === 'road', "Pose d'abord ta colonie.");
+    assert(st.need === 'road', "Pose d’abord ta colonie.");
     assert(s.board.edges[action.edge], 'Emplacement inconnu.');
     assert(shipAllowed(s, player, action.edge), 'Le navire doit partir de la colonie que tu viens de poser, en mer.');
     s.ships![action.edge] = player;
@@ -544,7 +544,7 @@ function doSetup(ctx: Ctx, action: Action) {
     return finishSetupRoad(ctx);
   }
   if (action.type === 'placeSettlement') {
-    assert(st.need === 'settlement', "Pose d'abord ta route.");
+    assert(st.need === 'settlement', "Pose d’abord ta route.");
     assert(s.board.vertices[action.vertex], 'Emplacement inconnu.');
     assert(settlementAllowed(s, player, action.vertex), 'Emplacement interdit (règle de distance).');
     const city = startsWithCity(s) && st.round === 2;
@@ -582,7 +582,7 @@ function doSetup(ctx: Ctx, action: Action) {
     return;
   }
   if (action.type === 'placeRoad') {
-    assert(st.need === 'road', "Pose d'abord ta colonie.");
+    assert(st.need === 'road', "Pose d’abord ta colonie.");
     assert(s.board.edges[action.edge], 'Emplacement inconnu.');
     assert(roadAllowed(s, player, action.edge), 'La route doit partir de la colonie que tu viens de poser.');
     s.roads[action.edge] = player;
@@ -636,7 +636,7 @@ function doMain(ctx: Ctx, action: Action) {
     return ckPlaceKnight(ctx, action.vertex);
   }
   if (pending?.kind === 'robber') {
-    assert(action.type === 'moveRobber', "Déplace d'abord la brume.");
+    assert(action.type === 'moveRobber', "Déplace d’abord la brume.");
     return doMoveRobber(ctx, action.tile, action.victim ?? null);
   }
   if (pending?.kind === 'roadBuilding') {
@@ -682,7 +682,7 @@ function doMain(ctx: Ctx, action: Action) {
       return endTurn(ctx);
   }
 
-  assert(s.rolled, "Lance d'abord les dés.");
+  assert(s.rolled, "Lance d’abord les dés.");
   if (s.ck && ckMain(ctx, action)) return;
   if (s.space && spaceMain(ctx, action)) return;
   if (s.hanami && hanamiMain(ctx, action)) return;
@@ -787,7 +787,7 @@ function doMain(ctx: Ctx, action: Action) {
       const getR = sanitize(action.get);
       assert(resTotal(giveR) > 0 && resTotal(getR) > 0, 'Il faut donner et recevoir quelque chose.');
       assert(CARDS.every((k) => !(giveR[k] && getR[k])), 'Une même ressource ne peut pas être des deux côtés.');
-      assert(hasRes(s.players[player].resources, giveR), "Tu n'as pas ces ressources.");
+      assert(hasRes(s.players[player].resources, giveR), "Tu n’as pas ces ressources.");
       s.trade = { from: player, give: giveR, get: getR, responses: {}, auto: !!action.auto };
       log(s, now, `${name(s, player)} propose ${fmtRes(giveR, s)} contre ${fmtRes(getR, s)}${action.auto ? ' (conclu avec le premier qui accepte)' : ''}.`, { player });
       return;
@@ -795,9 +795,9 @@ function doMain(ctx: Ctx, action: Action) {
     case 'confirmTrade': {
       const t = s.trade;
       assert(t, 'Aucune offre en cours.');
-      assert(t.responses[action.with] === true, "Ce joueur n'a pas accepté.");
-      assert(hasRes(s.players[player].resources, t.give), "Tu n'as plus ces ressources.");
-      assert(hasRes(s.players[action.with].resources, t.get), "L'autre joueur n'a plus ces ressources.");
+      assert(t.responses[action.with] === true, "Ce joueur n’a pas accepté.");
+      assert(hasRes(s.players[player].resources, t.give), "Tu n’as plus ces ressources.");
+      assert(hasRes(s.players[action.with].resources, t.get), "L’autre joueur n’a plus ces ressources.");
       executeTrade(ctx, action.with);
       return;
     }
@@ -890,7 +890,7 @@ function doRoll(ctx: Ctx) {
 function doDiscard(ctx: Ctx, resources: Partial<ResMap>) {
   const { s, player, now } = ctx;
   const p = s.pending;
-  assert(p?.kind === 'discard' && p.amounts[player] !== undefined, "Tu n'as rien à défausser.");
+  assert(p?.kind === 'discard' && p.amounts[player] !== undefined, "Tu n’as rien à défausser.");
   const r = sanitize(resources);
   assert(resTotal(r) === p.amounts[player], `Il faut défausser exactement ${p.amounts[player]} cartes.`);
   pay(s, player, r);
@@ -979,14 +979,14 @@ function doPlayDev(ctx: Ctx, action: Extract<Action, { type: 'playDev' }>) {
   assert(!s.devPlayedThisTurn, 'Une seule carte développement par tour.');
   const me = s.players[player];
   const idx = me.dev.findIndex((d) => d.card === action.card && d.boughtOnTurn < s.turnNumber);
-  assert(idx >= 0, me.dev.some((d) => d.card === action.card) ? 'Carte achetée ce tour-ci : joue-la au prochain.' : "Tu n'as pas cette carte.");
+  assert(idx >= 0, me.dev.some((d) => d.card === action.card) ? 'Carte achetée ce tour-ci : joue-la au prochain.' : "Tu n’as pas cette carte.");
 
   switch (action.card) {
     case 'knight':
       me.knights++;
       s.pending = { kind: 'robber', reason: 'knight' };
       if (me.knights >= 3 && (!s.largestArmy || me.knights > s.largestArmy.size)) {
-        if (s.largestArmy?.player !== player) log(s, now, `${me.name} ${s.space ? 'a la plus grande escorte' : "prend l'armée la plus puissante"}.`, { player });
+        if (s.largestArmy?.player !== player) log(s, now, `${me.name} ${s.space ? 'a la plus grande escorte' : "prend l’armée la plus puissante"}.`, { player });
         s.largestArmy = { player, size: me.knights };
       }
       break;
@@ -1045,7 +1045,7 @@ function executeTrade(ctx: Ctx, other: number) {
   }
   s.trade = null;
   ctx.ev.push({ type: 'trade', a: t.from, b: other });
-  log(s, now, `${name(s, t.from)} et ${name(s, other)} concluent l'échange : ${fmtRes(t.give, s)} contre ${fmtRes(t.get, s)}.`, { player: t.from });
+  log(s, now, `${name(s, t.from)} et ${name(s, other)} concluent l’échange : ${fmtRes(t.give, s)} contre ${fmtRes(t.get, s)}.`, { player: t.from });
 }
 
 function doRespondTrade(ctx: Ctx, accept: boolean) {
@@ -1053,9 +1053,9 @@ function doRespondTrade(ctx: Ctx, accept: boolean) {
   const t = s.trade;
   assert(s.phase === 'main' && t, 'Aucune offre en cours.');
   assert(player !== t.from, 'Tu ne peux pas répondre à ta propre offre.');
-  if (accept) assert(hasRes(s.players[player].resources, t.get), "Tu n'as pas les ressources demandées.");
+  if (accept) assert(hasRes(s.players[player].resources, t.get), "Tu n’as pas les ressources demandées.");
   t.responses[player] = accept;
-  log(s, now, `${name(s, player)} ${accept ? 'accepte' : 'refuse'} l'offre.`, { player });
+  log(s, now, `${name(s, player)} ${accept ? 'accepte' : 'refuse'} l’offre.`, { player });
   // Offre « automatique » : l'échange se fait sans attendre le retour de celui qui l'a proposée.
   if (accept && t.auto && hasRes(s.players[t.from].resources, t.give)) executeTrade(ctx, player);
 }
@@ -1142,7 +1142,7 @@ export function addGold(ctx: Ctx, player: number, n: number) {
 function doPickGold(ctx: Ctx, resources: Partial<ResMap>) {
   const { s, player, now } = ctx;
   const p = s.pending;
-  assert(p?.kind === 'gold' && p.amounts[player] !== undefined, "Tu n'as pas d'or à échanger.");
+  assert(p?.kind === 'gold' && p.amounts[player] !== undefined, "Tu n’as pas d’or à échanger.");
   const r = sanitize(resources);
   const bankTotal = RESOURCES.reduce((k, x) => k + s.bank[x], 0);
   const want = Math.min(p.amounts[player], bankTotal);
@@ -1170,7 +1170,7 @@ function revealAround(ctx: Ctx, edge: number) {
       bonus = ` et reçoit 1 ${RESOURCE_LABEL[res].toLowerCase()}`;
     } else if (s.config.discoveryBonus && tile.terrain === 'gold' && (!s.pending || s.pending.kind === 'gold')) {
       addGold(ctx, player, 1);
-      bonus = " et trouve une pépite d'or";
+      bonus = " et trouve une pépite d’or";
     }
     const what = tile.terrain === 'sea' ? 'de la mer' : `une terre : ${TERRAIN_LABEL[tile.terrain].toLowerCase()}${tile.number ? ` (${tile.number})` : ''}`;
     log(s, now, `${name(s, player)} découvre ${what}${bonus}.`, { player });
@@ -1188,7 +1188,7 @@ function awardIsland(ctx: Ctx, vertex: number) {
   me.bonusIslands ??= [];
   if (me.bonusIslands.includes(isl)) return;
   me.bonusIslands.push(isl);
-  log(s, now, `${me.name} s'installe sur une nouvelle île : +${pts} points.`, { player });
+  log(s, now, `${me.name} s’installe sur une nouvelle île : +${pts} points.`, { player });
 }
 
 export function updateLongestRoad(ctx: Ctx) {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CARDS, type Card, type ResMap } from '../shared/types';
 import { artOf, label } from './skin';
 
@@ -29,6 +29,7 @@ const PATHS: Record<string, ReactNode> = {
   bell: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4" />,
   chevron: <path d="M7 10l5 5 5-5" />,
   trade: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
+  forward: <path d="M9 5l7 7-7 7" />,
   back: <path d="M15 5l-7 7 7 7" />,
   logout: <path d="M10 4H5v16h5M9.5 12H20M16 8l4 4-4 4" />,
   plus: <path d="M12 5v14M5 12h14" />,
@@ -80,34 +81,56 @@ export function Modal({ title, children, onClose, wide }: { title?: ReactNode; c
     (focused ?? d).focus();
     return () => d.close();
   }, []);
+  /** Une réponse imposée ne se ferme pas, mais s'écarte le temps de regarder le plateau. */
+  const [aside, setAside] = useState(false);
+  const back = useRef<HTMLButtonElement>(null);
+  const step = (away: boolean) => {
+    setAside(away);
+    if (away) ref.current!.close();
+    else ref.current!.showModal();
+  };
+  useEffect(() => void (aside && back.current?.focus()), [aside]);
   return (
-    <dialog
-      ref={ref}
-      tabIndex={-1}
-      className={`modal ${wide ? 'wide' : ''}`}
-      aria-labelledby={title ? id : undefined}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose?.();
-      }}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}
-    >
-      <div className="modal-body">
-        {(title || onClose) && (
-          <div className="row" style={{ alignItems: 'flex-start' }}>
-            <h2 id={id} className="grow" style={{ paddingTop: 9 }}>
-              {title}
-            </h2>
-            {onClose && (
-              <button type="button" className="btn ghost icon" onClick={onClose} aria-label="Fermer">
-                <Icon name="x" />
-              </button>
-            )}
-          </div>
-        )}
-        {children}
-      </div>
-    </dialog>
+    <>
+      {aside && (
+        <button ref={back} type="button" className="btn primary lg aside-back" onClick={() => step(false)}>
+          Revenir à mon choix
+        </button>
+      )}
+      <dialog
+        ref={ref}
+        tabIndex={-1}
+        className={`modal ${wide ? 'wide' : ''}`}
+        aria-labelledby={title ? id : undefined}
+        onCancel={(e) => {
+          e.preventDefault();
+          if (onClose) onClose();
+          else step(true);
+        }}
+        onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}
+      >
+        <div className="modal-body">
+          {(title || onClose) && (
+            <div className="row" style={{ alignItems: 'flex-start' }}>
+              <h2 id={id} className="grow" style={{ paddingTop: 9 }}>
+                {title}
+              </h2>
+              {onClose && (
+                <button type="button" className="btn ghost icon" onClick={onClose} aria-label="Fermer">
+                  <Icon name="x" />
+                </button>
+              )}
+              {!onClose && (
+                <button type="button" className="btn ghost" onClick={() => step(true)}>
+                  <Icon name="eye" /> Plateau
+                </button>
+              )}
+            </div>
+          )}
+          {children}
+        </div>
+      </dialog>
+    </>
   );
 }
 

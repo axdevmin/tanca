@@ -115,6 +115,8 @@ function choose(roomId: string, on: boolean) {
 }
 
 const granted = () => 'Notification' in window && Notification.permission === 'granted';
+/** Le joueur a déjà choisi, dans un sens ou dans l'autre. */
+export const pushSettled = (roomId: string) => choices()[roomId] !== undefined || ('Notification' in window && Notification.permission === 'denied');
 export const pushOn = (roomId: string) => pushSupport() === 'ok' && granted() && choices()[roomId] === true;
 
 /** Abonne cet appareil à ce salon. */

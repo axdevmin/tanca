@@ -513,13 +513,13 @@ export const RESOURCE_COLOR: Record<Card, string> = {
 
 export const TERRAIN_LABEL: Record<Terrain, string> = {
   forest: 'Forêt',
-  hills: "Carrière d'argile",
+  hills: "Carrière d’argile",
   pasture: 'Prairie',
   fields: 'Champ de blé',
   mountains: 'Montagne',
   desert: 'Cratère',
   sea: 'Mer',
-  gold: "Rivière d'or",
+  gold: "Rivière d’or",
   fog: 'Brouillard',
 };
 

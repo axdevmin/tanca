@@ -426,7 +426,7 @@ const TERRAIN_SHORT: Partial<Record<string, string>> = { forest: 'Forêt', hills
 export function ckRespond(ctx: Ctx, action: Extract<Action, { type: 'respond' }>) {
   const { s, player, now } = ctx;
   const p = s.pending;
-  assert(p?.kind === 'respond' && p.requests[player], "Rien ne t'est demandé.");
+  assert(p?.kind === 'respond' && p.requests[player], "Rien ne t’est demandé.");
   const req = p.requests[player];
   let follow: Extract<GameState['pending'], { kind: 'placeKnight' }> | null = null;
   if (req.type === 'cards') {
@@ -443,7 +443,7 @@ export function ckRespond(ctx: Ctx, action: Extract<Action, { type: 'respond' }>
       pay(s, player, cards);
       log(s, now, `${name(s, player)} défausse ${resTotal(cards)} carte${resTotal(cards) > 1 ? 's' : ''}.`, { player });
     } else {
-      assert(hasRes(s.players[player].resources, cards), "Tu n'as pas ces cartes.");
+      assert(hasRes(s.players[player].resources, cards), "Tu n’as pas ces cartes.");
       for (const k of CARDS) {
         const n = cards[k] ?? 0;
         if (!n) continue;
@@ -515,7 +515,7 @@ export function ckPickFrom(ctx: Ctx, action: Extract<Action, { type: 'pickFrom' 
     const cards = sanitize(action.cards);
     const avail = resTotal(s.players[p.target].resources);
     assert(resTotal(cards) === Math.min(2, avail), 'Prends 2 cartes.');
-    assert(hasRes(s.players[p.target].resources, cards), "Il n'a pas ces cartes.");
+    assert(hasRes(s.players[p.target].resources, cards), "Il n’a pas ces cartes.");
     for (const k of CARDS) {
       const n = cards[k] ?? 0;
       if (!n) continue;
@@ -617,7 +617,7 @@ export function ckMain(ctx: Ctx, action: Action): boolean {
     case 'moveKnight': {
       const k = c.knights[action.from];
       assert(k && k.owner === player, 'Choisis un de tes chevaliers.');
-      assert(canAct(s, k), k.active ? 'Un chevalier activé ce tour ne peut pas encore agir.' : "Ce chevalier n'est pas actif.");
+      assert(canAct(s, k), k.active ? 'Un chevalier activé ce tour ne peut pas encore agir.' : "Ce chevalier n’est pas actif.");
       const { move, displace } = knightMoves(s, action.from);
       if (move.includes(action.to)) {
         delete c.knights[action.from];
@@ -637,7 +637,7 @@ export function ckMain(ctx: Ctx, action: Action): boolean {
     case 'chaseRobber': {
       const k = c.knights[action.vertex];
       assert(k && k.owner === player, 'Choisis un de tes chevaliers.');
-      assert(canAct(s, k), k.active ? 'Un chevalier activé ce tour ne peut pas encore agir.' : "Ce chevalier n'est pas actif.");
+      assert(canAct(s, k), k.active ? 'Un chevalier activé ce tour ne peut pas encore agir.' : "Ce chevalier n’est pas actif.");
       assert(c.attacks > 0, 'La brume ne bouge pas avant la première attaque barbare.');
       assert(s.board.vertices[action.vertex].tiles.includes(s.robber), 'Le chevalier doit border la case de la brume.');
       k.active = false;
@@ -729,9 +729,9 @@ function playProgress(ctx: Ctx, action: Extract<Action, { type: 'playProgress' }
   const c = ck(s);
   const hand = c.progress[player];
   const idx = hand.indexOf(action.card);
-  assert(idx >= 0, "Tu n'as pas cette carte.");
-  if (action.card === 'alchemist') assert(!s.rolled, "L'alchimiste se joue avant de lancer les dés.");
-  else assert(s.rolled, "Lance d'abord les dés.");
+  assert(idx >= 0, "Tu n’as pas cette carte.");
+  if (action.card === 'alchemist') assert(!s.rolled, "L’alchimiste se joue avant de lancer les dés.");
+  else assert(s.rolled, "Lance d’abord les dés.");
   const others = s.players.map((_, i) => i).filter((i) => i !== player);
   const mine = publicPoints(s, player);
   const use = () => {
@@ -809,7 +809,7 @@ function playProgress(ctx: Ctx, action: Extract<Action, { type: 'playProgress' }
       }
       const need: Partial<ResMap> = {};
       for (const o of Object.keys(requests)) need[gives[+o]] = (need[gives[+o]] ?? 0) + 1;
-      assert(hasRes(s.players[player].resources, need), "Tu n'as pas les ressources à offrir.");
+      assert(hasRes(s.players[player].resources, need), "Tu n’as pas les ressources à offrir.");
       use();
       for (const o of Object.keys(requests).map(Number)) {
         s.players[player].resources[gives[o]]--;
@@ -821,7 +821,7 @@ function playProgress(ctx: Ctx, action: Extract<Action, { type: 'playProgress' }
     case 'masterMerchant': {
       const t = action.player!;
       assert(others.includes(t) && publicPoints(s, t) > mine, 'Choisis un joueur qui a plus de points que toi.');
-      assert(resTotal(s.players[t].resources) > 0, "Ce joueur n'a aucune carte.");
+      assert(resTotal(s.players[t].resources) > 0, "Ce joueur n’a aucune carte.");
       use();
       s.pending = { kind: 'pick', card: 'masterMerchant', target: t };
       return;
