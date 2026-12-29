@@ -167,7 +167,7 @@ Tous fabriqués par `src/client/sound.ts` (aucun fichier audio, donc aucune lice
 
 ## Affichage simple
 
-Pour les téléphones qui peinent : même plateau, mêmes couleurs, mais la mer est une image fixe, sans oiseaux, nuages ni fumée, et rien n'est redessiné tant que rien ne bouge (une image par seconde au repos). Il s'active seul quand le plateau descend durablement sous 25 images par seconde ; le bouton « Affichage simple / complet » du menu l'emporte toujours, et le choix est gardé par appareil (`src/client/display.ts`). Un nouveau décor animé doit s'éteindre dans `BoardView.setLight`.
+Pour les téléphones qui peinent : même plateau, mêmes couleurs, mais la mer est une image fixe, sans oiseaux, nuages ni fumée, et rien n'est redessiné tant que rien ne bouge (une image par seconde au repos). Quand le plateau descend sous 25 images par seconde, la finesse baisse d'abord (de 2 à 1,5 point par pixel) ; si ça ne suffit pas, l'affichage simple s'active seul ; le bouton « Affichage simple / complet » du menu l'emporte toujours, et le choix est gardé par appareil (`src/client/display.ts`). Un nouveau décor animé doit s'éteindre dans `BoardView.setLight`.
 
 ## Constellations
 

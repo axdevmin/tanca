@@ -1,13 +1,13 @@
 // Ce qui vit autour de l'île sans rien dire du jeu : ombres de nuages et mouettes.
 
 import * as THREE from 'three';
-import { NOISE_GLSL } from '../seaGlsl';
+import { NOISE, NOISE_GLSL } from '../seaGlsl';
 import { Kit } from './pieces3d';
 
 /** Ombres de nuages qui glissent sur l'eau et les terres : une seule nappe, qui assombrit ce qu'elle couvre. */
 export function cloudShadows(time: { value: number }) {
   const m = new THREE.ShaderMaterial({
-    uniforms: { uTime: time },
+    uniforms: { uTime: time, ...NOISE },
     vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `varying vec2 vP; uniform float uTime; ${NOISE_GLSL}
       void main() {

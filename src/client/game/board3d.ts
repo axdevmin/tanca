@@ -8,7 +8,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { fogMesh, knightMesh, landmarkMesh, merchantMesh, prowlerMesh, rampartMesh } from './pawns3d';
 import { indexed, snowed, BUILDING_SCALE, buildingMesh, FLUES, lifted, ROAD_GAP, roadMesh } from './pieces3d';
 import { Smoke } from './smoke3d';
-import { DRIFTS, SEA_GLSL } from '../seaGlsl';
+import { DRIFTS, NOISE, SEA_GLSL } from '../seaGlsl';
 import { cloudShadows, Gulls } from './life3d';
 import { bollardMesh, corsairMesh, pierMesh, shipMesh, traderMesh } from './boats3d';
 import { dressTile } from './scenery3d';
@@ -496,6 +496,7 @@ export class BoardView {
   private fx = new THREE.Group();
   private sea!: THREE.Mesh;
   private seaUniforms = {
+    ...NOISE,
     uTime: { value: 0 },
     uSpan: { value: 20 },
     uWater: { value: waterOf(SUMMER) },
@@ -636,6 +637,8 @@ export class BoardView {
     this.busyUntil = Math.max(this.busyUntil, performance.now() + ms);
   }
 
+  /** Finesse la plus haute que l'appareil tient, en points par pixel. */
+  private fine = 2;
   private setRatio(max: number) {
     const r = Math.min(window.devicePixelRatio, max);
     if (r !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(r);
@@ -645,7 +648,7 @@ export class BoardView {
     this.stir();
     if (on === this.light) return;
     this.light = on;
-    this.setRatio(on ? 1.5 : 2);
+    this.setRatio(on ? 1.5 : this.fine);
     this.sun.shadow.mapSize.setScalar(on ? 1024 : 2048);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
@@ -681,6 +684,14 @@ export class BoardView {
     p.bad = avg > 40 ? p.bad + 1 : 0;
     p.from = now;
     p.frames = 0;
+    // Une image un peu moins fine suffit souvent : on essaie avant de retirer quoi que ce soit.
+    if (p.bad && this.fine > 1.5 && this.renderer.getPixelRatio() > 1.5) {
+      this.setRatio((this.fine = 1.5));
+      // Changer de finesse efface l'image : on la redessine aussitôt.
+      this.stir();
+      p.bad = 0;
+      return;
+    }
     if (p.bad > 1 || avg > 80) {
       const tell = this.onSlow;
       this.onSlow = null;
@@ -920,7 +931,7 @@ export class BoardView {
     const quad = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
-        uniforms: { uCoast: this.seaUniforms.uCoast, uSpan: this.seaUniforms.uSpan, uCentre: this.seaUniforms.uCentre, uWater: this.seaUniforms.uWater, uFoam: this.seaUniforms.uFoam, uWeb: this.seaUniforms.uWeb, uDrift: this.seaUniforms.uDrift },
+        uniforms: { ...NOISE, uCoast: this.seaUniforms.uCoast, uSpan: this.seaUniforms.uSpan, uCentre: this.seaUniforms.uCentre, uWater: this.seaUniforms.uWater, uFoam: this.seaUniforms.uFoam, uWeb: this.seaUniforms.uWeb, uDrift: this.seaUniforms.uDrift },
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
         // La racine garde de la finesse dans les bleus sombres, sur 8 bits.
         fragmentShader: `varying vec2 vUv; uniform sampler2D uCoast; uniform float uSpan; uniform vec2 uCentre; ${SEA_GLSL}
@@ -1148,7 +1159,10 @@ export class BoardView {
     this.resetCamera(false);
     this.mapCoast(board);
     for (const t of this.tiles) this.drop(t);
-    for (const b of this.boats) this.world.remove(b);
+    for (const b of this.boats) {
+      this.world.remove(b);
+      if (b.userData.own) (b as THREE.Mesh).geometry.dispose();
+    }
     this.tiles = [];
     this.boats = [];
     this.pieceKeys.forEach((o) => this.pieces.remove(o));
@@ -1175,7 +1189,7 @@ export class BoardView {
       this.tiles.push(obj);
     });
 
-    for (const p of board.ports) this.buildPort(board, p.id);
+    this.mergeQuays(board.ports.flatMap((p) => this.buildPort(board, p.id)));
   }
 
   /** Retire une case et libère ce qui n'appartient qu'à elle : son tapis peint et son décor assemblé. */
@@ -1228,7 +1242,8 @@ export class BoardView {
     ground.map = paintGround(terrain, id, pal, this.mood, (deco.userData.marks as Painter[]) ?? [], footprint(baked?.geometry ?? null, TOP + 0.015), this.touch ? 256 : 384);
     const top = new THREE.Mesh(SOIL.turf, ground);
     top.position.y = TOP + 0.015;
-    top.castShadow = top.receiveShadow = true;
+    // La motte porte déjà la même ombre.
+    top.receiveShadow = true;
     top.userData = { kind: 'tile', id };
     body.userData = { kind: 'tile', id };
     lift.add(body, top);
@@ -1286,7 +1301,22 @@ export class BoardView {
     dressTile(parent, this.board!.tiles[id], this.mood, { hanami: !!v?.hanami, plains: !!v?.crossing, modern: !!v?.energy, side: this.side, pack: v ? packOf(v) : '', dress: this.dress });
   }
 
-  private buildPort(board: Board, id: number) {
+  /** Les pontons ne bougent pas : tous les ports tiennent en un seul dessin. */
+  private mergeQuays(parts: THREE.Mesh[]) {
+    if (!parts.length) return;
+    const quays = new THREE.Mesh(
+      mergeGeometries(parts.map((m) => (m.updateMatrix(), indexed(m.geometry.clone()).applyMatrix4(m.matrix)))),
+      parts[0].material,
+    );
+    quays.castShadow = quays.receiveShadow = true;
+    quays.userData.own = true;
+    this.world.add(quays);
+    this.boats.push(quays);
+  }
+
+  /** Pose la barque d'un port, et rend ses pontons à assembler. */
+  private buildPort(board: Board, id: number): THREE.Mesh[] {
+    const quays: THREE.Mesh[] = [];
     const p = board.ports[id];
     const { quay, ship: mooring } = berth(p);
     const e = board.edges[p.edge];
@@ -1302,19 +1332,16 @@ export class BoardView {
       const pile = bollardMesh();
       const side = 0.075;
       pile.position.set(v.x + (quay.x - v.x) * 0.4 + Math.sin(plank.rotation.y) * side, 0.02, v.y + (quay.z - v.y) * 0.4 + Math.cos(plank.rotation.y) * side);
-      this.world.add(plank, pile);
-      this.boats.push(plank, pile);
+      quays.push(plank, pile);
     }
     const deck = pierMesh(0.34);
     deck.position.set(quay.x, 0.1, quay.z);
     deck.rotation.y = Math.PI / 2 - p.angle;
-    this.world.add(deck);
-    this.boats.push(deck);
+    quays.push(deck);
     for (const k of [-0.15, 0.15]) {
       const pile = bollardMesh();
       pile.position.set(quay.x - Math.sin(p.angle) * k + Math.cos(p.angle) * 0.07, 0.02, quay.z + Math.cos(p.angle) * k + Math.sin(p.angle) * 0.07);
-      this.world.add(pile);
-      this.boats.push(pile);
+      quays.push(pile);
     }
 
     const sail = p.kind === 'any' ? '#f7f3ea' : RESOURCE_COLOR[p.kind as Resource];
@@ -1334,6 +1361,7 @@ export class BoardView {
     group.add(label);
     this.world.add(group);
     this.boats.push(group);
+    return quays;
   }
 
   // ───────────────────── Pièces ─────────────────────
@@ -2562,9 +2590,9 @@ export class BoardView {
     const now = performance.now();
     this.gauge(now);
     // Au repos : une image par seconde en affichage simple (un dessin de port peut arriver en retard),
-    // et 30 par seconde sur un téléphone, où la mer et les oiseaux n'en demandent pas plus.
+    // 30 par seconde sur un téléphone, où la mer et les oiseaux n'en demandent pas plus, et 60 sur un écran 120 Hz.
     const busy = this.tweens.length > 0 || now < this.busyUntil || !!this.down;
-    if (!busy && now - this.lastDraw < (this.light ? 1000 : this.touch ? 30 : 0)) return;
+    if (!busy && now - this.lastDraw < (this.light ? 1000 : this.touch ? 30 : 10)) return;
     this.lastDraw = now;
     const t = this.clock.getElapsedTime();
     const still = this.calm || this.light;

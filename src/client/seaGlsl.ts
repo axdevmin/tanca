@@ -1,18 +1,42 @@
+import * as THREE from 'three';
+
+const SIDE = 256;
+/** Tirages du bruit, faits une fois pour toutes : un point porte aussi ceux de ses trois voisins, une seule lecture suffit. */
+function lots() {
+  const rnd = (x: number, y: number) => {
+    let h = Math.imul((x & 255) + 1, 374761393) ^ Math.imul((y & 255) + 1, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return (h ^ (h >>> 16)) & 255;
+  };
+  const px = new Uint8Array(SIDE * SIDE * 4);
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) px.set([rnd(x, y), rnd(x + 1, y), rnd(x, y + 1), rnd(x + 1, y + 1)], (y * SIDE + x) * 4);
+  const t = new THREE.DataTexture(px, SIDE, SIDE);
+  t.needsUpdate = true;
+  return t;
+}
+/** À donner à toute matière qui emploie `NOISE_GLSL`. */
+export const NOISE = { uNoise: { value: lots() } };
+
 /** Bruit doux, sans carreaux visibles : l'interpolation garde ses pentes continues, et chaque couche est tournée. */
 export const NOISE_GLSL = /* glsl */ `
-  float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-  vec2 hash22(vec2 p) { float n = hash2(p); return vec2(n, hash2(p + n + 17.7)); }
+  uniform sampler2D uNoise;
+  /** Tirages de la case p et de ses voisines : à droite, dessous, en biais. */
+  vec4 lots(vec2 p) { return texelFetch(uNoise, ivec2(floor(p)) & 255, 0); }
+  float hash2(vec2 p) { return lots(p).x; }
+  vec2 hash22(vec2 p) { return vec2(lots(p).x, lots(p.yx + vec2(91.0, 37.0)).x); }
   float vnoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
+    vec4 h = lots(i);
+    vec2 m = mix(h.xz, h.yw, f.x);
+    return mix(m.x, m.y, f.y);
   }
   /** La pente du même bruit, sans le calculer trois fois. */
   vec2 vslope(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    float a = hash2(i), b = hash2(i + vec2(1, 0)), c = hash2(i + vec2(0, 1)), d = hash2(i + vec2(1, 1));
-    return du * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
+    vec4 h = lots(i);
+    return du * vec2(mix(h.y - h.x, h.w - h.z, u.y), mix(h.z - h.x, h.w - h.y, u.x));
   }
   const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);
   float soft2(vec2 p) { return vnoise(p) * 0.66 + vnoise(TURN * p * 2.07 + 7.1) * 0.34; }
@@ -68,7 +92,7 @@ export const SEA_GLSL = /* glsl */ `
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
       vec2 g = vec2(x, y), r = g + 0.18 + 0.64 * hash22(i + g) - f;
       float d = dot(r, r);
-      if (d < best) { best = d; to = r; near = g; id = hash2(i + g + 3.3); }
+      if (d < best) { best = d; to = r; near = g; id = hash2(i + g + 53.0); }
     }
     float edge = 9.0;
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
