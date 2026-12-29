@@ -31,6 +31,7 @@ const PATHS: Record<string, ReactNode> = {
   bell: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4" />,
   chevron: <path d="M7 10l5 5 5-5" />,
   trade: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
+  undo: <path d="M8.5 5L4 9.5 8.5 14M4 9.5h10a5.5 5.5 0 0 1 0 11h-3.5" />,
   forward: <path d="M9 5l7 7-7 7" />,
   back: <path d="M15 5l-7 7 7 7" />,
   logout: <path d="M10 4H5v16h5M9.5 12H20M16 8l4 4-4 4" />,

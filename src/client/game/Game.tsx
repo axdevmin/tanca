@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import type { Ack, ChatMessage, RoomSummary, StatePayload } from '../../shared/api';
 import { costsOf, movableShips, robberSpots, robberVictims, sheltered, startsWithCity, shipAllowed, validCities, validRoads, validSettlements, validShips, waitingOn } from '../../shared/engine';
 import { isLand, isSea } from '../../shared/scenarios';
+import { takebackName } from '../../shared/takeback';
 import { de, CARDS, RESOURCES, rollChance, TERRAIN_RESOURCE, type Action, type GameView, type ResMap } from '../../shared/types';
 import { ago, creds, listRooms, navigate, remaining, turnLabel } from '../api';
 import { listNames, REMATCH_LABEL, REMATCH_SHORT, rematchState, replay } from '../rematch';
@@ -43,6 +44,7 @@ interface Props {
   /** L'historique est arrivé : avant, une discussion vide ne dit rien. */
   chatReady: boolean;
   act: Act;
+  undo: () => Promise<Ack>;
   say: (t: string) => Promise<Ack>;
   connected: boolean;
   pause: (paused: boolean) => Promise<Ack>;
@@ -61,14 +63,15 @@ interface Switch {
   go: () => unknown;
 }
 
-export function Game({ room, payload, chat, chatReady, act: send, pause, say, connected }: Props) {
+export function Game({ room, payload, chat, chatReady, act: send, undo, pause, say, connected }: Props) {
   // Un double appui ne doit pas envoyer deux coups.
   const flying = useRef(false);
-  const act: Act = (a) => {
+  const once = (go: () => Promise<Ack>): Promise<Ack> => {
     if (flying.current) return new Promise(() => {});
     flying.current = true;
-    return send(a).finally(() => (flying.current = false));
+    return go().finally(() => (flying.current = false));
   };
+  const act: Act = (a) => once(() => send(a));
   const view = payload.view;
   const space = view.space;
   const hanami = view.hanami;
@@ -110,6 +113,12 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
     const r = await act(a);
     if (!r.ok) notify(r.error ?? 'Action refusée.', true);
     return r.ok;
+  };
+  /** Mon dernier coup, tant qu'il peut être annulé. */
+  const back = view.phase !== 'ended' && !view.paused ? payload.undo : null;
+  const takeBack = async () => {
+    const r = await once(undo);
+    if (!r.ok) notify(r.error ?? 'Ce coup ne peut plus être annulé.', true);
   };
 
   // ───── Plateau 3D ─────
@@ -311,11 +320,19 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
 
   const cancel = () => (setAim(null), setBuild(null), setPick(null));
   const canCancel = !!(build || pick);
+  /** Une pose en cours a déjà son « Annuler ». */
+  const canTakeBack = !!back && !canCancel && !aim && !victims;
   // ───── Clavier : les flèches passent d'un endroit jouable à l'autre, Entrée confirme, Échap renonce ─────
   const keys = useRef((_: KeyboardEvent) => {});
   keys.current = (e) => {
     const at = e.target as HTMLElement;
-    if (e.metaKey || e.ctrlKey || e.altKey || at.closest('input, textarea, select, .feed, [role=tablist]') || document.querySelector('dialog[open]')) return;
+    if (at.closest('input, textarea, select, .feed, [role=tablist]') || document.querySelector('dialog[open]')) return;
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && canTakeBack) {
+      e.preventDefault();
+      if (!e.repeat) void takeBack();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Escape' && !menu && !panel && !details) return aim ? setAim(null) : cancel();
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (step && mode.kind !== 'none' && !menu) {
@@ -682,7 +699,7 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
   const game = modeOf({ ck: !!view.ck, scenario: room.scenario });
   /** Tour où un conseil a été lu : un seul par tour. */
   const [advised, setAdvised] = useState(-1);
-  const quiet = !aim && !victims && !paused && !tile && !modal && !panel && !menu && !build && !pick && !view.trade && !rolling && !absence && !moved && !landings.length;
+  const quiet = !aim && !back && !victims && !paused && !tile && !modal && !panel && !menu && !build && !pick && !view.trade && !rolling && !absence && !moved && !landings.length;
   const tip = quiet && tipsOn() && (advised !== view.turnNumber || view.phase === 'setup') ? tipsFor(view, game.key, game.name).find((t) => !seenTips().has(t.id)) : undefined;
   const closeTip = () => {
     markTip(tip!.id);
@@ -884,7 +901,13 @@ export function Game({ room, payload, chat, chatReady, act: send, pause, say, co
             Fonder une base
           </button>
         )}
-        {lastMove && !tip && !askBell && !landings.length && !paused && !view.trade && !moved && !rolling && (
+        {canTakeBack && (
+          <button className="floating takeback" title="Ctrl + Z" onClick={takeBack}>
+            <Icon name="undo" size={20} />
+            <span>Annuler {takebackName(view, back!)}</span>
+          </button>
+        )}
+        {lastMove && !back && !tip && !askBell && !landings.length && !paused && !view.trade && !moved && !rolling && (
           <button className="floating board-note" onClick={() => show('log')}>
             <span>{lastMove.text}</span>
           </button>

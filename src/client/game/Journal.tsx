@@ -104,7 +104,8 @@ function Line({ l, view, me, time }: { l: LogEntry; time: string; view: GameView
         <span>{rich(l.text, view)}</span>
       </>
     );
-  const picture = (inSpace() ? SPACE_PICTURES : inHanami() ? HANAMI_PICTURES : inEnergies() ? ENERGY_PICTURES : inCrossing() ? CROSSING_PICTURES : PICTURES).find(([re]) => re.test(l.text))?.[1];
+  // Un coup annulé n'a pas l'image du coup.
+  const picture = / annule (la|le|l’)/.test(l.text) ? undefined : (inSpace() ? SPACE_PICTURES : inHanami() ? HANAMI_PICTURES : inEnergies() ? ENERGY_PICTURES : inCrossing() ? CROSSING_PICTURES : PICTURES).find(([re]) => re.test(l.text))?.[1];
   return (
     <>
       <span className={`pic ${picture === 'card' ? '' : 'plain'}`}>{picture && <img src={artOf(picture)} alt="" />}</span>

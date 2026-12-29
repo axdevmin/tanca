@@ -83,7 +83,7 @@ Les scènes (`art/guide/<mode>-<étape>.webp`) sont rendues par `drawGuides()` d
 **Au clavier**
 
 - Flèches : d'un endroit jouable à l'autre. Entrée : confirmer. Échap : renoncer, ou fermer ce qui est ouvert, comme le geste retour d'Android quand le navigateur le permet.
-- D lance les dés, C ouvre Construire, E ouvre Échanger. « Fin du tour » n'a pas de raccourci, exprès.
+- D lance les dés, C ouvre Construire, E ouvre Échanger. Ctrl ou Cmd + Z annule son dernier coup. « Fin du tour » n'a pas de raccourci, exprès.
 
 ## Pièces des joueurs
 

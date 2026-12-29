@@ -13,6 +13,7 @@ import { hashPassword, hmac, loadSecret, newToken, parseCookies, RateLimiter, sa
 import { actionSchema, claimSchema, createRoomSchema, editPlayingSchema, editWaitingSchema, passwordSchema, pushEndpointSchema, pushSubSchema } from './schemas';
 import { endpointAllowed, Push } from './push';
 import { joinRematch, openRematch, rematchOf } from './rematch';
+import { Takebacks } from './takebacks';
 import { remindAt, reminderText, tradeNotices } from './notices';
 import { applyAction, autoPlay, createGame, GameError, publicPoints, setPaused, totalPoints, viewFor, waitingOn } from '../shared/engine';
 import { BOT_MAX_ACTIONS_PER_TURN, botDelay, botMove, type BotLevel } from '../shared/bots';
@@ -67,6 +68,7 @@ function identify(roomId: string, access?: string, seatToken?: string): Who | nu
 // ───────────────────────── État des parties ─────────────────────────
 
 const cache = new Map<string, GameState>();
+const takebacks = new Takebacks();
 
 function loadState(room: RoomRow): GameState | null {
   if (cache.has(room.id)) return cache.get(room.id)!;
@@ -143,9 +145,11 @@ function maybeStart(roomId: string) {
   schedule(roomId);
 }
 
-function commit(roomId: string, state: GameState, events: GameEvent[]) {
+/** `keep` : ce changement laisse les coups annulables tels que l'appelant les a notés. */
+function commit(roomId: string, state: GameState, events: GameEvent[], keep = false) {
   const prev = cache.get(roomId) ?? null;
   cache.set(roomId, state);
+  if (!keep) takebacks.forget(roomId);
   notifyTurn(roomId, prev, state);
   notifyTrade(roomId, prev, state, events);
   store.saveState(roomId, state, state.phase === 'ended' ? 'ended' : 'playing');
@@ -619,6 +623,7 @@ app.delete('/api/rooms/:id', (req, res) => {
   const before = store.previousRoom(room.id);
   store.deleteRoom(room.id);
   cache.delete(room.id);
+  takebacks.forget(room.id);
   for (const s of socketsOf(room.id)) s.disconnect(true);
   if (before) pushRoom(before);
   res.json({ ok: true });
@@ -709,7 +714,8 @@ function playerIndex(state: GameState, seat: number | null): number | null {
 
 function broadcastState(roomId: string, state: GameState, events: GameEvent[]) {
   for (const s of socketsOf(roomId)) {
-    s.emit('state', { view: viewFor(state, playerIndex(state, s.data.seat)), events });
+    const p = playerIndex(state, s.data.seat);
+    s.emit('state', { view: viewFor(state, p), events, undo: takebacks.last(roomId, p) });
   }
   pushRoom(roomId);
   io.emit('lobby');
@@ -739,7 +745,10 @@ io.on('connection', (socket: IoSocket) => {
   const state = loadState(room);
   const sum = summary(roomId, seat);
   if (sum) socket.emit('room', sum);
-  if (state) socket.emit('state', { view: viewFor(state, playerIndex(state, seat)), events: [] });
+  if (state) {
+    const p = playerIndex(state, seat);
+    socket.emit('state', { view: viewFor(state, p), events: [], undo: takebacks.last(roomId, p) });
+  }
   socket.emit('chatHistory', store.messages(roomId).map(toChat));
   pushRoom(roomId);
 
@@ -756,13 +765,29 @@ io.on('connection', (socket: IoSocket) => {
     if (p === null) return reply({ ok: false, error: 'Tu regardes la partie sans y jouer.' });
     try {
       const res = applyAction(s, p, parsed.data, Date.now());
-      commit(roomId, res.state, res.events);
+      takebacks.note(roomId, s, res.state, p, parsed.data.type);
+      commit(roomId, res.state, res.events, true);
       store.touchSeat(roomId, seat!);
       reply({ ok: true });
     } catch (e) {
       if (e instanceof GameError) return reply({ ok: false, error: e.message });
       console.error(e);
       reply({ ok: false, error: 'Erreur interne.' });
+    }
+  });
+
+  socket.on('undo', (ack: (r: Ack) => void) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const r = store.getRoom(roomId);
+    const s = r && loadState(r);
+    const p = s ? playerIndex(s, socket.data.seat) : null;
+    if (p === null) return reply({ ok: false, error: 'Tu regardes la partie sans y jouer.' });
+    try {
+      commit(roomId, takebacks.undo(roomId, p, Date.now()), [], true);
+      reply({ ok: true });
+    } catch (e) {
+      if (!(e instanceof GameError)) console.error(e);
+      reply({ ok: false, error: e instanceof GameError ? e.message : 'Erreur interne.' });
     }
   });
 

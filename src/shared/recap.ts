@@ -22,7 +22,7 @@ export interface Recap {
 }
 
 /** Lignes qui n'apprennent rien après coup. */
-const NOISE = [/^(Dés|Carte) : \d/, /^Au tour /, /^Dé événement : le navire/, / (refuse|accepte) l['’]offre$/, / propose /, /^Construction spéciale/, /^La partie commence/, /^Mise en place/];
+const NOISE = [/^(Dés|Carte) : \d/, /^Au tour /, /^Dé événement : le navire/, / (refuse|accepte) l['’]offre$/, / propose /, /^Construction spéciale/, / annule (la|le|l’)/, /^La partie commence/, /^Mise en place/];
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

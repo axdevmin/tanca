@@ -403,6 +403,10 @@ select.input {
 .board-call .got img { width: 24px; height: 24px; }
 .board-call .got.hot { color: var(--danger); }
 .recenter { left: 50%; translate: -50% 0; bottom: 12px; z-index: 2; border: 0; min-height: 44px; padding: 0 16px 4px; font-weight: 700; cursor: pointer; }
+/* Mon dernier coup, tant qu'on peut l'annuler : à la place de la dernière nouvelle. */
+.takeback { left: 12px; bottom: 12px; z-index: 2; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 184px); min-height: 48px; padding: 2px 16px 6px 12px; border: 0; font-weight: 700; text-align: left; line-height: 1.2; cursor: pointer; }
+.takeback svg { flex: none; }
+.g-board:has(.takeback) .recenter { bottom: 72px; }
 /* Conseil : en bas du plateau, à gauche des dés. */
 .tip { left: 12px; bottom: 12px; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: 6px 10px; width: min(400px, calc(100% - 24px)); padding: 10px 12px 12px; animation: rise .22s var(--ease); }
 .tip > svg, .guide-tips svg { flex: none; color: var(--bulb); }
@@ -820,6 +824,7 @@ dialog.modal h2 { font-size: 24px; }
   /* Au-dessus des dés. */
   .tip.up { bottom: 72px; }
   .landing { bottom: 70px; }
+  .g-board:has(.takeback):has(.landing) .recenter { bottom: 134px; }
   .board-call { left: 50%; translate: -50% 0; max-width: calc(100% - 132px); text-align: center; justify-items: center; }
   .game.crossing .board-call { left: 66px; right: 102px; translate: none; width: auto; max-width: none; }
   .game.energies .board-call { left: 66px; right: 78px; translate: none; width: fit-content; max-width: none; margin-inline: auto; }
@@ -878,6 +883,7 @@ dialog.modal h2 { font-size: 24px; }
   /* La colonne de droite a de la place : la dernière nouvelle y va, et l'île garde tout son côté. */
   .board-note { position: fixed; left: auto; right: 8px; width: 314px; max-width: none; }
   .board-dice { right: auto; left: 12px; }
+  .takeback { left: auto; right: 12px; }
   .game { grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "board top" "board scores" "board hand"; }
   .g-hand { border-top: 0; flex-flow: column nowrap; align-items: stretch; justify-content: flex-start; overflow: hidden auto; }
   .g-hand > * { flex: none !important; width: 100%; }

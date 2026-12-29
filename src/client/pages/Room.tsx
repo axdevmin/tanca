@@ -96,6 +96,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
       }),
     [],
   );
+  const undo = useCallback(
+    () =>
+      new Promise<Ack>((resolve) => {
+        if (!sock.current) return resolve({ ok: false, error: 'Hors ligne' });
+        sock.current.timeout(10000).emit('undo', (err: Error | null, r: Ack) => resolve(err ? { ok: false, error: 'Pas de réponse du serveur.' } : r));
+      }),
+    [],
+  );
   const say = useCallback(
     (text: string) =>
       new Promise<Ack>((resolve) => {
@@ -137,7 +145,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   if (room.status === 'waiting' || !state) {
     return <WaitingRoom room={room} onSeat={() => setGen((g) => g + 1)} chat={chat ?? []} say={say} connected={connected} />;
   }
-  return <Game room={room} payload={state} chat={chat ?? NO_CHAT} chatReady={chat !== null} act={act} pause={pause} say={say} connected={connected} />;
+  return <Game room={room} payload={state} chat={chat ?? NO_CHAT} chatReady={chat !== null} act={act} undo={undo} pause={pause} say={say} connected={connected} />;
 }
 
 function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolean; room: RoomSummary; onSeat: () => void; chat: ChatMessage[]; say: (t: string) => Promise<Ack> }) {

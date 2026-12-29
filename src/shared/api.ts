@@ -1,4 +1,5 @@
 import type { SeasonChoice } from './seasons';
+import type { Takeback } from './takeback';
 import type { GameEvent, GameView, ScenarioId } from './types';
 
 export interface SeatInfo {
@@ -57,6 +58,8 @@ export interface ChatMessage {
 export interface StatePayload {
   view: GameView;
   events: GameEvent[];
+  /** Mon dernier coup, s'il peut encore être annulé. */
+  undo?: Takeback | null;
 }
 
 export interface ServerToClient {
@@ -74,6 +77,8 @@ export interface Ack {
 
 export interface ClientToServer {
   action: (a: unknown, ack: (r: Ack) => void) => void;
+  /** Annule mon dernier coup, tant qu'il n'a rien révélé. */
+  undo: (ack: (r: Ack) => void) => void;
   chat: (text: string, ack: (r: Ack) => void) => void;
   /** La page est-elle à l'écran ? (sinon on prévient par notification push) */
   presence: (visible: boolean) => void;

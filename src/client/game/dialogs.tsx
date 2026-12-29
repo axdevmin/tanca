@@ -83,9 +83,9 @@ export function GoldDialog({ view, need, act }: { view: GameView; need: number; 
   const [err, setErr] = useState('');
   const total = resTotal(pick);
   return (
-    <Modal title={`${inHanami() ? 'Le train arrive !' : "De l’or !"} Choisis ${want} ressource${want > 1 ? 's' : ''}`}>
+    <Modal title={`${inHanami() ? 'Le train arrive !' : inSpace() ? 'Système découvert !' : 'De l’or !'} Choisis ${want} ressource${want > 1 ? 's' : ''}`}>
       <p className="muted" style={{ margin: 0 }}>
-        {inHanami() ? 'Tu as posé un rail sur ce trajet : prends la ressource de ton choix à la banque.' : 'Chaque pépite se change contre la ressource de ton choix, prise à la banque.'}
+        {inHanami() ? 'Tu as posé un rail sur ce trajet : prends la ressource de ton choix à la banque.' : inSpace() ? 'Ta découverte rapporte : prends la ressource de ton choix à la banque.' : 'Chaque pépite se change contre la ressource de ton choix, prise à la banque.'}
       </p>
       <div>
         {RESOURCES.map((r) => (

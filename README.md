@@ -29,6 +29,7 @@ Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différ�
 - **Quatre saisons au choix**, au hasard par défaut : averses et arbres en fleurs au printemps, soleil l'été, feuilles mortes l'automne, neige l'hiver. Chaque plateau garde son ambiance en toute saison : pétales et sable rosé de Hanami, lagon de l'Archipel, terres d'ocre de la Traversée… Constellations garde sa nuit étoilée. Et **six thèmes d'interface** au choix, dont deux sombres.
 - **Rejouer** : à la fin, la même table repart avec les mêmes réglages ; chacun reprend sa place d'une touche, depuis la fin de partie ou le hall.
 - **Jouable au pouce ou au clavier** : viser un endroit montre ce qu'il rapporte avant de poser ; flèches, Entrée et Échap suffisent sans souris.
+- **Annuler un coup** : pendant son tour, on reprend ses coups un par un, tant qu'ils n'ont rien révélé et n'ont touché personne d'autre.
 
 ## Pile technique
 

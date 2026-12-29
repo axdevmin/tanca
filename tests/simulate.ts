@@ -16,6 +16,7 @@ export function simulate(
   scenario: ScenarioId | null = null,
   ck = false,
   gentle = false,
+  onMove?: (prev: GameState, next: GameState, player: number, action: Action) => void,
 ) {
   let s: GameState = createGame(
     levels.map((_, i) => ({ seat: i, name: `B${i}`, color: '#fff' })),
@@ -38,7 +39,9 @@ export function simulate(
       let a: Action | null = botMove(s, p, level(p), rng);
       if (!a) continue;
       if (p === s.current && ++turnSteps > BOT_MAX_ACTIONS_PER_TURN * 6 && s.rolled && !s.pending) a = { type: 'endTurn' };
-      s = applyAction(s, p, a, T0 + steps).state; // une erreur ici fait échouer le test
+      const next = applyAction(s, p, a, T0 + steps).state; // une erreur ici fait échouer le test
+      onMove?.(s, next, p, a);
+      s = next;
       acted = true;
     }
     if (!acted) throw new Error(`Partie bloquée au pas ${steps} : ${JSON.stringify({ pending: s.pending, phase: s.phase, trade: s.trade })}`);
