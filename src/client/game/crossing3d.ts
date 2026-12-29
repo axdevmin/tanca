@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../shared/board';
-import type { Terrain, Tile } from '../../shared/types';
+import type { Tile } from '../../shared/types';
 import { decor, fade, leafTree, pineTree, turned } from './decor3d';
 import { modelShape, modelsReady } from './models3d';
 import { box, Kit, lightness, modelMesh, shade } from './pieces3d';
@@ -13,16 +13,6 @@ const Y0 = TOP + 0.015;
 const WHITE = '#ffffff';
 const TIMBER = '#7a5238';
 const GLOW = '#ffdf8a';
-
-/** Teintes de fin d'été : herbes blondes, roche rouge, trembles dorés. */
-export const PLAINS_TINTS: Partial<Record<Terrain, { top: string; side: string }>> = {
-  fields: { top: '#e9b944', side: '#93602f' },
-  forest: { top: '#93a04a', side: '#6f4a30' },
-  pasture: { top: '#c3c25a', side: '#85602f' },
-  hills: { top: '#cf6f45', side: '#7f3f29' },
-  mountains: { top: '#b3a594', side: '#6e625c' },
-  desert: { top: '#dbb27a', side: '#8a5f3f' },
-};
 
 const cache = new Map<string, THREE.BufferGeometry>();
 const once = (key: string, build: () => THREE.BufferGeometry) => {
@@ -91,7 +81,7 @@ function town() {
   k.add(box(0.006, 0.03, 0.006, 0.001), '#3b2f2a', 0, 0.342, -0.211);
   k.add(box(0.022, 0.006, 0.006, 0.001), '#3b2f2a', 0.01, 0.33, -0.211);
   k.add(new THREE.ConeGeometry(0.135, 0.16, 4).rotateY(Math.PI / 4), '#3f7f86', 0, 0.46, -0.3);
-  k.add(new THREE.SphereGeometry(0.014, 8, 6), GLOW, 0, 0.547, -0.3);
+  k.glow(new THREE.SphereGeometry(0.014, 8, 6), GLOW, 0, 0.547, -0.3);
   k.add(box(0.055, 0.085, 0.012, 0.004), TIMBER, 0, 0.062, -0.224);
   // Maisons à fausse façade.
   const houses: [number, number, number, string, string][] = [[-0.35, -0.27, 0.42, '#d98a5b', '#8c4a34'], [0.36, -0.27, -0.42, '#8fb3a5', '#4c6f68'], [-0.53, 0.09, 0.95, '#efd9a5', '#a97a3e'], [0.54, 0.09, -0.95, '#d9a0a0', '#8d4e55']];
@@ -104,7 +94,7 @@ function town() {
     h.add(box(0.21, 0.01, 0.07, 0.003), trim, 0, 0.115, 0.11, 0.22);
     for (const p of [-0.09, 0.09]) h.add(new THREE.CylinderGeometry(0.005, 0.005, 0.11, 5), TIMBER, p, 0.055, 0.137);
     h.add(box(0.042, 0.075, 0.01, 0.003), TIMBER, 0, 0.05, 0.077);
-    for (const p of [-0.06, 0.06]) h.add(box(0.036, 0.036, 0.01, 0.003), GLOW, p, 0.066, 0.077);
+    for (const p of [-0.06, 0.06]) h.glow(box(0.036, 0.036, 0.01, 0.003), GLOW, p, 0.066, 0.077);
     k.include(h.merge().scale(1.3, 1.3, 1.3).rotateY(ry).translate(x, 0.015, z));
   }
   for (const [x, z, s] of [[-0.18, -0.52, 0.8], [0.2, -0.54, 0.95], [0.62, 0.3, 0.55]]) k.include(leafTree('#ffb01f').clone().scale(s, s, s).translate(x, 0, z));
@@ -248,7 +238,7 @@ export function archMesh() {
       }
       k.add(new THREE.TorusGeometry(0.36, 0.135, 8, 18, Math.PI).scale(1, 0.72, 1), rock, 0, 0.58, 0);
       k.add(new THREE.CylinderGeometry(0.03, 0.04, 0.03, 10), '#4d5560', 0, 0.97, 0);
-      k.add(new THREE.SphereGeometry(0.036, 12, 8), GLOW, 0, 1.02, 0);
+      k.glow(new THREE.SphereGeometry(0.036, 12, 8), GLOW, 0, 1.02, 0);
       k.add(new THREE.ConeGeometry(0.045, 0.04, 10), '#4d5560', 0, 1.07, 0);
       return k.merge();
     }),

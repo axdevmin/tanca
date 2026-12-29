@@ -121,7 +121,7 @@ function prowler() {
   k.add(limb(0.026, 0.06), '#3a2f49', 0.112, 0.225, 0.045, -0.7, 0, 0.7);
   k.add(cylinder(0.0085, 0.011, 0.44, 7), '#5b4130', 0.158, 0.22, 0.075);
   k.add(new THREE.TorusGeometry(0.03, 0.0075, 6, 12, Math.PI), '#5b4130', 0.128, 0.44, 0.075);
-  k.add(cylinder(0.02, 0.02, 0.036, 8), GLOW, 0.098, 0.39, 0.075);
+  k.glow(cylinder(0.02, 0.02, 0.036, 8), GLOW, 0.098, 0.39, 0.075);
   k.add(new THREE.ConeGeometry(0.029, 0.022, 8), '#2b2320', 0.098, 0.419, 0.075);
   k.add(cylinder(0.025, 0.025, 0.008, 8), '#2b2320', 0.098, 0.369, 0.075);
   return k.merge();
@@ -165,7 +165,7 @@ function landmark(track: Track) {
     for (const y of ys)
       for (const a of [-0.75, 0, 0.75]) {
         k.add(box(0.032, 0.06, 0.014, 0.004), TIMBER, Math.sin(a) * r, y, Math.cos(a) * r, 0, a);
-        k.add(box(0.02, 0.044, 0.018, 0.004), GLOW, Math.sin(a) * r, y, Math.cos(a) * r, 0, a);
+        k.glow(box(0.02, 0.044, 0.018, 0.004), GLOW, Math.sin(a) * r, y, Math.cos(a) * r, 0, a);
       }
   };
   k.add(turned([[0.115, 0], [0.11, 0.05], [0.095, 0.065], [0, 0.065]], 18), STONE);
@@ -180,7 +180,7 @@ function landmark(track: Track) {
     k.add(turned([[0.125, 0], [0.085, 0.07], [0.04, 0.17], [0.008, 0.25], [0, 0.255]], 4), roof, 0, 0.625, 0, 0, Math.PI / 4);
     for (const y of [0.24, 0.44]) for (const x of [-0.04, 0.04]) {
       k.add(box(0.034, 0.066, 0.014, 0.004), TIMBER, x, y, 0.086);
-      k.add(box(0.022, 0.05, 0.018, 0.004), GLOW, x, y, 0.086);
+      k.glow(box(0.022, 0.05, 0.018, 0.004), GLOW, x, y, 0.086);
     }
     k.add(new THREE.BoxGeometry(0.075, 0.17, 0.008), roof, 0, 0.34, 0.09);
   } else {
@@ -190,7 +190,7 @@ function landmark(track: Track) {
     if (track === 'trade') {
       // Colonnade et dôme doré en bulbe.
       for (let i = 0; i < 8; i++) k.add(cylinder(0.011, 0.011, 0.1, 7), '#fbf1dd', Math.sin((i / 8) * 6.283) * 0.082, 0.605, Math.cos((i / 8) * 6.283) * 0.082);
-      k.add(cylinder(0.05, 0.05, 0.1, 12), GLOW, 0, 0.605, 0);
+      k.glow(cylinder(0.05, 0.05, 0.1, 12), GLOW, 0, 0.605, 0);
       k.add(cylinder(0.104, 0.104, 0.02, 20), trim, 0, 0.663, 0);
       k.add(turned([[0.086, 0], [0.108, 0.04], [0.098, 0.09], [0.054, 0.14], [0.018, 0.18], [0, 0.22]], 20), (x, _y, z) => shade(roof, Math.floor(((Math.atan2(x, z) + Math.PI) / 6.284) * 12) % 2 ? 1 : 0.86), 0, 0.67, 0);
       k.add(ball(0.017), '#fff3c9', 0, 0.9, 0);

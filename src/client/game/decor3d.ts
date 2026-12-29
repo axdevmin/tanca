@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../shared/board';
-import { box, Kit, shade, soften, type Paint } from './pieces3d';
+import { box, indexed, Kit, shade, soften, type Paint } from './pieces3d';
 
 const TIMBER = '#7a5238';
 const STONE = '#a59c8e';
@@ -58,6 +58,64 @@ export function puff(r: number, seed: number, detail = r > 0.08 ? 2 : 1) {
   return g;
 }
 
+/**
+ * Une seule peau tendue sur un groupe de boules ([x, y, z, rayon]), aux plis fondus : feuillages, laine, nuages.
+ * Rien n'est caché dessous, et la lumière y glisse sans coupure.
+ */
+export function lump(balls: number[][], detail = 3, melt = 0.02) {
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, detail).deleteAttribute('normal').deleteAttribute('uv'), 1e-4);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  const mass = balls.reduce((s, b) => s + b[3], 0);
+  const mid = [0, 1, 2].map((k) => balls.reduce((s, b) => s + b[k] * b[3], 0) / mass);
+  const reach = Math.max(...balls.map(([x, y, z, r]) => Math.hypot(x - mid[0], y - mid[1], z - mid[2]) + r)) * 1.15;
+  const out = (dx: number, dy: number, dz: number, t: number) => {
+    let s = 0;
+    for (const [x, y, z, r] of balls) s += Math.exp((r - Math.hypot(mid[0] + dx * t - x, mid[1] + dy * t - y, mid[2] + dz * t - z)) / melt);
+    return s < 1;
+  };
+  for (let i = 0; i < p.count; i++) {
+    const [dx, dy, dz] = [p.getX(i), p.getY(i), p.getZ(i)];
+    // On vient du dehors à grands pas, puis on affine.
+    const step = reach / 26;
+    let t = reach;
+    while (t > step && out(dx, dy, dz, t)) t -= step;
+    let [a, b] = [t, t + step];
+    for (let k = 0; k < 7; k++) {
+      const m = (a + b) / 2;
+      if (out(dx, dy, dz, m)) b = m;
+      else a = m;
+    }
+    p.setXYZ(i, mid[0] + dx * a, mid[1] + dy * a, mid[2] + dz * a);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Normales tirées vers l'extérieur du volume : la lumière glisse sur l'ensemble au lieu d'accrocher chaque bosse. */
+export function pillow(g: THREE.BufferGeometry, amount = 0.5, cx = 0, cy = 0, cz = 0) {
+  const p = g.getAttribute('position');
+  const n = g.getAttribute('normal') as THREE.BufferAttribute;
+  const [a, b] = [new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < p.count; i++) {
+    a.set(p.getX(i) - cx, p.getY(i) - cy, p.getZ(i) - cz).normalize();
+    b.fromBufferAttribute(n, i).lerp(a, amount).normalize();
+    n.setXYZ(i, b.x, b.y, b.z);
+  }
+  return g;
+}
+
+/** Feuillage : sombre dessous, réchauffé dessus, moucheté comme au pinceau sec. */
+export function foliage(color: THREE.ColorRepresentation, y0: number, y1: number, warm = '#fff0a0'): Paint {
+  const base = new THREE.Color(color);
+  const low = base.clone().multiplyScalar(0.58).lerp(new THREE.Color('#2f4a5a'), 0.12);
+  const high = base.clone().lerp(new THREE.Color(warm), 0.26);
+  return (x, y, z) => {
+    const k = THREE.MathUtils.clamp((y - y0) / (y1 - y0), 0, 1);
+    const speck = 1 + Math.sin(x * 83 + y * 41) * Math.sin(z * 79 - y * 37) * 0.1;
+    return (k < 0.5 ? low.clone().lerp(base, k * 2) : base.clone().lerp(high, k * 2 - 1)).multiplyScalar(speck);
+  };
+}
+
 /** Facettes nettes, pour la roche. */
 function facet(geo: THREE.BufferGeometry) {
   const g = geo.index ? geo.toNonIndexed() : geo;
@@ -65,41 +123,126 @@ function facet(geo: THREE.BufferGeometry) {
   return g;
 }
 
+/**
+ * Relief à facettes sur un socle ovale (demi-axes `rx`, `rz`) : `h` donne la hauteur en chaque point,
+ * `paint` la couleur de chaque facette selon sa hauteur et sa pente (1 : à plat).
+ */
+function relief(rx: number, rz: number, rings: number, seed: number, h: (x: number, z: number) => number, paint: (y: number, flat: number, r: number, x: number, z: number) => THREE.ColorRepresentation, wobble = 0.35) {
+  const rng = new Rng(seed);
+  const at: THREE.Vector3[] = [];
+  const row = (k: number) => (k ? 1 + 3 * k * (k - 1) : 0);
+  for (let k = 0; k <= rings; k++)
+    for (let i = 0; i < Math.max(1, 6 * k); i++) {
+      const a = k ? (i / (6 * k)) * Math.PI * 2 : 0;
+      const j = k === rings ? 0 : wobble / rings;
+      const [x, z] = [(Math.cos(a) * k) / rings + (rng.next() - 0.5) * j, (Math.sin(a) * k) / rings + (rng.next() - 0.5) * j];
+      at.push(new THREE.Vector3(x * rx, k === rings ? -0.03 : h(x * rx, z * rz), z * rz));
+    }
+  const tris: number[][] = [];
+  for (let k = 1; k <= rings; k++)
+    for (let s = 0; s < 6; s++)
+      for (let i = 0; i < k; i++) {
+        const [o, q] = [row(k), row(k - 1)];
+        const [a, b] = [o + s * k + i, o + ((s * k + i + 1) % (6 * k))];
+        const inner = Math.max(1, 6 * (k - 1));
+        const c = q + ((s * (k - 1) + i) % inner);
+        tris.push([a, c, b]);
+        if (i < k - 1) tris.push([b, c, q + ((s * (k - 1) + i + 1) % inner)]);
+      }
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const col: number[] = [];
+  const [u, v, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const c = new THREE.Color();
+  for (const t of tris) {
+    const [a, b, d] = t.map((i) => at[i]);
+    n.crossVectors(u.subVectors(b, a), v.subVectors(d, a)).normalize();
+    c.set(paint((a.y + b.y + d.y) / 3, n.y, rng.next(), (a.x + b.x + d.x) / 3, (a.z + b.z + d.z) / 3));
+    for (const q of [a, b, d]) pos.push(...q.toArray()), nor.push(...n.toArray()), col.push(...c.toArray());
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return indexed(g);
+}
+
+/** Sapin dodu : des jupes en cloche dont le bord ondule, la pointe un peu penchée. */
 function pine(color: string, tiers: number) {
   const k = new Kit();
-  k.add(new THREE.CylinderGeometry(0.02, 0.034, 0.12, 8), '#6b4630', 0, 0.05, 0);
-  const shapes = tiers === 2 ? [[0.142, 0.21, 0.05], [0.1, 0.21, 0.19]] : [[0.158, 0.19, 0.06], [0.13, 0.18, 0.17], [0.1, 0.16, 0.275], [0.066, 0.145, 0.37]];
-  shapes.forEach(([r, h, y], i) => {
-    // Une jupe à sept pointes, qui retombe comme des branches chargées.
-    const skirt = turned([[0, h], [r * 0.2, h * 0.76], [r * 0.52, h * 0.38], [r * 0.86, h * 0.1], [r, -0.012], [r * 0.8, 0], [0, h * 0.16]], 14, (a, t) => {
-      const w = t > 0.3 && t < 0.95 ? Math.min(1, (t - 0.3) * 2.4) : 0;
-      return [1 + Math.cos(a * 7) * 0.1 * w, -Math.cos(a * 7) * 0.014 * w];
+  k.add(turned([[0.036, 0], [0.024, 0.03], [0.02, 0.11]], 7), '#6b4735');
+  const shapes = tiers === 2 ? [[0.142, 0.2, 0.05, 0], [0.1, 0.2, 0.17, 0.006]] : [[0.165, 0.22, 0.06, 0], [0.13, 0.21, 0.185, 0.005], [0.09, 0.2, 0.31, 0.014]];
+  shapes.forEach(([r, h, y, lean], i) => {
+    const skirt = turned([[0, h], [r * 0.3, h * 0.74], [r * 0.64, h * 0.4], [r * 0.93, h * 0.1], [r, -0.008], [r * 0.86, -0.012], [0, h * 0.14]], 14, (a, t) => {
+      const w = t > 0.3 && t < 0.98 ? Math.min(1, (t - 0.3) * 2.2) : 0;
+      return [1 + Math.cos(a * 7) * 0.075 * w, -Math.cos(a * 7) * 0.013 * w];
     });
-    k.add(skirt, fade(shade(color, 0.74), new THREE.Color(color).lerp(new THREE.Color('#b9cf6a'), 0.16 + i * 0.05), -0.01, h * 0.7), 0, y, 0, 0, i * 0.9);
+    k.add(pillow(skirt, 0.42, 0, -r * 0.5, 0), foliage(shade(color, 1 + i * 0.07), -0.02, h * 0.85, '#d8e07a'), lean, y, 0, 0, i * 1.3, -lean * 3);
   });
   return k.merge();
 }
 
-function broadleaf(color: string) {
+/** Arbre rond : une couronne d'un seul tenant, tout en bosses douces. */
+function broadleaf(color: string, fruit?: string) {
   const k = new Kit();
-  k.add(turned([[0.04, 0], [0.026, 0.04], [0.021, 0.12], [0, 0.17]], 8), '#6b4630');
-  k.add(new THREE.CylinderGeometry(0.009, 0.014, 0.1, 6), '#6b4630', 0.03, 0.12, 0.01, 0, 0, -0.7);
-  const leaf = (r: number, seed: number, x: number, y: number, z: number) =>
-    k.add(puff(r, seed), fade(shade(color, 0.72), new THREE.Color(color).lerp(new THREE.Color('#fff2a8'), 0.2), -r, r), x, y, z);
-  leaf(0.098, 3, 0, 0.215, 0);
-  leaf(0.07, 15, 0.082, 0.175, 0.04);
-  leaf(0.066, 21, -0.078, 0.18, 0.035);
-  leaf(0.066, 8, 0.02, 0.17, -0.075);
-  leaf(0.07, 30, -0.02, 0.29, 0.01);
-  leaf(0.05, 12, 0.055, 0.262, 0.04);
+  k.add(turned([[0.042, 0], [0.026, 0.035], [0.02, 0.12], [0.012, 0.18]], 8), '#74503c');
+  k.add(new THREE.CylinderGeometry(0.008, 0.013, 0.1, 6), '#74503c', 0.03, 0.12, 0.01, 0, 0, -0.7);
+  const balls = [[0, 0.235, 0, 0.098], [0.08, 0.2, 0.035, 0.066], [-0.078, 0.205, 0.03, 0.064], [0.015, 0.2, -0.08, 0.064], [-0.01, 0.19, 0.075, 0.056], [-0.025, 0.312, 0.005, 0.066], [0.052, 0.29, 0.03, 0.05]];
+  k.add(pillow(lump(balls, 4, 0.012), 0.35, 0, 0.21, 0), foliage(color, 0.13, 0.36));
+  if (fruit) for (const [a, y, r] of [[0.4, 0.2, 0.125], [1.5, 0.25, 0.122], [2.6, 0.2, 0.125], [0.95, 0.31, 0.085], [2.1, 0.31, 0.08], [-0.3, 0.27, 0.115]]) k.add(new THREE.IcosahedronGeometry(0.015, 1), fruit, Math.cos(a) * r, y, Math.sin(a) * r);
+  return k.merge();
+}
+
+/** Cyprès : une flamme sombre et serrée. */
+function cypress() {
+  const k = new Kit();
+  k.add(new THREE.CylinderGeometry(0.012, 0.016, 0.05, 6), '#6b4735', 0, 0.02, 0);
+  k.add(pillow(turned([[0, 0.44], [0.022, 0.37], [0.046, 0.25], [0.056, 0.15], [0.046, 0.06], [0, 0.03]], 9, (a, t) => [1 + Math.sin(a * 4 + t * 9) * 0.07, 0]), 0.3, 0, 0.2, 0), foliage('#56803f', 0.03, 0.42, '#c8d66a'));
+  return k.merge();
+}
+
+/** Palmier : un tronc annelé qui se penche, sept palmes pliées en gouttière et deux noix. */
+function palm(seed: number) {
+  const rng = new Rng(seed);
+  const k = new Kit();
+  const h = 0.36 + rng.next() * 0.08;
+  const lean = 0.07 + rng.next() * 0.05;
+  const at = (t: number) => new THREE.Vector3(lean * t * t * 1.5, h * t, 0);
+  const n = 7;
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [at(i / n), at((i + 1) / n)];
+    const r = 0.026 - 0.011 * (i / n);
+    k.add(new THREE.CylinderGeometry(r * 1.08, r * 0.86, a.distanceTo(b) + 0.004, 7), i % 2 ? '#a57c54' : '#b78f63', (a.x + b.x) / 2, (a.y + b.y) / 2, 0, 0, 0, -Math.atan2(b.x - a.x, b.y - a.y));
+  }
+  const top = at(1);
+  for (let i = 0; i < 7; i++) {
+    const long = 0.2 + rng.next() * 0.035;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const steps = 5;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const w = 0.043 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.12)) * (s === steps ? 0.1 : 1);
+      const [x, y] = [long * (t - t * t * 0.12), 0.055 * Math.sin(t * 2.1) - 0.15 * t * t * t];
+      pos.push(x, y, 0, x, y - w * 0.55, w, x, y - w * 0.55, -w);
+      if (!s) continue;
+      const [p, q] = [(s - 1) * 3, s * 3];
+      for (const [a, b, c, d] of [[p, p + 1, q, q + 1], [p + 2, p, q + 2, q]]) idx.push(a, b, c, c, b, d, c, b, a, d, b, c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    // Les deux faces portent la même lumière, venue d'en haut.
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, j) => (j % 3 === 1 ? 1 : 0)), 3));
+    k.add(g, fade(i % 2 ? '#4f9a4c' : '#3f8a4a', i % 2 ? '#a3cf5c' : '#86c057', -0.1, 0.05), top.x, top.y, top.z, 0, (i / 7) * Math.PI * 2 + rng.next() * 0.3, 0);
+  }
+  for (const [x, z] of [[0.02, 0.018], [-0.008, 0.026], [0.012, -0.024]]) k.add(new THREE.IcosahedronGeometry(0.019, 1), '#8a5a3c', top.x + x, top.y - 0.012, z);
   return k.merge();
 }
 
 function bush() {
-  const k = new Kit();
-  for (const [r, seed, x, y, z] of [[0.066, 15, 0, 0.05, 0], [0.056, 4, 0.066, 0.036, 0.026], [0.05, 9, -0.06, 0.034, 0.026], [0.04, 11, 0.012, 0.028, 0.062]])
-    k.add(puff(r, seed), fade('#56833a', '#88b750', -r, r), x, y, z);
-  return k.merge();
+  const balls = [[0, 0.05, 0, 0.062], [0.062, 0.034, 0.024, 0.05], [-0.058, 0.032, 0.024, 0.046], [0.012, 0.026, 0.056, 0.036]];
+  return new Kit().add(pillow(lump(balls, 3, 0.01), 0.35, 0, 0.03, 0), foliage('#79a94b', 0, 0.11)).merge();
 }
 
 /** Touffe d'herbe : quelques brins courbés qui s'écartent. */
@@ -114,23 +257,174 @@ function tuft() {
   return k.merge();
 }
 
+/** Fleur des champs : cinq pétales ouverts d'un seul tenant, un cœur doré. */
 function flower() {
+  const pos = [0, 0.004, 0];
+  const idx: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const [a, r] = [(i / 10) * Math.PI * 2, i % 2 ? 0.011 : 0.025];
+    pos.push(Math.cos(a) * r, i % 2 ? 0.002 : 0.009, Math.sin(a) * r);
+    idx.push(0, 1 + ((i + 1) % 10), 1 + i);
+  }
+  const petals = new THREE.BufferGeometry();
+  petals.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  petals.setIndex(idx);
+  petals.computeVertexNormals();
+  return new Kit()
+    .add(petals, '#ffffff')
+    .add(new THREE.ConeGeometry(0.0085, 0.009, 5), '#e9a83a', 0, 0.009, 0)
+    .add(new THREE.CylinderGeometry(0.003, 0.003, 0.02, 3, 1, true), '#6f9a45', 0, -0.007, 0)
+    .merge();
+}
+
+/** Une touffe de blé : le pied serré, quatre épis dodus qui s'écartent. */
+function wheat() {
   const k = new Kit();
-  k.add(new THREE.CylinderGeometry(0.003, 0.003, 0.024, 4), '#5f8f3a', 0, -0.008, 0);
-  for (let i = 0; i < 5; i++) k.add(new THREE.IcosahedronGeometry(0.0095, 0), '#ffffff', Math.sin(i * 1.257) * 0.013, 0.006, Math.cos(i * 1.257) * 0.013);
-  k.add(new THREE.IcosahedronGeometry(0.0085, 0), '#e9a83a', 0, 0.011, 0);
+  k.add(turned([[0.022, 0], [0.034, 0.05], [0, 0.1]], 5), fade('#b39a68', '#ecd7a6', 0, 0.09));
+  const ear = turned([[0, -0.05], [0.0165, -0.012], [0.0145, 0.026], [0, 0.066]], 4);
+  for (const [a, lean, h] of [[0.5, 0.36, 0.105], [1.75, 0.3, 0.118], [3, 0.38, 0.1], [4.3, 0.3, 0.114], [5.5, 0.34, 0.102]]) {
+    const [rx, rz] = [Math.cos(a) * lean, -Math.sin(a) * lean];
+    const up = new THREE.Vector3(0, h, 0).applyEuler(new THREE.Euler(rx, 0, rz));
+    k.add(ear, fade('#e6cd9c', '#fffdf4', -0.04, 0.03), up.x, up.y, up.z, rx * 1.5, a, rz * 1.5);
+  }
   return k.merge();
 }
 
-/** Trois épis lourds sur leurs tiges, penchés chacun de son côté. */
-function wheat() {
+/** Gerbe liée, laissée debout sur le chaume. */
+function sheaf() {
   const k = new Kit();
-  const ear = turned([[0, -0.042], [0.0215, -0.01], [0.0165, 0.024], [0, 0.05]], 5);
-  for (const [a, lean, h] of [[0.4, 0.2, 0.082], [2.4, 0.26, 0.07], [4.5, 0.24, 0.076]]) {
-    const [rx, rz] = [Math.cos(a) * lean, -Math.sin(a) * lean];
-    const up = new THREE.Vector3(0, h + 0.022, 0).applyEuler(new THREE.Euler(rx, 0, rz));
-    k.add(new THREE.CylinderGeometry(0.0045, 0.006, h, 3, 1, true).translate(0, h / 2, 0), '#b9a070', 0, 0, 0, rx, 0, rz);
-    k.add(ear, fade('#cfb58f', '#ffffff', -0.03, 0.02), up.x, up.y, up.z, rx * 1.7, a, rz * 1.7);
+  k.add(turned([[0.062, 0], [0.05, 0.03], [0.03, 0.075], [0.044, 0.115], [0.068, 0.15], [0.03, 0.165], [0, 0.168]], 12, (a, t) => [1 + Math.cos(a * 6) * 0.09 * (t < 0.4 || t > 0.6 ? 1 : 0.2), 0]), fade('#c79440', '#f8dc86', 0, 0.16));
+  k.add(new THREE.TorusGeometry(0.032, 0.007, 5, 12), '#a5703a', 0, 0.075, 0, Math.PI / 2);
+  return k.merge();
+}
+
+/** Épouvantail débonnaire, chapeau de paille et chemise de toile. */
+function scarecrow() {
+  const k = new Kit();
+  k.add(new THREE.CylinderGeometry(0.008, 0.01, 0.2, 6), TIMBER, 0, 0.1, 0);
+  k.add(new THREE.CylinderGeometry(0.007, 0.007, 0.19, 6), TIMBER, 0, 0.165, 0, 0, 0, Math.PI / 2);
+  k.add(turned([[0.05, 0.08], [0.042, 0.13], [0.03, 0.185], [0, 0.195]], 9), '#c98a5c');
+  for (const s of [-1, 1]) k.add(new THREE.CylinderGeometry(0.021, 0.026, 0.075, 7), '#c98a5c', s * 0.055, 0.163, 0, 0, 0, s * 1.4);
+  k.add(new THREE.IcosahedronGeometry(0.03, 2), '#f0d6a4', 0, 0.22, 0);
+  k.add(turned([[0.066, 0.236], [0.03, 0.246], [0.028, 0.272], [0, 0.284]], 10), '#dcae5c');
+  return k.merge();
+}
+
+/** Barrière de bois rustique, dans l'axe des x. */
+function fence() {
+  const k = new Kit();
+  for (const x of [-0.15, 0, 0.15]) k.add(box(0.017, 0.1, 0.017, 0.004), '#a57a52', x, 0.045, 0, 0, x * 3, 0.03);
+  for (const [y, r] of [[0.038, 0.02], [0.074, -0.025]]) k.add(box(0.34, 0.013, 0.009, 0.003), '#b98d62', 0, y, 0.009, 0, 0, r);
+  return k.merge();
+}
+
+function mushrooms() {
+  const k = new Kit();
+  for (const [x, z, s] of [[0, 0, 1], [0.035, 0.014, 0.7], [-0.022, 0.026, 0.55]]) {
+    k.add(new THREE.CylinderGeometry(0.008 * s, 0.011 * s, 0.032 * s, 6), '#f6ead2', x, 0.014 * s, z);
+    k.add(turned([[0.026 * s, 0], [0.021 * s, 0.013 * s], [0, 0.021 * s]], 8), '#cf7f4e', x, 0.028 * s, z);
+  }
+  return k.merge();
+}
+
+/** Feu de camp : bûches, galets et flammes. */
+function campfire() {
+  const k = new Kit();
+  for (let i = 0; i < 7; i++) k.add(new THREE.IcosahedronGeometry(0.017, 1).scale(1, 0.75, 1), i % 2 ? '#a79c93' : '#8f857e', Math.cos(i * 0.9) * 0.06, 0.008, Math.sin(i * 0.9) * 0.06);
+  for (const a of [0.3, 1.35, 2.4]) k.add(new THREE.CylinderGeometry(0.01, 0.012, 0.09, 6), '#7a5038', 0, 0.018, 0, Math.PI / 2 - 0.15, a, 0);
+  const tongue = turned([[0, 0], [0.024, 0.02], [0.016, 0.05], [0, 0.088]], 7);
+  for (const [x, z, s, c] of [[0, 0, 1, '#ff9a3c'], [0.016, 0.01, 0.7, '#ffb84d'], [-0.014, 0.012, 0.62, '#ffd977']] as const) k.glow(tongue.clone().scale(s, s, s), c, x, 0.022, z);
+  return k.merge();
+}
+
+/** Souche où l'on s'assied. */
+function stump() {
+  const k = new Kit();
+  k.add(turned([[0.045, 0], [0.034, 0.02], [0.031, 0.05], [0, 0.05]], 9), '#80583d');
+  k.add(new THREE.CylinderGeometry(0.026, 0.026, 0.004, 9), '#e2bd8b', 0, 0.051, 0);
+  return k.merge();
+}
+
+/** Guirlande de lampions entre deux mâts, dans l'axe des x. */
+function lampions() {
+  const k = new Kit();
+  for (const s of [-1, 1]) k.add(new THREE.CylinderGeometry(0.007, 0.009, 0.26, 6), TIMBER, s * 0.21, 0.13, 0);
+  const line = new THREE.CatmullRomCurve3([-0.21, -0.105, 0, 0.105, 0.21].map((x) => new THREE.Vector3(x, 0.2 + (x / 0.21) ** 2 * 0.055, 0)));
+  k.add(new THREE.TubeGeometry(line, 10, 0.003, 3), '#6b4735');
+  for (const x of [-0.135, -0.045, 0.045, 0.135]) k.glow(new THREE.IcosahedronGeometry(0.017, 1).scale(1, 1.15, 1), GLOW, x, 0.182 + (x / 0.21) ** 2 * 0.055, 0);
+  return k.merge();
+}
+
+/** Bonhomme de neige, écharpe au cou. */
+function snowman() {
+  const k = new Kit();
+  for (const [y, r] of [[0.045, 0.052], [0.112, 0.038], [0.163, 0.027]]) k.add(new THREE.IcosahedronGeometry(r, 3), fade('#d5def0', '#ffffff', -r, r * 0.4), 0, y, 0);
+  k.add(new THREE.TorusGeometry(0.026, 0.009, 6, 12), '#d8934e', 0, 0.14, 0, Math.PI / 2);
+  k.add(box(0.014, 0.045, 0.008, 0.003), '#d8934e', 0.02, 0.12, 0.028, 0, 0, 0.2);
+  k.add(new THREE.ConeGeometry(0.0065, 0.03, 6), '#f08a3c', 0, 0.163, 0.038, Math.PI / 2);
+  for (const s of [-1, 1]) {
+    k.add(new THREE.IcosahedronGeometry(0.0045, 0), '#33281f', s * 0.01, 0.173, 0.024);
+    k.add(new THREE.CylinderGeometry(0.003, 0.004, 0.07, 4), TIMBER, s * 0.058, 0.125, 0, 0, 0, s * -1.1);
+  }
+  k.add(new THREE.CylinderGeometry(0.021, 0.021, 0.03, 10), '#5a4a55', 0, 0.2, 0);
+  k.add(new THREE.CylinderGeometry(0.033, 0.033, 0.005, 12), '#5a4a55', 0, 0.187, 0);
+  return k.merge();
+}
+
+/** Grand sapin de place, ses lumières et son étoile. */
+function festiveTree() {
+  const k = new Kit();
+  k.include(pine('#4c8264', 4).scale(1.35, 1.35, 1.35));
+  const spots = [[0.2, 0.12], [0.155, 0.3], [0.108, 0.46]];
+  spots.forEach(([r, y], t) => {
+    for (let i = 0; i < 6 - t; i++) {
+      const a = (i / (6 - t)) * Math.PI * 2 + t * 0.6;
+      k.glow(new THREE.IcosahedronGeometry(0.0125, 1), i % 2 ? GLOW : '#ffb27a', Math.cos(a) * r, y + 0.01, Math.sin(a) * r);
+    }
+  });
+  k.glow(new THREE.OctahedronGeometry(0.032, 0), '#ffe08a', 0.014, 0.7, 0);
+  return k.merge();
+}
+
+/** Parasol de toile, planté de biais. */
+function parasol() {
+  const k = new Kit();
+  k.add(new THREE.CylinderGeometry(0.006, 0.006, 0.24, 6), '#f4e6cd', 0, 0.12, 0);
+  const [a, b] = [new THREE.Color('#ffe9c4'), new THREE.Color('#f0a878')];
+  k.add(turned([[0, 0.05], [0.06, 0.038], [0.115, 0.004], [0.11, 0], [0, 0.03]], 16, (g, t) => [1 + Math.cos(g * 8) * 0.03 * t, 0]), (x, _y, z) => (Math.floor(((Math.atan2(z, x) + Math.PI + 0.05) / (Math.PI * 2)) * 8) % 2 ? a : b), 0, 0.215, 0);
+  return k.merge(0, 0, 0).rotateZ(0.2);
+}
+
+/** Hamac tendu, dans l'axe des x, entre deux points d'attache à 0,2 du centre. */
+function hammock() {
+  const k = new Kit();
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const x = ((i + 0.5) / n - 0.5) * 0.27;
+    const sag = (x / 0.135) ** 2;
+    k.add(box(0.036, 0.009, 0.085 - sag * 0.035, 0.003), i % 2 ? '#f2b98a' : '#fff0d8', x, 0.075 + sag * 0.05, 0, 0, 0, x * 5);
+  }
+  for (const s of [-1, 1]) k.add(new THREE.CylinderGeometry(0.003, 0.003, 0.09, 4), '#e9d9ba', s * 0.168, 0.148, 0, 0, 0, s * -0.95);
+  return k.merge();
+}
+
+/** Citrouilles au bord du champ. */
+function pumpkins() {
+  const k = new Kit();
+  for (const [x, z, s] of [[0, 0, 1], [0.075, 0.03, 0.74], [-0.05, 0.05, 0.6]]) {
+    k.add(turned([[0, 0], [0.036, 0.004], [0.046, 0.026], [0.032, 0.05], [0, 0.046]], 16, (a) => [1 + Math.abs(Math.cos(a * 4)) * 0.13, 0]).scale(s, s, s), fade('#d9702a', '#f8a544', 0, 0.05), x, 0, z);
+    k.add(new THREE.CylinderGeometry(0.004, 0.007, 0.022, 5), '#7f8a45', x, 0.054 * s, z, 0, 0, 0.3);
+  }
+  return k.merge();
+}
+
+/** Cristaux d'un bleu-vert laiteux, comme sur la carte de la pierre. */
+function crystals() {
+  const k = new Kit();
+  for (const [x, z, h, rx, rz] of [[0, 0, 0.1, 0.05, 0.1], [0.034, 0.012, 0.07, 0.1, -0.35], [-0.03, 0.016, 0.062, 0.2, 0.4], [0.006, 0.034, 0.045, 0.5, 0]]) {
+    const g = new THREE.CylinderGeometry(0.0145, 0.017, h, 5, 1).translate(0, h / 2, 0).toNonIndexed();
+    const tip = new THREE.ConeGeometry(0.0145, 0.026, 5).translate(0, h + 0.013, 0).toNonIndexed();
+    for (const q of [g, tip]) q.computeVertexNormals(), k.add(q, fade('#6fb0b4', '#d6f6ee', 0, 0.12), x, 0, z, rx, 0, rz);
   }
   return k.merge();
 }
@@ -191,7 +485,7 @@ function hamlet() {
   const f = d / 2;
   k.add(box(0.044, 0.056, 0.014, 0.004), '#6b4630', -0.036, 0.042, f + 0.002);
   k.add(new THREE.CylinderGeometry(0.022, 0.022, 0.014, 12), '#6b4630', -0.036, 0.07, f + 0.002, Math.PI / 2);
-  k.add(box(0.036, 0.034, 0.012, 0.004), GLOW, 0.038, 0.074, f + 0.003);
+  k.glow(box(0.036, 0.034, 0.012, 0.004), GLOW, 0.038, 0.074, f + 0.003);
   for (const x of [0.013, 0.063]) k.add(box(0.012, 0.038, 0.014, 0.003), '#7d9a8c', x, 0.074, f + 0.004);
   for (const x of [-w / 2 + 0.007, w / 2 - 0.007]) k.add(box(0.014, h, 0.012, 0.004), TIMBER, x, h / 2 + 0.01, f + 0.002);
   k.add(box(0.038, 0.13, 0.038, 0.008), STONE, 0.052, 0.215, -0.035);
@@ -215,22 +509,19 @@ function bridge() {
   return k.merge();
 }
 
+/** Mouton en boule de laine, museau sombre et pattes courtes. */
 function sheep() {
   const k = new Kit();
-  const wool = (r: number, seed: number, x: number, y: number, z: number) => k.add(puff(r, seed, 1), fade('#e3d6c4', '#fffdf6', -r, r * 0.5), x, y, z);
-  wool(0.062, 5, 0, 0.092, 0);
-  wool(0.05, 6, 0.045, 0.1, 0.012);
-  wool(0.052, 7, -0.048, 0.092, 0.01);
-  wool(0.046, 8, 0.004, 0.112, -0.03);
-  wool(0.046, 9, -0.01, 0.112, 0.032);
-  wool(0.026, 10, 0.092, 0.137, 0);
-  wool(0.02, 11, -0.1, 0.1, 0);
-  const skin = '#5d4a44';
-  k.add(new THREE.CapsuleGeometry(0.0245, 0.026, 2, 8), skin, 0.112, 0.108, 0, 0, 0, 0.75);
+  const fleece = lump([[0, 0.092, 0, 0.058], [0.044, 0.1, 0.006, 0.046], [-0.048, 0.094, 0, 0.05], [0, 0.12, -0.024, 0.04], [-0.006, 0.12, 0.026, 0.04], [0.016, 0.075, 0.034, 0.036], [0.01, 0.075, -0.034, 0.036]], 3, 0.007);
+  k.add(pillow(fleece, 0.3, 0, 0.09, 0), fade('#d9cbbd', '#fffdf6', 0.04, 0.12));
+  k.add(puff(0.024, 10, 1), '#fffdf6', 0.088, 0.142, 0);
+  k.add(puff(0.018, 11, 1), '#f3e9dc', -0.1, 0.104, 0);
+  const skin = '#5d4a48';
+  k.add(new THREE.CapsuleGeometry(0.025, 0.024, 2, 8), skin, 0.11, 0.11, 0, 0, 0, 0.75);
   for (const s of [-1, 1]) {
-    k.add(new THREE.CapsuleGeometry(0.0085, 0.02, 1, 5), skin, 0.098, 0.124, s * 0.032, s * 1.25);
-    k.add(new THREE.IcosahedronGeometry(0.0055, 0), '#fff6e4', 0.124, 0.12, s * 0.018);
-    for (const x of [-0.045, 0.045]) k.add(new THREE.CylinderGeometry(0.0095, 0.008, 0.055, 5, 1, true), skin, x, 0.028, s * 0.03);
+    k.add(new THREE.CapsuleGeometry(0.0085, 0.02, 1, 5), skin, 0.096, 0.126, s * 0.033, s * 1.25);
+    k.add(new THREE.IcosahedronGeometry(0.0055, 0), '#fff6e4', 0.123, 0.122, s * 0.018);
+    for (const x of [-0.042, 0.042]) k.add(new THREE.CylinderGeometry(0.0095, 0.008, 0.055, 5, 1, true), skin, x, 0.028, s * 0.03);
   }
   return k.merge();
 }
@@ -241,13 +532,14 @@ function mill() {
   k.add(turned([[0.1, 0.04], [0.086, 0.12], [0.073, 0.21], [0.068, 0.275], [0, 0.275]], 18), fade('#e9d8b8', '#fdf3e0', 0.04, 0.24));
   // Galerie de bois, puis bonnet en cloche à trois rangs.
   k.add(turned([[0.07, 0.258], [0.09, 0.27], [0.09, 0.284], [0, 0.284]], 18), TIMBER);
-  const roof = '#c75a43';
+  // Du bardeau blond : le rouge appartient aux joueurs.
+  const roof = '#b98452';
   for (const [b, t, y, h, c] of [[0.099, 0.074, 0.28, 0.042, 1], [0.08, 0.05, 0.315, 0.045, 0.86], [0.056, 0.02, 0.352, 0.048, 1]])
     k.add(turned([[b * 0.8, 0], [b, 0.002], [b * 0.985, 0.01], [t, h], [0, h + 0.004]], 18), shade(roof, c), 0, y, 0);
   k.add(new THREE.SphereGeometry(0.013, 10, 8), '#f2c14e', 0, 0.41, 0);
   k.add(box(0.044, 0.056, 0.02, 0.004), '#7d5537', 0, 0.066, 0.094, -0.12);
   k.add(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 12), '#7d5537', 0, 0.093, 0.091, Math.PI / 2 - 0.12);
-  k.add(box(0.026, 0.032, 0.014, 0.004), GLOW, 0.03, 0.17, 0.073, -0.1, 0.38);
+  k.glow(box(0.026, 0.032, 0.014, 0.004), GLOW, 0.03, 0.17, 0.073, -0.1, 0.38);
   return k.merge();
 }
 
@@ -319,36 +611,38 @@ function bricks() {
   return k.merge();
 }
 
-/** Montagne à arêtes : la neige coule dans les creux au lieu de former un chapeau. */
+const [ROCK, ROCK_DIM, ROCK_FOOT, SNOW] = ['#cbc4c1', '#97929d', '#9fa77f', '#ffffff'].map((c) => new THREE.Color(c));
+/** Teinte d'une facette de montagne : pied moussu, roche à deux tons, neige sur les hauteurs peu pentues. */
+const rocky = (H: number, snow = 0.5) => (y: number, flat: number, r: number) => (y > H * (snow + (r - 0.5) * 0.12) - flat * H * 0.12 ? SNOW : y < H * 0.13 ? ROCK_FOOT : r < 0.5 ? ROCK : ROCK_DIM);
+const cone = (x: number, z: number, cx: number, cz: number, r: number, h: number) => h * Math.max(0, 1 - Math.hypot(x - cx, z - cz) / r) ** 1.12;
+
+/** Montagne isolée, à deux sommets. */
 function peak(seed: number) {
-  const k = new Kit();
-  const crest = (R: number, H: number, s: number) => {
-    const rng = new Rng(s);
-    const seg = 14;
-    const ridge = Array.from({ length: seg }, (_, i) => (i % 2 ? 0.9 : 1.08) + (rng.next() - 0.5) * 0.14);
-    const rings: [number, number][] = [[0, 1], [0.1, 0.9], [0.23, 0.74], [0.38, 0.56], [0.56, 0.36], [0.78, 0.16], [1, 0]];
-    const g = turned(rings.map(([r, y]) => [r * R, y * H]), seg, (a, t) => {
-      const i = Math.round((a / (Math.PI * 2)) * seg) % seg;
-      return [t === 0 ? 1 : ridge[i] * (0.94 + rng.next() * 0.12), t === 0 || t === 1 ? 0 : (rng.next() - 0.5) * 0.045 * H];
-    });
-    const f = facet(g);
-    // Une couleur par facette : neige, roche claire ou roche sombre.
-    const p = f.getAttribute('position');
-    const colors: THREE.Color[] = [];
-    const [snow, lit, dark, foot] = ['#fffaf0', '#a3a8b0', '#8b919b', '#8f8c84'].map((c) => new THREE.Color(c));
-    for (let i = 0; i < p.count; i += 3) {
-      const y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3 / H;
-      const c = y > 0.5 + (rng.next() - 0.5) * 0.14 ? snow : y < 0.14 ? foot : rng.next() < 0.5 ? lit : dark;
-      colors.push(c, c, c);
-    }
-    let i = 0;
-    return { f, paint: (() => colors[i++]) as Paint };
+  const a = seed * 1.7;
+  return relief(0.36, 0.36, 5, seed, (x, z) => Math.max(cone(x, z, 0, 0, 0.34, 0.68), cone(x, z, Math.cos(a) * 0.17, Math.sin(a) * 0.17, 0.2, 0.34)), rocky(0.68), 0.5);
+}
+
+/** Massif d'un seul tenant, au fond de la case : trois sommets, des épaules et des névés. */
+function massif(seed: number) {
+  const rng = new Rng(seed);
+  const [l, r] = [0.36 + rng.next() * 0.12, 0.36 + rng.next() * 0.12];
+  const tops = [[-0.02 + rng.next() * 0.06, -0.02, 0.36, 0.66 + rng.next() * 0.08], [-0.33, 0.02, 0.28, l], [0.32, 0, 0.28, r], [-0.16, 0.1, 0.18, 0.2], [0.17, 0.11, 0.17, 0.19]];
+  return relief(0.6, 0.27, 8, seed, (x, z) => Math.max(...tops.map(([cx, cz, w, h]) => cone(x, z * 1.3, cx, cz, w, h))), rocky(0.66, 0.46), 0.62);
+}
+
+/** Carrière d'argile : des gradins taillés dans la colline, couronnés d'herbe. */
+function terraces(seed: number) {
+  const steps = [0, 0.085, 0.175, 0.265, 0.34];
+  const tones = ['#cf7d52', '#e39a6c', '#c26e47', '#eaa97c'].map((c) => new THREE.Color(c));
+  const grass = new THREE.Color('#a9bd62');
+  const h = (x: number, z: number) => {
+    const d = Math.hypot(x / 0.5, (z + 0.1) / 0.3) + Math.sin(x * 9 + seed) * 0.07 + Math.sin(z * 13 + seed * 2) * 0.05;
+    const k = THREE.MathUtils.clamp((1 - d) * 5.2, 0, 4);
+    const i = Math.floor(k);
+    // Palier large, front de taille raide.
+    return THREE.MathUtils.lerp(steps[i], steps[Math.min(4, i + 1)], THREE.MathUtils.smoothstep(k - i, 0, 0.3));
   };
-  const main = crest(0.33, 0.67, seed);
-  k.add(main.f, main.paint);
-  const side = crest(0.2, 0.36, seed + 5);
-  k.add(side.f, side.paint, 0.2, 0, 0.09);
-  return k.merge();
+  return relief(0.56, 0.32, 13, seed, h, (y, flat, r) => (y > 0.3 && flat > 0.6 ? grass : flat > 0.75 ? new THREE.Color('#efb488').lerp(tones[1], r * 0.6) : tones[THREE.MathUtils.clamp(Math.floor(y / 0.09), 0, 3)].clone().multiplyScalar(0.94 + r * 0.1)), 0.12);
 }
 
 function rock() {
@@ -441,7 +735,10 @@ function barrow() {
 }
 
 const cache = new Map<string, THREE.BufferGeometry>();
-const MODELS = { tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, millSails, kiln, quarry, bricks, rock, tent, goldRiver, nugget, barrow, bush };
+const MODELS = {
+  tuft, flower, wheat, bale, log, hamlet, bridge, sheep, mill, millSails, kiln, quarry, bricks, rock, tent, goldRiver, nugget, barrow, bush,
+  sheaf, scarecrow, fence, mushrooms, campfire, stump, lampions, snowman, festiveTree, parasol, hammock, pumpkins, crystals, cypress,
+};
 
 const once = (key: string, build: () => THREE.BufferGeometry) => {
   let g = cache.get(key);
@@ -452,5 +749,8 @@ const once = (key: string, build: () => THREE.BufferGeometry) => {
 /** Modèle de décor posé sur l'origine. Partagé : ne pas le modifier. */
 export const decor = (name: keyof typeof MODELS) => once(name, MODELS[name]);
 export const pineTree = (color: string, tiers = 4) => once(`pine${color}${tiers}`, () => pine(color, tiers));
-export const leafTree = (color: string) => once(`leaf${color}`, () => broadleaf(color));
+export const leafTree = (color: string, fruit?: string) => once(`leaf${color}${fruit ?? ''}`, () => broadleaf(color, fruit));
+export const palmTree = (variant: number) => once(`palm${variant}`, () => palm(3 + variant * 5));
+export const massifOf = (variant: number) => once(`massif${variant}`, () => massif(21 + variant * 9));
+export const terracesOf = (variant: number) => once(`terraces${variant}`, () => terraces(5 + variant * 3));
 export const mountain = (variant: number) => once(`peak${variant}`, () => peak(40 + variant * 7));

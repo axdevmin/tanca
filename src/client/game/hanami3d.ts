@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { Rng } from '../../shared/board';
 import type { Board, HanamiState, Terrain, Tile } from '../../shared/types';
-import { decor, fade, leafTree, mountain, pineTree, puff, turned } from './decor3d';
+import { decor, fade, leafTree, lump, mountain, pillow, pineTree, turned } from './decor3d';
+import { tinted, type Painter } from './ground3d';
 import { modelShape, modelsReady } from './models3d';
 import { box, Kit, lightness, modelMesh, shade } from './pieces3d';
 
@@ -14,32 +15,21 @@ const TIMBER = '#5b4032';
 const STONE = '#a7a59d';
 const GLOW = '#ffdf8a';
 
-/** Teintes de printemps : rizières, bambouseraies, érables, roche bleutée. */
-export const SPRING_TINTS: Partial<Record<Terrain, { top: string; side: string }>> = {
-  fields: { top: '#c3cf5e', side: '#80633c' },
-  forest: { top: '#7fae55', side: '#6b4d35' },
-  pasture: { top: '#a9d06a', side: '#7d5d3b' },
-  hills: { top: '#dc8d5f', side: '#84492f' },
-  mountains: { top: '#a3acb4', side: '#626873' },
-  desert: { top: '#7d6a62', side: '#4d3f3b' },
-};
 export const SPA_TINT = { top: '#c2ccb4', side: '#76695a' };
 
 // ───────────────────────── Modèles de décor ─────────────────────────
 
 function cherry(pink: string) {
   const k = new Kit();
-  k.add(turned([[0.045, 0], [0.028, 0.04], [0.022, 0.13], [0.016, 0.2], [0, 0.21]], 8), '#5a3d38', 0, 0, 0, 0, 0, 0.1);
-  for (const [ry, rz] of [[0.3, -0.85], [2.4, -0.75], [4.4, -0.9]]) k.add(new THREE.CylinderGeometry(0.008, 0.014, 0.15, 5, 1, true).translate(0, 0.075, 0), '#5a3d38', -0.012, 0.13, 0, 0, ry, rz);
-  // Une couronne large et basse, comme un nuage.
-  const cloud: [number, number, number, number, number][] = [[0.105, 3, 0, 0.27, 0], [0.085, 14, 0.12, 0.225, 0.03], [0.082, 21, -0.12, 0.23, 0.035], [0.078, 8, 0.03, 0.225, -0.11], [0.074, 30, -0.03, 0.225, 0.11], [0.064, 12, 0.07, 0.31, -0.04]];
-  for (const [r, seed, x, y, z] of cloud) k.add(puff(r, seed), fade(shade(pink, 0.8), new THREE.Color(pink).lerp(new THREE.Color('#ffffff'), 0.45), -r, r * 0.8), x, y, z);
-  // Pétales tombés au pied.
-  const rng = new Rng(7);
-  for (let i = 0; i < 12; i++) {
-    const [a, r] = [rng.next() * 6.3, 0.05 + rng.next() * 0.13];
-    k.add(new THREE.CircleGeometry(0.011, 5).rotateX(-Math.PI / 2), '#fbd3df', Math.cos(a) * r, 0.006, Math.sin(a) * r);
-  }
+  k.add(turned([[0.048, 0], [0.03, 0.035], [0.022, 0.12], [0.014, 0.2]], 8, (a) => [1 + Math.sin(a * 3) * 0.1, 0]), '#6a4a48', 0, 0, 0, 0, 0, 0.12);
+  for (const [ry, rz] of [[0.3, -0.85], [2.4, -0.75], [4.4, -0.9]]) k.add(new THREE.CylinderGeometry(0.007, 0.013, 0.15, 5, 1, true).translate(0, 0.075, 0), '#6a4a48', -0.012, 0.13, 0, 0, ry, rz);
+  // Une couronne large et basse, comme un nuage : claire au soleil, plus rose dessous.
+  const cloud = [[0, 0.285, 0, 0.1], [0.12, 0.235, 0.03, 0.078], [-0.12, 0.24, 0.035, 0.076], [0.03, 0.235, -0.11, 0.072], [-0.03, 0.232, 0.112, 0.07], [0.07, 0.325, -0.04, 0.06], [-0.055, 0.335, 0.02, 0.054], [0.1, 0.235, 0.115, 0.045], [-0.115, 0.23, -0.07, 0.048]];
+  const [low, mid, high] = [new THREE.Color(pink).multiplyScalar(0.72).lerp(new THREE.Color('#a05a8c'), 0.2), new THREE.Color(pink), new THREE.Color(pink).lerp(new THREE.Color('#fffafa'), 0.62)];
+  k.add(pillow(lump(cloud, 5, 0.011), 0.35, 0, 0.24, 0), (x, y, z) => {
+    const t = THREE.MathUtils.clamp((y - 0.17) / 0.19, 0, 1) + Math.sin(x * 95 + y * 50) * Math.sin(z * 88 - y * 40) * 0.13;
+    return t < 0.5 ? low.clone().lerp(mid, Math.max(0, t) * 2) : mid.clone().lerp(high, Math.min(1, t * 2 - 1));
+  });
   return k.merge();
 }
 
@@ -87,7 +77,7 @@ function lantern() {
   k.add(new THREE.CylinderGeometry(0.03, 0.036, 0.016, 6), STONE, 0, 0.008, 0);
   k.add(new THREE.CylinderGeometry(0.012, 0.015, 0.07, 6), STONE, 0, 0.05, 0);
   k.add(new THREE.CylinderGeometry(0.027, 0.02, 0.012, 6), STONE, 0, 0.09, 0);
-  k.add(box(0.03, 0.03, 0.03, 0.004), GLOW, 0, 0.11, 0);
+  k.glow(box(0.03, 0.03, 0.03, 0.004), GLOW, 0, 0.11, 0);
   k.add(new THREE.ConeGeometry(0.043, 0.03, 6), shade(STONE, 0.8), 0, 0.14, 0);
   return k.merge();
 }
@@ -138,7 +128,7 @@ function house(color: string) {
   for (const x of [-1, 1]) for (const z of [-1, 1]) k.add(box(0.025, 0.04, 0.025, 0.006), STONE, (x * w) / 2, 0.01, (z * d) / 2);
   k.add(box(w, h, d, 0.008), wallOf(color), 0, 0.045 + h / 2, 0);
   for (const x of [-0.5, -0.17, 0.17, 0.5]) k.add(box(0.016, h, 0.014, 0.003), TIMBER, x * (w - 0.016), 0.045 + h / 2, d / 2 + 0.002);
-  k.add(box(0.075, h * 0.62, 0.008, 0.002), GLOW, -0.088, 0.045 + h * 0.48, d / 2 + 0.002);
+  k.glow(box(0.075, h * 0.62, 0.008, 0.002), GLOW, -0.088, 0.045 + h * 0.48, d / 2 + 0.002);
   k.add(box(0.075, h * 0.62, 0.008, 0.002), '#fff6df', 0, 0.045 + h * 0.48, d / 2 + 0.002);
   k.add(hipRoof(w + 0.17, d + 0.17, 0.17), fade(shade(color, 0.72), color, 0, 0.13), 0, 0.17, 0);
   k.add(new THREE.CapsuleGeometry(0.019, 0.1, 3, 8), shade(color, 0.6), 0, 0.342, 0, 0, 0, Math.PI / 2);
@@ -154,7 +144,7 @@ function pagoda(color: string) {
     const h = i ? 0.1 : 0.14;
     k.add(box(w, h, w, 0.006), wallOf(color), 0, y + h / 2, 0);
     for (const x of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) k.add(box(0.02, h, 0.02, 0.004), TIMBER, x * w, y + h / 2, z * w);
-    for (const a of [0, Math.PI / 2]) k.add(box(w * 0.4, h * 0.6, w + 0.012, 0.003), GLOW, 0, y + h * 0.5, 0, 0, a);
+    for (const a of [0, Math.PI / 2]) k.glow(box(w * 0.4, h * 0.6, w + 0.012, 0.003), GLOW, 0, y + h * 0.5, 0, 0, a);
     y += h;
     k.add(hipRoof(w + 0.2 - i * 0.02, w + 0.2 - i * 0.02, i === 2 ? 0.14 : 0.1), fade(shade(color, 0.7), color, 0, 0.07), 0, y - 0.008, 0);
     y += i === 2 ? 0.12 : 0.045;
@@ -209,16 +199,19 @@ function bathhouse() {
 /** Le volcan : flancs ravinés, neige en haut, cratère ouvert. */
 function volcano() {
   const k = new Kit();
-  const g = turned([[0.72, 0], [0.56, 0.1], [0.42, 0.25], [0.3, 0.45], [0.2, 0.66], [0.145, 0.76], [0.115, 0.75], [0.09, 0.66], [0, 0.63]], 36, (a, t) => {
-    const w = t < 0.62 ? 1 : 0.4;
-    return [1 + (Math.sin(a * 7) * 0.05 + Math.sin(a * 13 + 1) * 0.03) * w, Math.sin(a * 5) * 0.012 * w];
+  // Un cône d'estampe : pentes creusées de ravines, et la neige qui y descend en langues.
+  const gully = (a: number) => Math.sin(a * 9) * 0.6 + Math.sin(a * 14 + 1) * 0.4;
+  const g = turned([[0.76, -0.02], [0.64, 0.055], [0.5, 0.16], [0.385, 0.29], [0.29, 0.44], [0.215, 0.6], [0.16, 0.74], [0.128, 0.765], [0.108, 0.74], [0.09, 0.66], [0, 0.63]], 54, (a, t) => {
+    const w = t < 0.1 ? 0.3 : t < 0.55 ? 1 : 0.35;
+    return [1 + gully(a) * 0.045 * w, 0];
   });
-  const [low, mid, snow, core] = ['#5f4a45', '#7d655d', '#f6f3f4', '#3a2623'].map((c) => new THREE.Color(c));
+  const [foot, low, mid, core] = ['#7d8a62', '#5d5478', '#8a7f9f', '#4a2b2a'].map((c) => new THREE.Color(c));
+  const snow = new THREE.Color('#fffafc');
   k.add(g, (x, y, z) => {
     const a = Math.atan2(z, x);
-    const line = 0.56 + Math.sin(a * 7) * 0.035 + Math.sin(a * 11 + 2) * 0.02;
-    if (Math.hypot(x, z) < 0.118 && y < 0.76 && y > 0.5) return core;
-    return y > line ? snow : new THREE.Color().lerpColors(low, mid, y / 0.5);
+    if (Math.hypot(x, z) < 0.12 && y < 0.755 && y > 0.5) return core;
+    if (y > 0.43 - gully(a) * 0.085) return snow;
+    return y < 0.1 ? foot.clone().lerp(low, THREE.MathUtils.smoothstep(y, 0.01, 0.1)) : new THREE.Color().lerpColors(low, mid, (y - 0.1) / 0.36 + gully(a) * 0.12);
   });
   return k.merge();
 }
@@ -262,7 +255,7 @@ export const gateMesh = () => modelMesh(once('gate', gate), false);
 
 type Add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number, sx?: number, sy?: number, sz?: number, ry?: number) => THREE.Mesh;
 const WHITE = '#ffffff';
-const PINKS = ['#f291b0', '#f7adc3', '#ea7a9f'];
+const PINKS = ['#f58fb0', '#f9a9c2', '#ee7aa2'];
 /** La gare tient dans un coin de la case, entre deux passages de rail. */
 const STATION = { x: -0.3, z: -0.52, ry: Math.atan2(0.3, 0.52) };
 
@@ -301,12 +294,30 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
   const tree = (geo: THREE.BufferGeometry, x: number, z: number, s: number) => add(geo, WHITE, x, Y0, z, s, s, s, rng.next() * 6);
   // Devant le numéro, tout reste bas.
   const tall = (z: number) => (!side && z > 0.3 ? 0.68 : 1);
+  const mark = (p: Painter) => (parent.userData.marks as Painter[] | undefined)?.push(p);
+  /** Pétales ou feuilles tombés au sol, plus serrés au pied des arbres. */
+  const fallen = (hues: string[], n: number, reach = 0.62) =>
+    mark((b) => {
+      b.sow(n, (x, z, r) => b.dab(x, z, 0.014 + r() * 0.008, 0.009, r() * 3, hues[Math.floor(r() * hues.length)], 0.9), 0.44);
+      for (const c of corners) for (let i = 0; i < 9; i++) b.dab(Math.cos(c) * reach + (b.rng.next() - 0.5) * 0.36, Math.sin(c) * reach + (b.rng.next() - 0.5) * 0.3, 0.015, 0.009, b.rng.next() * 3, hues[i % hues.length], 0.9);
+    });
   if (tile.volcano) {
     add(once('volcano', volcano), WHITE, 0, Y0 - 0.02, 0, 1, VOLCANO_H, 1);
     for (const [x, z] of [at(1.05, 0.72), at(2.1, 0.72), at(0, 0.76)]) tree(pineTree('#4f7d4d', 2), x, z, 0.5);
     return;
   }
   if (tile.spring) {
+    fallen(['#f7b3c8', '#ffe3ec'], 40);
+    // Gravier ratissé autour du bassin.
+    mark((b) => {
+      for (let i = 0; i < 4; i++) {
+        b.g.strokeStyle = `rgba(255,255,250,${0.5 - i * 0.09})`;
+        b.g.lineWidth = 0.014;
+        b.g.beginPath();
+        b.g.ellipse(0.02, 0.1, 0.4 + i * 0.045, 0.33 + i * 0.045, 0, 0, Math.PI * 2);
+        b.g.stroke();
+      }
+    });
     add(once('bath', bath), WHITE, 0.02, Y0, 0.1);
     if (!tile.station) add(once('bathhouse', bathhouse), WHITE, -0.34, Y0, -0.46, 1.1, 1.1, 1.1, 0.45);
     tree(once(`cherry${PINKS[0]}`, () => cherry(PINKS[0])), 0.36, -0.5, 1.15);
@@ -318,6 +329,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
   }
   switch (tile.terrain) {
     case 'forest':
+      fallen(['#f7b3c8', '#ffe3ec', '#cfe39a'], 46);
       each((x, z, i) => {
         const s = tall(z);
         const [tx, tz] = [-z / 0.56, x / 0.56];
@@ -342,6 +354,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
       }, 0.57, 0.05);
       break;
     case 'pasture':
+      fallen(['#f7b3c8', '#ffe3ec'], 44);
       each((x, z, i) => {
         if (i === 0 || i === 4) {
           add(decor('bush'), WHITE, x * 1.32, Y0, z * 1.2 + 0.06, 0.8);
@@ -355,6 +368,7 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
       });
       break;
     case 'hills':
+      fallen(['#f0913f', '#e0603c', '#f8c25e'], 60);
       each((x, z, i) => {
         if (i === 3 && !modelsReady('hanami')) return void add(decor('kiln'), WHITE, x, Y0, z, 0.95);
         if (i === 1 || i === 2) return void add(decor('bricks'), WHITE, x, Y0, z, 1, 1, 1, rng.next() * 3);
@@ -364,6 +378,18 @@ export function decorate(parent: THREE.Group, tile: Tile, add: Add, side = false
       });
       break;
     case 'mountains':
+      // Jardin sec : le gravier est ratissé en ondes autour des rochers.
+      mark((b) => {
+        for (const c of corners)
+          for (let i = 0; i < 4; i++) {
+            b.g.strokeStyle = i % 2 ? 'rgba(255,255,255,.42)' : 'rgba(110,116,132,.28)';
+            b.g.lineWidth = 0.016;
+            b.g.beginPath();
+            b.g.ellipse(Math.cos(c) * 0.6, Math.sin(c) * 0.6, 0.2 + i * 0.04, 0.17 + i * 0.04, 0, 0, Math.PI * 2);
+            b.g.stroke();
+          }
+        b.soft(0, 0, 0.45, tinted('#c3c8cc', 0.06), 0.35);
+      });
       each((x, z, i) => {
         if (!side && z > 0.3) {
           tree(pineTree('#4f8054', 2), x, z, 0.72);
@@ -436,13 +462,16 @@ export function loopMesh(t: Tile) {
 export function stationMesh(t: Tile, open: boolean, color: string) {
   const geo = once(`station${open}${color}`, () => {
     const k = new Kit();
-    const roof = open ? '#46525f' : '#9a9c9d';
+    const roof = open ? '#5d7389' : '#a3a5a6';
     k.add(box(0.44, 0.04, 0.17, 0.01), '#cfc7b4', 0, 0.02, 0.015);
     k.add(box(0.44, 0.008, 0.02, 0.002), open ? '#f3c944' : '#b8b2a2', 0, 0.044, 0.085);
     k.add(box(0.25, 0.13, 0.1, 0.006), open ? '#f7ead0' : '#cfcac0', 0, 0.1, -0.02);
     for (const x of [-0.19, 0.19]) k.add(box(0.016, 0.13, 0.016, 0.004), open ? LACQUER : '#7c746b', x, 0.1, 0.05);
     for (const x of [-0.07, 0, 0.07]) k.add(box(0.045, 0.065, 0.008, 0.002), open ? GLOW : '#8f979c', x, 0.105, 0.032);
-    k.add(hipRoof(0.5, 0.25, 0.12), fade(shade(roof, 0.74), roof, 0, 0.09), 0, 0.16, 0.005);
+    k.add(hipRoof(0.5, 0.25, 0.12), fade(shade(roof, 0.78), roof, 0, 0.09), 0, 0.16, 0.005);
+    // Un faîtage et des rangs de tuiles : le toit ne se lit plus comme une dalle.
+    k.add(box(0.3, 0.02, 0.024, 0.006), shade(roof, 0.66), 0, 0.284, 0.005);
+    for (const s of [-1, 1]) for (const [d, y] of [[0.038, 0.246], [0.068, 0.214], [0.098, 0.189]]) k.add(box(0.3 + d * 1.5, 0.008, 0.01, 0.002), shade(roof, 1.18), 0, y, 0.005 + s * d);
     if (color)
       for (const x of [-0.25, 0.25]) {
         k.add(new THREE.CylinderGeometry(0.009, 0.011, 0.5, 6), '#4a3a30', x, 0.25, 0.03);
@@ -471,7 +500,7 @@ function wagon(front: boolean) {
   for (const x of [-0.055, 0, 0.055]) k.add(box(0.036, 0.026, 0.098, 0.004), '#35566b', x, 0.09, 0);
   k.add(box(0.17, 0.016, 0.07, 0.006), '#cdd3d4', 0, 0.118, 0);
   k.add(box(0.15, 0.02, 0.06, 0.004), '#3b3c42', 0, 0.026, 0);
-  if (front) for (const z of [-0.026, 0.026]) k.add(new THREE.SphereGeometry(0.01, 8, 6), GLOW, 0.094, 0.058, z);
+  if (front) for (const z of [-0.026, 0.026]) k.glow(new THREE.SphereGeometry(0.01, 8, 6), GLOW, 0.094, 0.058, z);
   return k.merge();
 }
 
@@ -606,7 +635,7 @@ export class Train {
   }
 }
 
-// ───────────────────────── Volcan et pétales ─────────────────────────
+// ───────────────────────── Volcan ─────────────────────────
 
 /** Panache et lave du volcan, selon la fumée. */
 export class Volcano {
@@ -649,71 +678,5 @@ export class Volcano {
       p.position.set(0.05 + k * k * 0.55 + Math.sin(i * 2.4 + k * 4) * 0.05, 0.98 * VOLCANO_H - 0.18 + k * (0.45 + this.level * 0.24), Math.cos(i * 1.7) * 0.06);
       p.material.opacity = Math.min(1, k * 6) * (1 - k) * (0.45 + this.level * 0.18);
     });
-  }
-}
-
-/** Pétales portés par le vent, au-dessus de tout l'archipel. */
-export class Petals {
-  readonly points: THREE.Points;
-  private uniforms = { uTime: { value: 0 }, uScale: { value: 1 } };
-
-  constructor(board: Board, count = 150) {
-    const land = board.tiles.filter((t) => t.terrain !== 'sea');
-    const rng = new Rng(11);
-    const pos: number[] = [];
-    const seed: number[] = [];
-    for (let i = 0; i < count; i++) {
-      const t = rng.pick(land);
-      pos.push(t.x + (rng.next() - 0.5) * 2.4, 0, t.y + (rng.next() - 0.5) * 2.4);
-      seed.push(rng.next());
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
-    this.points = new THREE.Points(
-      g,
-      new THREE.ShaderMaterial({
-        uniforms: this.uniforms,
-        transparent: true,
-        depthWrite: false,
-        vertexShader: `
-          attribute float seed;
-          uniform float uTime, uScale;
-          varying float vSpin, vAlpha, vTint;
-          void main() {
-            float k = fract(uTime * (0.045 + seed * 0.03) + seed * 7.0);
-            vec3 p = position;
-            p.y = mix(2.1, 0.36, k);
-            p.x += (k - 0.5) * 1.8 + sin(uTime * 0.9 + seed * 40.0) * 0.16;
-            p.z += cos(uTime * 0.7 + seed * 60.0) * 0.14;
-            vec4 mv = modelViewMatrix * vec4(p, 1.0);
-            gl_Position = projectionMatrix * mv;
-            gl_PointSize = (0.055 + seed * 0.03) * uScale / -mv.z;
-            vSpin = uTime * (1.0 + seed * 1.6) + seed * 30.0;
-            vAlpha = smoothstep(0.0, 0.12, k) * smoothstep(1.0, 0.86, k);
-            vTint = fract(seed * 13.0);
-          }`,
-        fragmentShader: `
-          varying float vSpin, vAlpha, vTint;
-          void main() {
-            vec2 q = gl_PointCoord - 0.5;
-            float c = cos(vSpin), s = sin(vSpin);
-            q = mat2(c, -s, s, c) * q;
-            q.y /= 0.35 + 0.65 * abs(sin(vSpin * 0.7));
-            float d = length(vec2(q.x * 1.0, q.y * 1.7));
-            float notch = smoothstep(0.1, 0.0, length(q - vec2(0.42, 0.0)));
-            float a = smoothstep(0.42, 0.34, d) * (1.0 - notch) * vAlpha;
-            gl_FragColor = vec4(mix(vec3(1.0, 0.72, 0.81), vec3(1.0, 0.92, 0.95), vTint), a * 0.95);
-            #include <colorspace_fragment>
-          }`,
-      }),
-    );
-    this.points.frustumCulled = false;
-    this.points.renderOrder = 4;
-  }
-
-  update(t: number, scale: number) {
-    this.uniforms.uTime.value = t;
-    this.uniforms.uScale.value = scale;
   }
 }

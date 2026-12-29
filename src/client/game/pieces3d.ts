@@ -26,8 +26,18 @@ export function indexed(g: THREE.BufferGeometry) {
   return g;
 }
 
+/** Ajoute à `g` un attribut « glow » uni : 1 pour ce qui brille de soi-même. */
+const lit = (g: THREE.BufferGeometry, k: number) => g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k), 1));
+
 export class Kit {
   private parts: THREE.BufferGeometry[] = [];
+
+  /** Fenêtre, braise ou lanterne : reste claire à l'ombre, et porte un halo. */
+  glow(...args: Parameters<Kit['add']>) {
+    this.add(...args);
+    lit(this.parts.at(-1)!, 1);
+    return this;
+  }
 
   add(geo: THREE.BufferGeometry, color: Paint, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     // L'index est gardé : les sommets partagés ne sont calculés qu'une fois.
@@ -45,6 +55,7 @@ export class Kit {
   }
 
   merge(dx = 0, dy = 0, dz = 0, ry = 0) {
+    if (this.parts.some((p) => p.getAttribute('glow'))) for (const p of this.parts) if (!p.getAttribute('glow')) lit(p, 0);
     const g = mergeGeometries(this.parts)!;
     if (ry) g.rotateY(ry);
     g.translate(dx, dy, dz);
@@ -113,11 +124,11 @@ function cottage(color: string, w: number, d: number, h: number) {
   for (const x of [-w / 2 + 0.012, w / 2 - 0.012]) k.add(box(0.024, h, 0.02, 0.006), TIMBER, x, h / 2 + 0.02, f + 0.004);
   k.add(box(w, 0.022, 0.02, 0.006), TIMBER, 0, h + 0.012, f + 0.004);
   k.add(new THREE.CylinderGeometry(0.034, 0.034, 0.024, 14), TIMBER, 0, h + rise * 0.42, f + 0.002, Math.PI / 2);
-  k.add(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 14), GLOW, 0, h + rise * 0.42, f + 0.003, Math.PI / 2);
+  k.glow(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 14), GLOW, 0, h + rise * 0.42, f + 0.003, Math.PI / 2);
   // Fenêtres sur les longs pans.
   for (const s of [-1, 1]) {
     k.add(box(0.02, 0.07, 0.085, 0.006), TIMBER, s * (w / 2 + 0.002), h * 0.62, 0.01);
-    k.add(box(0.024, 0.048, 0.062, 0.006), GLOW, s * (w / 2 + 0.003), h * 0.62, 0.01);
+    k.glow(box(0.024, 0.048, 0.062, 0.006), GLOW, s * (w / 2 + 0.003), h * 0.62, 0.01);
   }
   // Cheminée de pierre et son chapeau.
   const cx = w * 0.27;
@@ -152,7 +163,7 @@ function city(color: string) {
   k.add(new THREE.SphereGeometry(0.02, 12, 8), '#f2c14e', tx, y + 0.02, tz);
   for (const [a, h] of [[0.15, 0.33], [-0.95, 0.24]] as const) {
     k.add(box(0.05, 0.08, 0.03, 0.01), TIMBER, tx + Math.sin(a) * 0.1, h, tz + Math.cos(a) * 0.1, 0, a);
-    k.add(box(0.034, 0.06, 0.036, 0.008), GLOW, tx + Math.sin(a) * 0.1, h, tz + Math.cos(a) * 0.1, 0, a);
+    k.glow(box(0.034, 0.06, 0.036, 0.008), GLOW, tx + Math.sin(a) * 0.1, h, tz + Math.cos(a) * 0.1, 0, a);
   }
   return k;
 }
@@ -189,8 +200,16 @@ function surfaced(sh: { vertexShader: string; fragmentShader: string }) {
  */
 export function lifted<M extends THREE.Material>(m: M): M {
   const shiny = m.userData.surf === true;
+  const snowy = m.userData.snow === true;
   m.onBeforeCompile = (sh) => {
     if (shiny) surfaced(sh);
+    // Un liseré de neige sur les faîtes et les cheminées : le toit garde la couleur du joueur.
+    if (snowy)
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.965, 1.0), smoothstep(0.86, 0.93, (vec4(normal, 0.0) * viewMatrix).y));`,
+      );
     sh.vertexShader = sh.vertexShader.replace(
       '#include <logdepthbuf_vertex>',
       `#include <logdepthbuf_vertex>
@@ -198,32 +217,39 @@ export function lifted<M extends THREE.Material>(m: M): M {
       gl_Position.z = front.z / front.w * gl_Position.w;`,
     );
   };
-  m.customProgramCacheKey = () => (shiny ? 'lifted-surf' : 'lifted');
+  m.customProgramCacheKey = () => `lifted${shiny ? '-surf' : ''}${snowy ? '-neige' : ''}`;
   return m;
 }
 
 const MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
 const PIECE = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, userData: { surf: true } }));
+const SNOWED = lifted(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, userData: { surf: true, snow: true } }));
+/** Pose un peu de neige sur une construction. */
+export function snowed(m: THREE.Mesh) {
+  if (m.material === PIECE) m.material = SNOWED;
+}
 /** Taille des bâtiments sur le plateau : bien visibles, sans que leur toit avale les routes. */
 export const BUILDING_SCALE = { settlement: 1.08, city: 0.98 } as const;
 /** Sorties de cheminée, d'où monte la fumée. */
 export const FLUES = { settlement: [0.073, 0.42, -0.064], city: [0.173, 0.45, -0.03] } as const;
 
 /**
- * Tronçon de route, dans l'axe des x : traverses à la couleur du joueur, chacune d'un ton un peu différent,
- * entre deux longerons plus sombres.
+ * Tronçon de route, dans l'axe des x : un chemin de planches larges à la couleur du joueur, posées à la main,
+ * serrées entre deux rondins. Bas sur le sol, il se lit d'un seul trait de loin.
  */
 function roadPiece(color: string, length: number) {
   const k = new Kit();
-  const slab = (x: number, y: number, z: number) => new RoundedBoxGeometry(x, y, z, 1, 0.014);
-  const tone = [1, 0.88, 1.06, 0.93, 1.02, 0.86, 1.04, 0.92, 1];
-  const n = Math.max(4, Math.round(length / 0.09));
+  const pale = lightness(color) > 0.6;
+  const tone = [1, 0.9, 1.07, 0.95, 1.03, 0.88, 1.05];
+  const n = Math.max(3, Math.round(length / 0.125));
   const step = length / n;
-  for (let i = 0; i < n; i++)
-    k.add(slab(step * 0.93, 0.08, 0.138 + (i % 3) * 0.006), shade(color, tone[i % tone.length]), (i + 0.5) * step - length / 2, 0.012 + ((i * 5) % 3) * 0.004, 0, 0, (((i * 7) % 5) - 2) * 0.018);
-  const rail = lightness(color) > 0.6 ? new THREE.Color('#c9ab78') : shade(color, 0.6);
-  for (const z of [-0.054, 0.054]) k.add(slab(length, 0.03, 0.02), rail, 0, 0.064, z);
-  k.add(new THREE.BoxGeometry(length - 0.02, 0.07, 0.12), rail, 0, -0.012, 0);
+  const edge = pale ? new THREE.Color('#c4a27a') : shade(color, 0.62);
+  k.add(new THREE.BoxGeometry(length - 0.03, 0.05, 0.13), pale ? '#a98560' : shade(color, 0.42), 0, -0.014, 0);
+  for (let i = 0; i < n; i++) {
+    const j = (i * 5) % 7;
+    k.add(new RoundedBoxGeometry(step * 0.9, 0.042, 0.142 + (j % 3) * 0.006, 1, 0.008), shade(color, tone[j]), (i + 0.5) * step - length / 2, 0.026 + (j % 2) * 0.004, 0, (j - 3) * 0.012, (j - 3) * 0.016, 0);
+  }
+  for (const z of [-0.081, 0.081]) k.add(new THREE.CapsuleGeometry(0.0125, length - 0.04, 3, 7), edge, 0, 0.021, z, 0, 0, Math.PI / 2);
   return k.merge();
 }
 
@@ -240,6 +266,7 @@ export function soften(g: THREE.BufferGeometry) {
   const p = g.getAttribute('position');
   const n = g.getAttribute('normal');
   const c = g.getAttribute('color');
+  const glow = g.getAttribute('glow');
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!;
   const span = Math.max(max.x - min.x, max.z - min.z);
@@ -265,6 +292,7 @@ export function soften(g: THREE.BufferGeometry) {
       }
   }
   for (let i = 0; i < p.count; i++) {
+    if (glow?.getX(i)) continue;
     const [x, y, z] = [p.getX(i) + n.getX(i) * 0.025, p.getY(i) + 0.012, p.getZ(i) + n.getZ(i) * 0.025];
     let hid = 0;
     for (let a = 0; a < 8; a++) {
