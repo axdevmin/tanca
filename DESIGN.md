@@ -4,9 +4,9 @@ Une île cosy par plateau, chacune à son moment de l'année, comme une illustra
 
 ## Règles
 
-- **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : en-tête de partie à ton tour, étiquette du hall, action principale. Rien d'autre ne l'utilise.
+- **Le jaune soleil (`--sun`) veut dire « à toi » ou « vas-y »** : en-tête de partie à ton tour, étiquette « À toi » de l'accueil, action principale. Rien d'autre ne l'utilise.
 - **Le rouge (`--accent`) alerte** : erreur, joueur proche de la victoire, message non lu. Un choix sélectionné, une case cochée, un nombre de choix possibles prennent `--pick`.
-- Le hall montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et l'image du mode la remplace tant qu'il n'y en a pas.
+- L'accueil montre tes vraies parties : la vue de l'île est prise sur l'appareil après chaque coup (`shots.ts`), et l'image du mode la remplace tant qu'il n'y en a pas.
 - Une partie tient sur un écran de téléphone : en-tête, scores, plateau, main, trois actions. Le reste (journal, discussion, réglages) est dans le volet ouvert par le menu ou les scores.
 - La consigne vit sur le plateau (`board-call`) ; quand elle y est, l'en-tête ne la répète pas et donne le tour et le nom du salon. Il tient toujours sur deux lignes, sans changer de hauteur.
 - Fenêtres, menu Construire et panneaux montent du bas sur téléphone, flottent sur grand écran.
@@ -33,17 +33,28 @@ Un composant ne contient jamais de couleur en dur : il lit un jeton, donc il mar
 
 Un nouveau jeton se règle dans les six thèmes, puis on vérifie ses contrastes. En partie, `data-place` sur `.game` décline Saisons ; les autres thèmes ne changent pas d'un plateau à l'autre.
 
-Polices hébergées sur place : **Nunito** pour l'interface, **Fredoka** pour les titres et les chiffres, rondes comme les tuiles. Rayons : 14 px (boutons, champs), 20 px (surfaces), 26 px (fenêtres). Mouvements de 150 à 300 ms, coupés si le système demande moins d'animation.
+Polices hébergées sur place : **Nunito** pour l'interface, **Fredoka** pour les titres et les chiffres, rondes comme les tuiles. Rayons : 14 px (boutons, champs), 20 px (surfaces), 26 px (fenêtres et fiche posée sur l'image). Mouvements de 150 à 300 ms, coupés si le système demande moins d'animation.
 
 ## Épaisseur
 
 L'interface est faite des mêmes objets que le plateau : boutons, cartes et panneaux ont un ourlet plus sombre en bas et une ombre portée sur l'eau (`--thick`, `--slab`, `--afloat`), et s'enfoncent quand on appuie. Une carte de ressource est une petite tuile : dessus clair, socle à la couleur de la ressource. Un élément inactif est à plat, sans épaisseur.
 
+## La fenêtre
+
+L'accueil, l'entrée et le salon s'ouvrent sur le jeu : un plateau en grand (`Vista`, `src/client/vista.tsx`), puis une feuille de papier au bord ondulé, avec un titre et une seule action. Sur grand écran ou téléphone couché, la feuille devient une fiche posée sur l'image, à gauche.
+
+- Une seule action jaune par écran : « Jouer mon tour » quand c'est à toi, « Nouvelle partie » si tu n'as aucune partie, « Copier le lien » une fois assis au salon. Exception : au salon, tous les sièges libres portent le leur, c'est le même choix.
+- Sur l'image, rien que le logo et des boutons pleins (`.btn.paper`) : jamais de texte courant.
+- Sans partie à montrer, l'image est celle du mode à la saison choisie ; hors partie, le Classique à la saison du calendrier (`seasonOf`).
+- La barre du téléphone prend la couleur du haut de l'image.
+- Les images (`art/vues/<plateau>-<saison>`, en hauteur ; `-large` ; `-entree`, avec du ciel pour le logo) sont rendues par `drawVistas()` dans `scripts/illustrations.ts`, à relancer si les modèles changent. Le cadrage est dans `BoardView.pose()`. Un écran n'en charge qu'une.
+
 ## L'accueil
 
-- Fond `--paper`, à peine grenu, fiches en `--surface`. Tes parties d'abord, toutes visibles d'un coup : fiche en largeur sur téléphone (carte à gauche), grille sur grand écran. La page défile normalement.
-- Une partie qui t'attend a un contour et une étiquette jaunes ; elle passe devant les autres.
-- La carte est la vraie, prise sur l'appareil (`liveShots.ts`, pièces posées d'un coup par `BoardView.settle()`). Sans vue : l'image du mode, jamais celle d'un autre mode.
+- Dans la fenêtre, la partie la plus urgente : celle qui t'attend avec le moins de temps, sinon la première en cours. Sa grande vue est la vraie, prise sur l'appareil (`liveShots.ts`), et apparaît par-dessus l'image du mode dès qu'elle est prête.
+- Dessous, « Tes autres parties », toutes visibles d'un coup : lignes sur téléphone (carte à gauche, initiales dans les pastilles), fiches sur grand écran. Celle qui t'attend porte une étiquette jaune et passe devant.
+- Sans vue de la partie : l'image du mode, jamais celle d'un autre mode.
+- « Nouvelle partie » reste sous le pouce sur téléphone, en tête de liste ailleurs. Thème et déconnexion sont dans le menu rond.
 - Les autres salons sont dans une liste, avec la vignette de leur mode.
 
 ## Le choix du mode
@@ -174,7 +185,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 
 Le gagnant d'abord (« Tu as gagné ! »), une poignée de confettis à sa couleur, puis le classement avec ce qui a rapporté les points de chacun. « Regarder le plateau » laisse l'île visible.
 
-« Rejouer » est l'action principale, toujours visible même si la liste défile. Il ouvre un nouveau salon, « Nom (2) » : les bots y sont déjà, les autres joueurs y sont invités (fin de partie, bandeau jaune du hall, notification) et la partie ne démarre que quand tous ont repris leur place.
+« Rejouer » est l'action principale, toujours visible même si la liste défile. Il ouvre un nouveau salon, « Nom (2) » : les bots y sont déjà, les autres joueurs y sont invités (fin de partie, bandeau jaune de l'accueil, notification) et la partie ne démarre que quand tous ont repris leur place.
 
 ## Sons
 

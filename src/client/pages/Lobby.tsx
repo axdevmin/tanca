@@ -1,7 +1,8 @@
 import { InstallBanner } from '../InstallBanner';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import type { RoomSummary } from '../../shared/api';
+import { PLAYER_COLORS } from '../../shared/types';
 import { ago, api, creds, listRooms, owners, navigate, remaining, turnLabel } from '../api';
 import { AdminRoom } from './AdminRoom';
 import { DEFAULT_SETTINGS, ModeField, RoomFields, settingsBody, type RoomSettings } from './RoomForm';
@@ -11,6 +12,7 @@ import { pushOn, pushSupport, syncNewPush, togglePush, usePushChoices } from '..
 import { declineRematch, listNames, rematchInvites, replay } from '../rematch';
 import { ThemeDialog } from '../themes';
 import { Icon, Logo, Modal, Toast, Version, Wordmark } from '../ui';
+import { useShape, Vista, vistaArt } from '../vista';
 
 export function Lobby() {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
@@ -21,6 +23,7 @@ export function Lobby() {
   const [admin, setAdmin] = useState<{ room: RoomSummary; removing?: boolean } | null>(null);
   const [toast, setToast] = useState('');
   const [theming, setTheming] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
   const mine = creds.allSeats();
   usePushChoices();
 
@@ -30,7 +33,7 @@ export function Lobby() {
         .then((r) => (setRooms(r.filter(Boolean)), setFailed(false)))
         .catch(() => setFailed(true));
     load();
-    // Le hall se met à jour tout seul quand un salon bouge.
+    // L'accueil se met à jour tout seul quand un salon bouge.
     const s = io({ withCredentials: true });
     s.on('lobby', load);
     // Après une coupure, ou au retour dans l'app, la liste a pu vieillir.
@@ -68,77 +71,109 @@ export function Lobby() {
     const t = setTimeout(() => setToast(''), 5000);
     return () => clearTimeout(t);
   }, [toast]);
-  const shot = useLiveShots([...toPlay, ...running]);
+  const shape = useShape();
+  /** Dans la fenêtre : la partie la plus urgente, sinon la première en cours. */
+  const [now, ...others] = [...toPlay, ...running];
+  const { shot, vista } = useLiveShots([...toPlay, ...running], now && now.status !== 'waiting' ? now.id : null, shape);
   const shown = lists.find((l) => l.key === tab) ?? lists[0];
+  /** Ce qu'on peut faire d'une partie sans l'ouvrir. */
+  const acts = (r: RoomSummary): Acts => ({
+    onBell: pushSupport() === 'no' ? undefined : async () => setToast(await togglePush(r)),
+    onAdmin: r.locked || owners.has(r.id) ? (removing) => setAdmin({ room: r, removing }) : undefined,
+  });
+  const create = () => setCreating(true);
+  const make = (
+    <div className="make-bar">
+      <button className="btn" onClick={create}>
+        <Icon name="plus" size={18} /> Nouvelle partie
+      </button>
+    </div>
+  );
 
   return (
-    <div className="page hall">
+    <div className="windowed home">
+      <Vista key={now?.id ?? 'none'} art={rooms ? vistaArt(now ?? null, shape) : null} shot={vista} onClick={now && (() => open(now))} />
       <header className="topnav">
         <div className="brand">
           <h1 className="brand">
-            <Logo size={62} />
-            <Wordmark height={32} />
+            <Logo size={56} />
+            <Wordmark height={30} />
           </h1>
           <Version />
         </div>
-        <div className="row" style={{ gap: 4 }}>
-          <button className="btn ghost logout" onClick={() => setTheming(true)} aria-label="Thème" title="Thème">
-            <Icon name="palette" />
-            <span className="wide-only">Thème</span>
+        <button className="btn icon paper narrow-only" popoverTarget="home-menu" aria-label="Menu" title="Menu">
+          <Icon name="menu" />
+        </button>
+        <div id="home-menu" popover="auto" ref={menu}>
+          <button className="btn paper" onClick={() => (menu.current?.hidePopover?.(), setTheming(true))}>
+            <Icon name="palette" /> Thème
           </button>
-          <button className="btn ghost logout" onClick={() => api('POST', '/api/logout').then(() => location.reload())} aria-label="Se déconnecter" title="Se déconnecter">
-            <Icon name="logout" />
-            <span className="wide-only">Se déconnecter</span>
+          <button className="btn paper" onClick={() => api('POST', '/api/logout').then(() => location.reload())}>
+            <Icon name="logout" /> Se déconnecter
           </button>
         </div>
       </header>
 
-      {theming && <ThemeDialog onClose={() => setTheming(false)} />}
+      {theming && <ThemeDialog inGame onClose={() => setTheming(false)} />}
 
-      {failed && (
-        <div className="notice" role="alert">
-          Tanca ne répond pas : la liste peut être en retard. Elle se remettra à jour toute seule.
-        </div>
-      )}
-
-      {rooms === null ? (
-        <div className="col" aria-busy="true" aria-label="Chargement des parties">
-          <div className="skeleton" style={{ height: 180 }} />
-          <div className="skeleton" />
-          <div className="skeleton" />
-        </div>
-      ) : (
-        <main className="hall-main">
-          <section className="my-games" aria-labelledby="mine">
-            <div className="section-head">
-              <h2 id="mine">Tes parties</h2>
-              <button className="btn primary" onClick={() => setCreating(true)}>
-                <Icon name="plus" size={18} /> Nouvelle partie
+      <main className="page">
+        {rooms === null ? (
+          <section className="now" aria-busy="true" aria-label="Chargement des parties">
+            <div className="sheet">
+              <div className="skeleton" />
+              <div className="skeleton" />
+            </div>
+          </section>
+        ) : now ? (
+          <Now r={now} mine={toPlay.includes(now)} onOpen={() => open(now)} {...acts(now)} />
+        ) : (
+          <section className="now" aria-labelledby="now">
+            <div className="sheet">
+              <h2 id="now">Ton île t’attend</h2>
+              <p>Tu n’as pas de partie en cours. Crée la tienne, avec des amis ou contre des bots.</p>
+              <button className="btn primary big" onClick={create}>
+                <Icon name="plus" size={20} /> Nouvelle partie
               </button>
             </div>
-            {invites.map((r) => (
-              <Invite key={r.id} r={r} onError={setToast} onPass={() => (declineRematch(r.next!.id), setRooms([...list]))} />
-            ))}
-            {toPlay.length + running.length > 0 ? (
-              <div className="games">
-                {[...toPlay, ...running].map((r) => (
-                  <GameCard key={r.id} r={r} mine={toPlay.includes(r)} onOpen={() => open(r)} shot={shot(r.id)} onBell={pushSupport() === 'no' ? undefined : async () => setToast(await togglePush(r))} onAdmin={r.locked || owners.has(r.id) ? (removing) => setAdmin({ room: r, removing }) : undefined} />
-                ))}
-              </div>
-            ) : (
-              <p className="no-game">Tu n’as pas de partie en cours. Crée la tienne, avec des amis ou contre des bots.</p>
-            )}
           </section>
+        )}
+
+        {failed && (
+          <div className="notice" role="alert">
+            Tanca ne répond pas : la liste peut être en retard. Elle se remettra à jour toute seule.
+          </div>
+        )}
+
+        {invites.map((r) => (
+          <Invite key={r.id} r={r} onError={setToast} onPass={() => (declineRematch(r.next!.id), setRooms([...list]))} />
+        ))}
+
+        {others.length > 0 && (
+          <section className="my-games" aria-labelledby="mine">
+            <div className="section-head">
+              <h2 id="mine">Tes autres parties</h2>
+              {make}
+            </div>
+            <div className="games">
+              {others.map((r) => (
+                <GameCard key={r.id} r={r} mine={toPlay.includes(r)} onOpen={() => open(r)} shot={shot(r.id)} {...acts(r)} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {rooms !== null && (
           <section className="board-list" aria-labelledby="others">
-            <div className="list-head">
+            <div className="section-head">
               <h2 id="others">Autres salons</h2>
-              <div className="tabs">
-                {lists.map((l) => (
-                  <button key={l.key} className={`tab ${l === shown ? 'on' : ''}`} aria-pressed={l === shown} onClick={() => setTab(l.key)}>
-                    {l.label} <span className="count">{l.rooms.length}</span>
-                  </button>
-                ))}
-              </div>
+              {now && !others.length && make}
+            </div>
+            <div className="tabs">
+              {lists.map((l) => (
+                <button key={l.key} className={`tab ${l === shown ? 'on' : ''}`} aria-pressed={l === shown} onClick={() => setTab(l.key)}>
+                  {l.label} <span className="count">{l.rooms.length}</span>
+                </button>
+              ))}
             </div>
             <div className="scroll" key={shown.key}>
               {shown.rooms.length ? (
@@ -174,11 +209,11 @@ export function Lobby() {
               ) : (
                 <p className="nobody">Aucun salon n’attend de joueur. Crée une partie et invite tes amis.</p>
               )}
-              <InstallBanner />
             </div>
+            <InstallBanner />
           </section>
-        </main>
-      )}
+        )}
+      </main>
 
       {toast && <Toast key={toast} text={toast} />}
       {creating && <CreateRoom onClose={() => setCreating(false)} />}
@@ -207,7 +242,7 @@ function Invite({ r, onError, onPass }: { r: RoomSummary; onError: (m: string) =
         <span className="clip">Suite de « {r.name} »</span>
       </p>
       <button
-        className="btn primary"
+        className="btn"
         disabled={busy}
         onClick={() => {
           setBusy(true);
@@ -223,17 +258,107 @@ function Invite({ r, onError, onPass }: { r: RoomSummary; onError: (m: string) =
   );
 }
 
-/** Une de tes parties : sa carte telle qu'elle est maintenant, et où elle en est. */
-function GameCard({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummary; mine: boolean; shot: string | null; onBell?: () => Promise<void>; onOpen: () => void; onAdmin?: (removing: boolean) => void }) {
+/** Où en est une partie, en quelques mots. */
+function stage(r: RoomSummary, mine: boolean) {
   const waiting = r.status === 'waiting';
   const free = r.seats.filter((s) => !s.claimed).length;
   const left = r.deadline && !r.paused ? remaining(r.deadline - Date.now()) : null;
-  const who = waiting ? `Il manque ${free} joueur${free > 1 ? 's' : ''}` : r.paused ? 'En pause' : mine ? (left ? `Il te reste ${left}` : 'C’est ton tour') : `On attend ${r.waitingFor.join(', ')}${left ? ` · ${left}` : ''}`;
-  const act = mine ? 'Jouer' : 'Ouvrir';
+  return {
+    left,
+    who: waiting ? `Il manque ${free} joueur${free > 1 ? 's' : ''}` : r.paused ? 'En pause' : mine ? (left ? `Il te reste ${left}` : 'C’est ton tour') : `On attend ${r.waitingFor.join(', ')}${left ? ` · ${left}` : ''}`,
+    where: [modeName(r), waiting ? 'pas commencée' : r.turnNumber ? `tour ${r.turnNumber}` : 'mise en place'].join(' · '),
+  };
+}
+
+/** Les joueurs et leurs points. Sur une fiche étroite, l'initiale dans la pastille remplace le nom. */
+const Seated = ({ r }: { r: RoomSummary }) => (
+  <ul className="seated" aria-label={r.status === 'waiting' ? 'Joueurs' : 'Joueurs et points'}>
+    {r.seats.map((s) => (
+      <li key={s.idx} className={s.name && r.waitingFor.includes(s.name) ? 'on' : ''}>
+        <span className={`dot ${s.claimed ? '' : 'open'}`} style={s.claimed ? { background: s.color, color: DARK_INK.has(PLAYER_COLORS[s.idx]) ? '#241a14' : '#fff' } : undefined}>
+          <i aria-hidden="true">{s.claimed ? [...(s.name ?? '')][0]?.toUpperCase() : ''}</i>
+        </span>
+        <span className="name clip">{s.claimed ? s.name : 'libre'}</span>
+        {s.points !== null && <b className="num">{s.points}</b>}
+      </li>
+    ))}
+  </ul>
+);
+/** Couleurs de joueur assez claires pour porter une lettre sombre : bleu, blanc et rose. */
+const DARK_INK = new Set([1, 2, 5].map((i) => PLAYER_COLORS[i]));
+
+interface Acts {
+  onBell?: () => Promise<void>;
+  onAdmin?: (removing: boolean) => void;
+}
+
+/** Les joueurs, puis la cloche et, pour qui gère le salon, modifier et supprimer. */
+function Foot({ r, onBell, onAdmin }: { r: RoomSummary } & Acts) {
   const told = pushOn(r.id);
   const [busy, setBusy] = useState(false);
   return (
-    <article className={`game-card ${mine ? 'mine' : ''}`} onClick={onOpen}>
+    <div className="foot">
+      <Seated r={r} />
+      {(onBell || onAdmin) && (
+        <div className="acts">
+          {onBell && (
+            <button
+              className={`btn ghost icon bell ${told ? 'on' : ''}`}
+              disabled={busy}
+              aria-pressed={told}
+              aria-label={`Notifications : ${r.name}`}
+              title={told ? 'Notifications activées, appuie pour les couper' : 'Notifications coupées, appuie pour les activer'}
+              onClick={(e) => {
+                e.stopPropagation();
+                setBusy(true);
+                void onBell().finally(() => setBusy(false));
+              }}
+            >
+              <Icon name={told ? 'bell' : 'bellOff'} />
+            </button>
+          )}
+          {onAdmin && (
+            <>
+              <button className="btn ghost icon" onClick={(e) => (e.stopPropagation(), onAdmin(false))} aria-label={`Modifier ${r.name}`} title="Modifier">
+                <Icon name="pencil" />
+              </button>
+              <button className="btn ghost icon bin" onClick={(e) => (e.stopPropagation(), onAdmin(true))} aria-label={`Supprimer ${r.name}`} title="Supprimer">
+                <Icon name="trash" />
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** La partie de la fenêtre : la seule action jaune de l'accueil, quand c'est à toi. */
+function Now({ r, mine, onOpen, ...acts }: { r: RoomSummary; mine: boolean; onOpen: () => void } & Acts) {
+  const { who, where } = stage(r, mine);
+  return (
+    <section className="now" aria-labelledby="now">
+      <div className="sheet">
+        {mine && <strong className="call">À toi de jouer</strong>}
+        <h2 id="now">{r.name}</h2>
+        <p>
+          <strong>{who}</strong>
+          <span>{where}</span>
+        </p>
+        <Foot r={r} {...acts} />
+        <button className={`btn big ${mine ? 'primary' : ''}`} onClick={onOpen}>
+          {mine ? 'Jouer mon tour' : r.status === 'waiting' ? 'Ouvrir le salon' : 'Voir la partie'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Une autre de tes parties : sa carte telle qu'elle est maintenant, et où elle en est. */
+function GameCard({ r, mine, shot, onOpen, ...acts }: { r: RoomSummary; mine: boolean; shot: string | null; onOpen: () => void } & Acts) {
+  const { who, where, left } = stage(r, mine);
+  return (
+    <article className="game-card" onClick={onOpen}>
       <div className={`view ${r.paused ? 'paused' : ''}`}>
         <img src={shot || modeArt(r)} alt="" />
         {r.paused && (
@@ -243,57 +368,19 @@ function GameCard({ r, mine, shot, onBell, onOpen, onAdmin }: { r: RoomSummary; 
         )}
       </div>
       <div className="info">
-        {mine && <strong className="call">À toi de jouer</strong>}
         {/* Toute la fiche ouvre la partie ; le nom est un bouton pour le clavier et les lecteurs d'écran. */}
         <h3>
-          <button className="clip" aria-label={`${act} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
+          <button className="clip" aria-label={`${mine ? 'Jouer' : 'Ouvrir'} : ${r.name}`} onClick={(e) => (e.stopPropagation(), onOpen())}>
             {r.name}
           </button>
         </h3>
-        <p className="who">{who}</p>
-        <p>{[modeName(r), waiting ? 'pas commencée' : r.turnNumber ? `tour ${r.turnNumber}` : 'mise en place'].join(' · ')}</p>
+        <p className="who">
+          {mine && <strong className="call">À toi</strong>}
+          {mine ? (left ?? 'dès que tu veux') : who}
+        </p>
+        <p className="where">{where}</p>
       </div>
-      <div className="foot">
-        <ul className="seated" aria-label={waiting ? 'Joueurs' : 'Joueurs et points'}>
-          {r.seats.map((s) => (
-            <li key={s.idx} className={s.name && r.waitingFor.includes(s.name) ? 'on' : ''}>
-              <span className={`dot ${s.claimed ? '' : 'open'}`} style={s.claimed ? { background: s.color } : undefined} />
-              <span className="clip">{s.claimed ? s.name : 'libre'}</span>
-              {s.points !== null && <b className="num">{s.points}</b>}
-            </li>
-          ))}
-        </ul>
-        {(onBell || onAdmin) && (
-          <div className="acts">
-            {onBell && (
-              <button
-                className={`btn ghost icon bell ${told ? 'on' : ''}`}
-                disabled={busy}
-                aria-pressed={told}
-                aria-label={`Notifications : ${r.name}`}
-                title={told ? 'Notifications activées, appuie pour les couper' : 'Notifications coupées, appuie pour les activer'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setBusy(true);
-                  void onBell().finally(() => setBusy(false));
-                }}
-              >
-                <Icon name={told ? 'bell' : 'bellOff'} />
-              </button>
-            )}
-            {onAdmin && (
-              <>
-                <button className="btn ghost icon" onClick={(e) => (e.stopPropagation(), onAdmin(false))} aria-label={`Modifier ${r.name}`} title="Modifier">
-                  <Icon name="pencil" />
-                </button>
-                <button className="btn ghost icon bin" onClick={(e) => (e.stopPropagation(), onAdmin(true))} aria-label={`Supprimer ${r.name}`} title="Supprimer">
-                  <Icon name="trash" />
-                </button>
-              </>
-            )}
-          </div>
-        )}
-      </div>
+      <Foot r={r} {...acts} />
     </article>
   );
 }

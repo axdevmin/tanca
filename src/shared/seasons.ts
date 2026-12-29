@@ -27,6 +27,9 @@ export const SEASON_SKIES: Record<SeasonChoice, string> = {
 const FORMER: Record<string, Season> = { tropics: 'summer', rain: 'spring' };
 export const seasonNow = (saved: string) => FORMER[saved] ?? saved;
 
+/** La saison du calendrier, pour décorer ce qui n'appartient à aucune partie. */
+export const seasonOf = (d: Date): Season => SEASONS[Math.floor(((d.getMonth() + 10) % 12) / 3)];
+
 /** Constellations se joue dans l'espace : il n'y a pas de saison. */
 export const hasSeason = (scenario: ScenarioId | null | '') => scenario !== 'stars';
 

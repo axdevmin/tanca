@@ -11,6 +11,7 @@ import { GuideDialog } from '../guide';
 import { modeName, modeOf } from '../modes';
 import { Game } from '../game/Game';
 import { Icon, Logo, Modal } from '../ui';
+import { useShape, Vista, vistaArt } from '../vista';
 import { AdminRoom } from './AdminRoom';
 import { JoinRoom } from './Lobby';
 
@@ -121,7 +122,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <h1>Salon introuvable</h1>
           <p>Il a été supprimé, ou le lien est incomplet.</p>
           <button className="btn" onClick={() => navigate('/')}>
-            Retour au hall
+            Retour à l’accueil
           </button>
         </div>
       </div>
@@ -136,7 +137,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <Logo size={130} />
           <p role="status">{unreachable ? 'Tanca ne répond pas. On réessaie tout seul, garde cette page ouverte.' : 'Connexion au salon…'}</p>
           <button className="btn" onClick={() => navigate('/')}>
-            Retour au hall
+            Retour à l’accueil
           </button>
         </div>
       </div>
@@ -158,11 +159,14 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
   const [busy, setBusy] = useState(false);
   const missing = room.seats.filter((s) => !s.claimed).length;
   const seated = room.mySeat !== null && room.mySeat !== undefined;
+  const shape = useShape();
+  const summary = [
+    modeName(room),
+    ...(hasSeason(room.scenario) ? [room.season === 'random' ? 'saison au hasard' : SEASON_NAMES[room.season].toLowerCase()] : []),
+    `${room.mode === 'live' ? 'en direct' : 'en différé'}, ${turnLabel(room)}`,
+  ];
   const facts: [string, string][] = [
-    ['Rythme', `${room.mode === 'live' ? 'en direct' : 'en différé'}, ${turnLabel(room)}`],
-    ['Mode', modeName(room)],
     ['Victoire', `${room.vp} points`],
-    ...(hasSeason(room.scenario) ? ([['Saison', room.season === 'random' ? 'au hasard' : SEASON_NAMES[room.season].toLowerCase()]] as [string, string][]) : []),
     ...(room.scenario || room.board === 'small' ? [] : ([['Plateau', room.board === 'classic' ? 'classique' : 'aléatoire']] as [string, string][])),
     ...(room.board === 'small' || room.gentle ? ([['Variantes', [room.board === 'small' && 'Partie éclair', room.gentle && (room.scenario === 'stars' ? 'Trou noir clément' : 'Brume clémente')].filter(Boolean).join(', ')]] as [string, string][]) : []),
     ...(room.dice === 'deck' ? ([['Production', 'Paquet du destin']] as [string, string][]) : []),
@@ -194,107 +198,115 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
   }
 
   return (
-    <div className="page">
+    <div className="windowed waiting">
       <div className="table" />
+      <Vista art={room.status === 'waiting' ? vistaArt(room, shape) : null} />
       <header className="topnav">
-        <button className="btn ghost" style={{ marginLeft: -14 }} onClick={() => navigate('/')}>
-          <Icon name="back" size={18} /> Hall
+        <button className="btn paper" onClick={() => navigate('/')}>
+          <Icon name="back" size={18} /> Accueil
         </button>
         {(room.locked || owners.has(room.id)) && (
-          <button className="btn ghost" style={{ marginRight: -14 }} onClick={() => setAdmin(true)}>
+          <button className="btn paper" onClick={() => setAdmin(true)}>
             <Icon name="gear" size={18} /> Administrer
           </button>
         )}
       </header>
-      {!connected && (
-        <div className="notice" role="alert">
-          Connexion perdue, on réessaie…
-        </div>
-      )}
-      <div className="col" style={{ gap: 12 }}>
-        <h1 style={{ fontSize: 34, overflowWrap: 'anywhere' }}>{room.name}</h1>
-        <p style={{ fontSize: 18 }}>
-          {!missing
-            ? 'La partie démarre…'
-            : room.rematch
-              ? `Il manque ${missing} joueur${missing > 1 ? 's' : ''}. Ceux de la dernière partie sont invités dans leur hall ; tu peux aussi envoyer le lien.`
-              : `Il manque ${missing} joueur${missing > 1 ? 's' : ''} pour commencer. Envoie le lien du salon.`}
-        </p>
-        <div>
-          <ShareButton roomId={room.id} />
-        </div>
-      </div>
+      <main className="page">
+        <section className="now" aria-labelledby="room">
+          <div className="sheet">
+            {!connected && (
+              <div className="notice" role="alert">
+                Connexion perdue, on réessaie…
+              </div>
+            )}
+            <h1 id="room">{room.name}</h1>
+            <p>{summary.join(' · ')}</p>
+            <p className="lack">
+              {!missing
+                ? 'La partie démarre…'
+                : room.rematch
+                  ? `Il manque ${missing} joueur${missing > 1 ? 's' : ''}. Ceux de la dernière partie sont invités sur leur accueil ; tu peux aussi envoyer le lien.`
+                  : `Il manque ${missing} joueur${missing > 1 ? 's' : ''} pour commencer. Envoie le lien du salon.`}
+            </p>
+            {missing > 0 && (
+              <div className="make-bar">
+                <ShareButton roomId={room.id} main={seated} />
+              </div>
+            )}
+          </div>
+        </section>
 
-      <main className="lobby">
-        <section>
-          <h2>{seated ? 'Autour de la table' : 'Choisis ton siège'}</h2>
-          {!seated && (
-            <div className="field" style={{ marginBottom: 6 }}>
-              <label htmlFor="pn">Ton nom dans la partie</label>
-              <input id="pn" className="input" maxLength={20} autoComplete="nickname" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ton prénom" />
-              {err && (
-                <div className="error" role="alert">
-                  {err}
-                </div>
-              )}
-            </div>
-          )}
-          <div className="seats">
-            {room.seats.map((s) => {
-              const isMine = room.mySeat === s.idx;
-              return (
-                <div key={s.idx} className={`seat ${s.claimed ? '' : 'free'} ${isMine ? 'mine' : ''}`}>
-                  <span className="seat-token" style={{ '--c': PLAYER_COLORS[s.idx] } as CSSProperties} />
-                  <div className="grow">
-                    <strong>{s.claimed ? s.name : 'Siège libre'}</strong>
-                    <div className="muted">
-                      {PLAYER_COLOR_NAMES[s.idx]}
-                      {isMine && ' · toi'}
-                      {s.bot && ` · bot ${BOT_LEVEL_LABEL[s.bot]}`}
-                      {s.online && !s.bot && !isMine && ' · en ligne'}
-                    </div>
+        <div className="lobby">
+          <section>
+            <h2>{seated ? 'Autour de la table' : 'Choisis ton siège'}</h2>
+            {!seated && (
+              <div className="field" style={{ marginBottom: 6 }}>
+                <label htmlFor="pn">Ton nom dans la partie</label>
+                <input id="pn" className="input" maxLength={20} autoComplete="nickname" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ton prénom" />
+                {err && (
+                  <div className="error" role="alert">
+                    {err}
                   </div>
-                  {!s.claimed && !seated && (
-                    <button className="btn primary" disabled={busy} onClick={() => claim(s.idx)}>
-                      Prendre ce siège
-                    </button>
-                  )}
-                  {isMine && (
-                    <button className="btn sm" onClick={leave}>
-                      Me lever
-                    </button>
-                  )}
-                  {s.claimed && !s.bot && !isMine && !seated && (room.locked || owners.has(room.id)) && (
-                    <button className="btn sm ghost" onClick={() => setRecover(s.idx)}>
-                      C’est moi
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <span className="muted">
-            {seated ? 'La partie commence dès que tous les sièges sont pris. Le plateau et l’ordre de jeu sont tirés au sort.' : 'Ton siège est lié à cet appareil. Tu pourras l’ouvrir ailleurs avec le lien de reprise.'}
-          </span>
-        </section>
+                )}
+              </div>
+            )}
+            <div className="seats">
+              {room.seats.map((s) => {
+                const isMine = room.mySeat === s.idx;
+                return (
+                  <div key={s.idx} className={`seat ${s.claimed ? '' : 'free'} ${isMine ? 'mine' : ''}`}>
+                    <span className="seat-token" style={{ '--c': PLAYER_COLORS[s.idx] } as CSSProperties} />
+                    <div className="grow">
+                      <strong>{s.claimed ? s.name : 'Siège libre'}</strong>
+                      <div className="muted">
+                        {PLAYER_COLOR_NAMES[s.idx]}
+                        {isMine && ' · toi'}
+                        {s.bot && ` · bot ${BOT_LEVEL_LABEL[s.bot]}`}
+                        {s.online && !s.bot && !isMine && ' · en ligne'}
+                      </div>
+                    </div>
+                    {!s.claimed && !seated && (
+                      <button className="btn primary" disabled={busy} onClick={() => claim(s.idx)}>
+                        M’asseoir
+                      </button>
+                    )}
+                    {isMine && (
+                      <button className="btn sm" onClick={leave}>
+                        Me lever
+                      </button>
+                    )}
+                    {s.claimed && !s.bot && !isMine && !seated && (room.locked || owners.has(room.id)) && (
+                      <button className="btn sm ghost" onClick={() => setRecover(s.idx)}>
+                        C’est moi
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <span className="muted">
+              {seated ? 'La partie commence dès que tous les sièges sont pris. Le plateau et l’ordre de jeu sont tirés au sort.' : 'Ton siège est lié à cet appareil. Tu pourras l’ouvrir ailleurs avec le lien de reprise.'}
+            </span>
+          </section>
 
-        <section>
-          <h2>La partie</h2>
-          <div className="card">
-            <dl className="facts">
-              {facts.map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-            <button className="btn" style={{ width: '100%', marginTop: 14 }} onClick={() => setHelp(true)}>
-              <Icon name="rules" size={18} /> Comment jouer
-            </button>
-          </div>
-          <MiniChat chat={chat} say={say} />
-        </section>
+          <section>
+            <h2>La partie</h2>
+            <div className="card">
+              <dl className="facts">
+                {facts.map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              <button className="btn" style={{ width: '100%', marginTop: 14 }} onClick={() => setHelp(true)}>
+                <Icon name="rules" size={18} /> Comment jouer
+              </button>
+            </div>
+            <MiniChat chat={chat} say={say} />
+          </section>
+        </div>
       </main>
 
       {help && <GuideDialog mode={modeOf(room).key} vp={room.vp} quick={room.board === 'small'} gentle={room.gentle} onClose={() => setHelp(false)} />}
@@ -338,8 +350,8 @@ function MiniChat({ chat, say }: { chat: ChatMessage[]; say: (t: string) => Prom
   );
 }
 
-/** `small` : juste l'icône, qui devient une coche une fois le lien copié. */
-export function ShareButton({ roomId, small }: { roomId: string; small?: boolean }) {
+/** `small` : juste l'icône, qui devient une coche une fois le lien copié. `main` : c'est ce qu'il reste à faire. */
+export function ShareButton({ roomId, small, main }: { roomId: string; small?: boolean; main?: boolean }) {
   const [done, setDone] = useState('');
   const url = `${location.origin}/r/${roomId}`;
   // Sur téléphone, la feuille de partage mène droit à la messagerie.
@@ -366,8 +378,8 @@ export function ShareButton({ roomId, small }: { roomId: string; small?: boolean
       </button>
     );
   return (
-    <button className="btn" onClick={() => void go()}>
-      <Icon name="link" size={18} /> {label}
+    <button className={`btn ${main ? 'primary' : ''}`} onClick={() => void go()}>
+      <Icon name={done ? 'check' : 'link'} size={18} /> {label}
     </button>
   );
 }

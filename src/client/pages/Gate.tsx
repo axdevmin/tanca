@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { Logo, Wordmark } from '../ui';
+import { useShape, Vista, vistaArt } from '../vista';
 
 export function Gate({ onDone }: { onDone: () => void }) {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const shape = useShape();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -22,12 +24,19 @@ export function Gate({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="center-screen">
-      <form className="gate" onSubmit={submit}>
-        <h1 style={{ display: 'contents' }}>
-          <Logo size={222} />
-          <Wordmark height={57} />
+    <div className="windowed entry">
+      <Vista art={vistaArt(null, shape, true)} />
+      <header>
+        <h1>
+          <Logo size={96} />
+          <Wordmark height={46} />
         </h1>
+      </header>
+      <form className="sheet" onSubmit={submit}>
+        <div>
+          <h2>L’île t’attend</h2>
+          <p>Entre le mot de passe de ta bande.</p>
+        </div>
         <div className="field">
           <label htmlFor="pw">Mot de passe du site</label>
           <input id="pw" className="input" type="password" autoFocus autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
@@ -37,7 +46,7 @@ export function Gate({ onDone }: { onDone: () => void }) {
             {err}
           </div>
         )}
-        <button className="btn primary lg" disabled={!pw || busy}>
+        <button className="btn primary big" disabled={!pw || busy}>
           Entrer
         </button>
       </form>

@@ -4,7 +4,7 @@
 
 Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différé, chacun joue son coup quand il veut, dans un délai fixé par le salon (24 h par défaut) : on ferme l'onglet, on revient le lendemain. En direct, chaque tour est chronométré (1 à 5 min) et passe au joueur suivant à la fin du temps.
 
-- Site protégé par un mot de passe unique, puis **salons** ouverts à tous ou protégés par leur propre mot de passe (marqués d'un cadenas dans le hall). Un salon ouvert ne s'administre que depuis l'appareil qui l'a créé.
+- Site protégé par un mot de passe unique, puis **salons** ouverts à tous ou protégés par leur propre mot de passe (marqués d'un cadenas sur l'accueil). Un salon ouvert ne s'administre que depuis l'appareil qui l'a créé.
 - En rejoignant un salon, on **choisit le joueur qu'on incarne** (couleur + nom). Le siège est lié à l'appareil ; un *lien de reprise* ou le mot de passe du salon permettent de le retrouver ailleurs.
 - À la création : rythme (direct ou différé), temps par tour, plateau **aléatoire** ou **classique** (disposition fixe des règles), nombre de points pour gagner (5 à 20), et pour chaque siège un humain ou un **bot** facile, moyen ou difficile.
 - **Partie éclair** (option du mode Classique, 4 joueurs au plus) : petite île de 14 cases, sans 2 ni 12, la seconde pièce de départ est une ville, victoire à 7 points. Entre bots, elle dure environ deux fois moins de tours.
@@ -27,7 +27,7 @@ Jeu de colons en ligne, **en direct ou au tour par tour différé**. En différ�
 - **Pendant ton absence** : après plus de 10 minutes sans ouvrir la partie, un résumé montre ce qui a changé dans sa main, les points, ce qui nous concerne et les coups des autres.
 - Discussion par salon, journal de partie, statistiques de dés, notifications navigateur.
 - **Quatre saisons au choix**, au hasard par défaut : averses et arbres en fleurs au printemps, soleil l'été, feuilles mortes l'automne, neige l'hiver. Chaque plateau garde son ambiance en toute saison : pétales et sable rosé de Hanami, lagon de l'Archipel, terres d'ocre de la Traversée… Constellations garde sa nuit étoilée. Et **six thèmes d'interface** au choix, dont deux sombres.
-- **Rejouer** : à la fin, la même table repart avec les mêmes réglages ; chacun reprend sa place d'une touche, depuis la fin de partie ou le hall.
+- **Rejouer** : à la fin, la même table repart avec les mêmes réglages ; chacun reprend sa place d'une touche, depuis la fin de partie ou l'accueil.
 - **Jouable au pouce ou au clavier** : viser un endroit montre ce qu'il rapporte avant de poser ; flèches, Entrée et Échap suffisent sans souris.
 - **Annuler un coup** : pendant son tour, on reprend ses coups un par un, tant qu'ils n'ont rien révélé et n'ont touché personne d'autre.
 
@@ -80,7 +80,7 @@ Sans `SITE_PASSWORD`, le site est ouvert (pratique en local).
 
 Tanca est une application web installable (PWA) :
 
-- sur Android et sur ordinateur (Chrome, Edge), le hall propose **Installer** ; sur iPhone, il explique comment l'ajouter depuis Safari (Partager, puis « Sur l'écran d'accueil ») ;
+- sur Android et sur ordinateur (Chrome, Edge), l'accueil propose **Installer** ; sur iPhone, il explique comment l'ajouter depuis Safari (Partager, puis « Sur l'écran d'accueil ») ;
 - installée, elle s'ouvre en plein écran, sans barre d'adresse ;
 - dans une partie, la cloche active les **notifications push** pour ce siège et cet appareil. Le joueur qui doit agir est prévenu (début de son tour, défausse sur un 7, choix de l'or, fin de partie), sauf s'il a la partie à l'écran ; un clic sur la notification ouvre directement la partie. Une offre d'échange prévient ceux qui peuvent la payer, et son auteur quand elle est acceptée. En différé, un rappel part 2 h avant la fin du délai (au dernier quart d'un délai plus court). Sur iPhone, il faut iOS 16.4 ou plus et ouvrir Tanca depuis l'icône de l'écran d'accueil.
 

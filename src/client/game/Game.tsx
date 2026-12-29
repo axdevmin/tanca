@@ -241,7 +241,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
     const bv = boardView.current!;
     bv.sync(view);
     bv.playEvents(payload.events, view);
-    // Une fois les animations finies, on garde la vue pour le hall.
+    // Une fois les animations finies, on garde la vue pour l'accueil.
     const t = setTimeout(() => {
       const url = me !== null && !document.hidden ? bv.snapshot() : null;
       if (url) keepShot(room.id, url, updated.current);
@@ -750,7 +750,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
   return (
     <div className={`game ${world ?? ''}`} data-place={season.place} style={{ '--sea': season.water[2] } as CSSProperties}>
       <header className={`g-top ${mine ? 'mine' : ''}`}>
-        <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour au hall">
+        <button className="btn ghost icon" onClick={() => navigate('/')} aria-label="Retour à l’accueil">
           <Icon name="back" />
         </button>
         <div className="grow" aria-live="polite">
@@ -1211,7 +1211,7 @@ function titlesOf(view: GameView, i: number): string[] {
   ];
 }
 
-/** Une autre de tes parties où c'est aussi à toi : on y passe d'un appui, sans repasser par le hall. */
+/** Une autre de tes parties où c'est aussi à toi : on y passe d'un appui, sans repasser par l'accueil. */
 function useNextGame(here: string, idle: boolean) {
   const [next, setNext] = useState<RoomSummary | null>(null);
   useEffect(() => {
@@ -1468,7 +1468,7 @@ function Victory({ view, room, busy, onReplay, onClose }: { view: GameView; room
         )}
         <div className="after">
           <button className={`btn ${view.me === null ? 'primary' : ''}`} onClick={() => navigate('/')}>
-            Retour au hall
+            Retour à l’accueil
           </button>
           <button className="btn" onClick={onClose}>
             Regarder le plateau

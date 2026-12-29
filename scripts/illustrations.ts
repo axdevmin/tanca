@@ -346,6 +346,9 @@ async function drawModes(only?: string) {
   return out;
 }
 
+/** Tailles à l'écran ; l'image a deux points par pixel sur un écran fin. */
+const VISTA_SIZES = [[400, 470, ''], [900, 380, '-large'], [400, 620, '-entree']] as const;
+
 /** Chaque plateau là où on le reconnaît, à montrer à chaque saison : la case visée, et de près ou de loin. */
 const CORNERS: Record<Exclude<ModeKey, 'stars'>, [scenario: ScenarioId | null, look: (t: Tile) => unknown, near: number]> = {
   base: [null, (t) => t.terrain === 'pasture', 7],
@@ -399,6 +402,35 @@ async function drawSeasons(only?: string) {
       view.dispose(true);
     }
     out[`${place}-random`] = all.toDataURL('image/webp', 0.8);
+  }
+  return out;
+}
+
+/** La fenêtre de l'accueil et du salon : chaque plateau à chaque saison (`<plateau>-<saison>`), en hauteur pour un téléphone et en largeur (`-large`) pour un grand écran ; le Classique aussi avec un grand ciel, pour l'entrée (`-entree`). */
+async function drawVistas(only?: string) {
+  await ready();
+  const out: Record<string, string> = {};
+  for (const [place, scenario] of [['base', null], ['ck', null], ['isles', 'shores'], ['hanami', 'hanami'], ['energies', 'energies'], ['crossing', 'crossing'], ['stars', 'stars']] as const) {
+    if (only && !only.split(',').includes(place)) continue;
+    const s = played(scenario, place === 'ck');
+    for (const season of place === 'stars' ? ([undefined] as const) : SEASONS)
+      for (const [w, h, end] of VISTA_SIZES) {
+        if (end === '-entree' && place !== 'base') continue;
+        const box = document.createElement('div');
+        const el = document.createElement('div');
+        box.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px`;
+        el.style.cssText = 'position:absolute;inset:0';
+        box.append(el);
+        document.body.append(box);
+        const view = new BoardView(el, { onVertex() {}, onEdge() {}, onTile() {} }, false, place === 'stars');
+        view.sync(viewFor({ ...s, config: { ...s.config, season } }, null));
+        await new Promise((f) => setTimeout(f, 700));
+        view.pose();
+        await new Promise((f) => setTimeout(f, 300));
+        out[`${place}${season ? `-${season}` : ''}${end}`] = view.still();
+        view.dispose(true);
+        box.remove();
+      }
   }
   return out;
 }
@@ -569,4 +601,4 @@ async function drawGuides(only?: string) {
   return out;
 }
 
-Object.assign(window, { draw, drawModes, drawSeasons, drawGuides });
+Object.assign(window, { draw, drawModes, drawVistas, drawSeasons, drawGuides });

@@ -2524,7 +2524,7 @@ export class BoardView {
   /** Part de l'écran laissée libre par l'interface (centre et demi-tailles, de -1 à 1) : la mer va jusqu'aux bords, l'île reste au clair. */
   private free = { cx: 0, cy: 0, w: 1, h: 1, aspect: 1 };
 
-  /** Une vue de l'île seule, sans l'interface, pour le hall. Rien tant que la vue est déplacée ou animée. */
+  /** Une vue de l'île seule, sans l'interface, pour l'accueil. Rien tant que la vue est déplacée ou animée. */
   /** Pose tout de suite les pièces encore en l'air, pour ne pas attendre avant une prise de vue. */
   settle() {
     if (this.todo.length) this.raise(Infinity);
@@ -2570,6 +2570,63 @@ export class BoardView {
     const top = THREE.MathUtils.clamp(((1 - cy) / 2) * src.height - sh / 2, 0, Math.max(0, src.height - sh));
     c.getContext('2d')!.drawImage(src, left, top, side, sh, 0, 0, c.width, c.height);
     return c.toDataURL('image/webp', 0.8);
+  }
+
+  /** Se place pour la fenêtre de l'accueil : plus près, presque au ras de l'eau, du ciel en haut et l'île qui déborde en bas. La vue se prend avec `still()`, quelques images plus tard. */
+  pose() {
+    const land = this.board?.tiles.filter((t) => t.terrain !== 'sea') ?? [];
+    if (!land.length) return;
+    // Toujours deux points par pixel : l'image s'étale sur tout l'écran.
+    this.renderer.setPixelRatio(2);
+    this.resize();
+    this.settle();
+    this.stir();
+    this.moved = true;
+    const wide = this.el.clientWidth > this.el.clientHeight * 1.4;
+    // Tout en hauteur, pour l'entrée : le logo prend la moitié du haut, l'île reste en bas.
+    const high = this.el.clientHeight > this.el.clientWidth * 1.4;
+    // `u` va vers la droite de l'image, `v` vers celui qui regarde.
+    const at = (t: { x: number; y: number }) => (this.side ? { u: -t.y, v: t.x } : { u: t.x, v: t.y });
+    const range = (k: 'u' | 'v') => {
+      const l = land.map((t) => at(t)[k]);
+      return [Math.min(...l), Math.max(...l)];
+    };
+    const [[u0, u1], [v0, v1]] = [range('u'), range('v')];
+    // Une grande carte ne tient pas : on regarde où ça joue, chez soi si on y est.
+    const homes = Object.entries(this.view?.buildings ?? {});
+    const mine = homes.filter(([, b]) => b.owner === this.view?.me);
+    const spots = (mine.length ? mine : homes).map(([v]) => at(this.board!.vertices[Number(v)]));
+    const mean = (k: 'u' | 'v', a: number, b: number) => (spots.length ? spots.reduce((n, p) => n + p[k], 0) / spots.length : (a + b) / 2);
+    const [reach, deep] = this.space ? [6, 5.5] : wide ? [6.2, 3.6] : [3.6, 2.8];
+    const aim = (k: 'u' | 'v', a: number, b: number, r: number) => (b - a <= r * 2 ? (a + b) / 2 : THREE.MathUtils.clamp(mean(k, a, b), a + r, b - r));
+    const [u, v] = [aim('u', u0, u1, reach), aim('v', v0, v1, deep)];
+    const far = this.space ? 21 : wide ? 13.6 : high ? 19 : 15.4;
+    const tilt = wide ? 1.0 : 0.96;
+    // Sur une image large, la fiche de la partie couvre la gauche.
+    const [tu, tv] = [u - (wide ? 1.1 : 0), v + (wide ? 0.9 : high ? -2.3 : 0.5)];
+    const ground = (a: number, b: number, y: number) => (this.side ? new THREE.Vector3(b, y, -a) : new THREE.Vector3(a, y, b));
+    this.camera.clearViewOffset();
+    this.camera.fov = 30;
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = 1;
+    this.controls.maxDistance = 60;
+    this.controls.target.copy(ground(tu, tv, 0.2));
+    this.camera.position.copy(ground(tu, tv + Math.sin(tilt) * far, 0.2 + Math.cos(tilt) * far));
+    this.controls.update();
+  }
+
+  /** L'image de la fenêtre, une fois en place. */
+  still(): string {
+    const src = this.renderer.domElement;
+    this.renderer.setPixelRatio(2);
+    this.markers.visible = false;
+    this.renderer.render(this.scene, this.camera);
+    this.markers.visible = true;
+    const c = document.createElement('canvas');
+    const k = Math.min(1, 1800 / src.width);
+    [c.width, c.height] = [Math.round(src.width * k), Math.round(src.height * k)];
+    c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/webp', 0.78);
   }
 
   /** Où se trouve une case à l'écran, en pixels de page. */

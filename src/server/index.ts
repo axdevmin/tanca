@@ -463,7 +463,7 @@ app.get('/api/rooms/:id', (req, res) => {
   res.json(summary(w.room.id, w.seat));
 });
 
-/** La partie telle que la voit ce joueur, pour en dessiner l'île dans le hall. */
+/** La partie telle que la voit ce joueur, pour en dessiner l'île sur l'accueil. */
 app.get('/api/rooms/:id/view', (req, res) => {
   const w = who(req);
   if (!w) return void res.status(403).json({ error: 'Accès refusé.' });
@@ -727,7 +727,7 @@ io.use((socket, next) => {
   socket.data.roomId = null;
   socket.data.seat = null;
   socket.data.visible = !hidden;
-  if (!roomId) return next(); // socket du hall : n'écoute que « lobby »
+  if (!roomId) return next(); // socket de l'accueil : n'écoute que « lobby »
   const w = identify(roomId, access, seatToken);
   if (!w) return next(new Error('room'));
   socket.data.roomId = roomId;
