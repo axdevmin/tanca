@@ -397,14 +397,14 @@ select.input {
 .center-screen { min-height: 100dvh; display: grid; place-items: center; padding: 24px 20px; }
 .gate { width: min(360px, 100%); display: flex; flex-direction: column; gap: 18px; }
 /* Entrée : le plateau prend la place que la feuille lui laisse. */
-.entry { display: grid; grid-template-rows: minmax(250px, 1fr) auto; }
-.entry > .vista { position: relative; grid-area: 1 / 1; height: calc(100% + var(--edge) - 6px); }
-.entry > .vista img { object-position: 50% 0; }
-.entry > header { position: relative; grid-area: 1 / 1; justify-self: center; align-self: start; padding-top: calc(clamp(22px, 5dvh, 54px) + var(--safe-top)); }
-.entry h1 { display: flex; flex-direction: column; align-items: center; gap: 10px; filter: drop-shadow(0 3px 5px rgb(12 34 46 / .45)); }
-.entry > .sheet { position: relative; width: min(440px, 100%); justify-self: center; gap: 16px; padding: 14px 22px calc(34px + var(--safe-bottom)); }
-.entry .sheet h2 { font-size: 28px; }
-.entry .sheet p { color: var(--text-2); }
+.entrance { display: grid; grid-template-rows: minmax(250px, 1fr) auto; }
+.entrance > .vista { position: relative; grid-area: 1 / 1; height: calc(100% + var(--edge) - 6px); }
+.entrance > .vista img { object-position: 50% 0; }
+.entrance > header { position: relative; grid-area: 1 / 1; justify-self: center; align-self: start; padding-top: calc(clamp(22px, 5dvh, 54px) + var(--safe-top)); }
+.entrance h1 { display: flex; flex-direction: column; align-items: center; gap: 10px; filter: drop-shadow(0 3px 5px rgb(12 34 46 / .45)); }
+.entrance > .sheet { position: relative; width: min(440px, 100%); justify-self: center; gap: 16px; padding: 14px 22px calc(34px + var(--safe-bottom)); }
+.entrance .sheet h2 { font-size: 28px; }
+.entrance .sheet p { color: var(--text-2); }
 .gate .logo { align-self: center; width: 208px; height: auto; }
 .gate .wordmark { width: 232px; align-self: center; margin-bottom: 8px; }
 
@@ -834,24 +834,24 @@ dialog.modal h2 { font-size: 24px; }
   .windowed > .page { padding-top: 0; }
   .now { min-height: var(--sky); display: flex; align-items: flex-end; padding: 96px 0 34px; pointer-events: none !important; }
   .now > .sheet { width: 392px; max-width: 100%; }
-  .now > .sheet, .entry > .sheet { padding: 22px 24px 26px; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--slab), var(--shadow); pointer-events: auto; }
+  .now > .sheet, .entrance > .sheet { padding: 22px 24px 26px; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--slab), var(--shadow); pointer-events: auto; }
   .now .make-bar .btn { flex: 1; }
-  .now .btn.big, .entry .btn.big { align-self: stretch; min-width: 0; }
+  .now .btn.big, .entrance .btn.big { align-self: stretch; min-width: 0; }
   .now > .sheet:not(:has(> .call)) { padding-top: 22px; }
   .now .sheet .skeleton { background: var(--button); }
   .now .make-bar .btn:not(.primary), .now .btn.big:not(.primary) { background: var(--button); box-shadow: var(--thick); }
-  .entry { grid-template: minmax(100dvh, auto) / 1fr; }
-  .entry > .vista { height: 100%; -webkit-mask: none; mask: none; }
-  .entry > .vista::after { content: none; }
-  .entry > .sheet { grid-area: 1 / 1; place-self: end start; width: 392px; margin: 200px 0 64px max(28px, calc((100vw - 1184px) / 2)); }
-  .entry h1 { flex-direction: row; gap: 14px; }
-  .entry > header { justify-self: start; padding: 40px 0 0 max(28px, calc((100vw - 1184px) / 2)); }
+  .entrance { grid-template: minmax(100dvh, auto) / 1fr; }
+  .entrance > .vista { height: 100%; -webkit-mask: none; mask: none; }
+  .entrance > .vista::after { content: none; }
+  .entrance > .sheet { grid-area: 1 / 1; place-self: end start; width: 392px; margin: 200px 0 64px max(28px, calc((100vw - 1184px) / 2)); }
+  .entrance h1 { flex-direction: row; gap: 14px; }
+  .entrance > header { justify-self: start; padding: 40px 0 0 max(28px, calc((100vw - 1184px) / 2)); }
 }
 @media (min-width: 641px) and (max-height: 500px) {
-  .entry > header { padding-top: 14px; }
-  .entry .logo { width: auto; height: 62px; }
-  .entry .wordmark { height: 32px !important; }
-  .entry > .sheet { gap: 11px; margin-block: 90px 12px; padding: 16px 22px 18px; }
+  .entrance > header { padding-top: 14px; }
+  .entrance .logo { width: auto; height: 62px; }
+  .entrance .wordmark { height: 32px !important; }
+  .entrance > .sheet { gap: 11px; margin-block: 90px 12px; padding: 16px 22px 18px; }
 }
 @media (max-width: 1240px) and (min-width: 901px) {
   .g-hand .hand-res { flex-wrap: wrap; }
@@ -875,7 +875,8 @@ dialog.modal h2 { font-size: 24px; }
   .scores .near { background: var(--accent); color: var(--on-accent); border-radius: 7px; padding: 0 5px; }
   .scores.many em { display: none; }
 
-  .g-hand { padding: 4px 8px calc(10px + var(--safe-bottom)); gap: 8px; flex-direction: column; align-items: stretch; }
+  /* `nowrap` : sans lui, la colonne prend la largeur de son contenu et la main sort de l'écran. */
+  .g-hand { padding: 4px 8px calc(10px + var(--safe-bottom)); gap: 8px; flex-flow: column nowrap; align-items: stretch; }
   .hand-res { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
   /* L'image suffit : le nom reste lu à voix haute et écrit dans les fenêtres. */
   .res-card { width: auto; height: 46px; padding: 0 4px 4px 9px; flex-direction: row; align-items: center; }
@@ -995,8 +996,8 @@ dialog.modal h2 { font-size: 24px; }
 }
 
 @media (max-width: 640px) and (max-height: 640px) {
-  .entry .logo { width: auto; height: 74px; }
-  .entry .wordmark { height: 38px !important; }
+  .entrance .logo { width: auto; height: 74px; }
+  .entrance .wordmark { height: 38px !important; }
 }
 /* Lignes d'un téléphone : l'initiale dans la pastille, le nom reste lu à voix haute. */
 @media (max-width: 639px) {

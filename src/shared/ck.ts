@@ -357,6 +357,9 @@ function drawProgress(ctx: Ctx, p: number, t: Track, requests: Record<number, Ck
   }
 }
 
+/** Paquets où l'on peut encore piocher. */
+const deckOptions = (c: CkState) => TRACKS.filter((t) => c.decks[t].length).map((t) => ({ id: TRACKS.indexOf(t), label: TRACK_LABEL[t] }));
+
 function barbarianAttack(ctx: Ctx, requests: Record<number, CkRequest>) {
   const { s, now } = ctx;
   const c = ck(s);
@@ -388,14 +391,13 @@ function barbarianAttack(ctx: Ctx, requests: Record<number, CkRequest>) {
     if (tops.length === 1) {
       c.defender[tops[0]] = (c.defender[tops[0]] ?? 0) + 1;
       log(s, now, `${name(s, tops[0])} devient Défenseur de l’île : +1 point.`, { player: tops[0] });
-    } else
-      for (const p of tops)
-        requests[p] = {
-          type: 'option',
-          ctx: 'defender',
-          reason: 'Égalité de défense : choisis le paquet où piocher une carte progrès.',
-          options: TRACKS.filter((t) => c.decks[t].length).map((t) => ({ id: TRACKS.indexOf(t), label: TRACK_LABEL[t] })),
-        };
+    } else if (tops.length) {
+      const options = deckOptions(c);
+      if (!options.length) log(s, now, 'Égalité de défense, mais il ne reste aucune carte progrès à piocher.');
+      else
+        for (const p of tops)
+          requests[p] = { type: 'option', ctx: 'defender', reason: 'Égalité de défense : choisis le paquet où piocher une carte progrès.', options: [...options] };
+    }
   }
   for (const k of Object.values(c.knights)) k.active = false;
   c.barbarian = 0;
@@ -453,7 +455,8 @@ export function ckRespond(ctx: Ctx, action: Extract<Action, { type: 'respond' }>
       log(s, now, `${name(s, player)} donne ${resTotal(cards)} carte${resTotal(cards) > 1 ? 's' : ''} à ${name(s, req.to)}.`, { player });
       log(s, now, `Cartes données : ${fmtRes(cards)}.`, { to: [player, req.to] });
     }
-  } else {
+  } else if (req.options.length) {
+    // Une question sans aucune réponse possible (vieille partie enregistrée) se passe d'elle-même.
     const opt = req.options.find((o) => o.id === action.option);
     assert(opt, 'Choix inconnu.');
     const c = ck(s);
@@ -473,6 +476,12 @@ export function ckRespond(ctx: Ctx, action: Extract<Action, { type: 'respond' }>
       case 'defender': {
         const more: Record<number, CkRequest> = {};
         drawProgress(ctx, player, TRACKS[opt.id], more);
+        // Il a pu prendre la dernière carte d'un paquet : les autres choisissent parmi ce qui reste.
+        for (const [who, r] of Object.entries(p.requests)) {
+          if (Number(who) === player || r.type !== 'option' || r.ctx !== 'defender') continue;
+          r.options = deckOptions(c);
+          if (!r.options.length) delete p.requests[Number(who)];
+        }
         if (more[player]) {
           p.requests[player] = more[player];
           return;
@@ -960,7 +969,7 @@ export function ckAutoRespond(s: GameState, rng: Rng): { player: number; action:
   if (p?.kind === 'respond') {
     for (const [who, req] of Object.entries(p.requests)) {
       const pl = Number(who);
-      if (req.type === 'option') out.push({ player: pl, action: { type: 'respond', option: rng.pick(req.options).id } });
+      if (req.type === 'option') out.push({ player: pl, action: { type: 'respond', option: req.options.length ? rng.pick(req.options).id : undefined } });
       else {
         const src = req.take ? s.bank : s.players[pl].resources;
         const pool = req.kinds.flatMap((k) => Array<Card>(src[k] ?? 0).fill(k));

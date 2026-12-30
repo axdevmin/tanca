@@ -24,7 +24,7 @@ export function Gate({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="windowed entry">
+    <div className="windowed entrance">
       <Vista art={vistaArt(null, shape, true)} />
       <header>
         <h1>

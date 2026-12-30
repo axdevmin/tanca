@@ -884,6 +884,7 @@ function ckPending(s: GameState, p: number, level: BotLevel, rng: Rng): Action |
     const req = pend.requests[p];
     if (!req) return s.current === p ? null : undefined;
     if (req.type === 'option') {
+      if (!req.options.length) return { type: 'respond' };
       let pick = req.options[0];
       if (level !== 'easy') {
         if (req.ctx === 'loseCity') pick = req.options.reduce((a, b) => (vertexScore(s, p, b.id, level) < vertexScore(s, p, a.id, level) ? b : a));

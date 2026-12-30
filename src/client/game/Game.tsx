@@ -14,20 +14,21 @@ import { BoardView, sourceOf, type Mode } from './board3d';
 import { moodOf } from './moods';
 import { paintBar, ThemeDialog } from '../themes';
 import { flightsOf, MAX_UPGRADE, shipsOf, shipyards, SPACE_COSTS, SPACE_LIMITS, spaceRange } from '../../shared/space';
-import { hanamiPoints, slopes, SPRING_HAND, TRACK_COST, trackOptions, tracksOf } from '../../shared/hanami';
+import { slopes, SPRING_HAND, TRACK_COST, trackOptions, tracksOf } from '../../shared/hanami';
 import { VolcanoBadge } from './hanami';
 import { CLEAR_MIN, PLANT_COST, plantsOf, plantSpots, POWER_MAX, POWER_PRICE, SWITCH_COST } from '../../shared/energies';
 import { EnergyBadge, PowerDialog } from './energies';
-import { convoyStops, townsOf } from '../../shared/crossing';
+import { convoyStops } from '../../shared/crossing';
 import { ConvoyBadge, ConvoyDialog } from './crossing';
 import { artOf, label, setSkin, terrainLabel } from '../skin';
 import { canAct, CK_COSTS, citiesOf, handLimit, knightMoves, knightPiecesLeft, knightsOf, knightSpots } from '../../shared/ck';
-import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, ckTitles, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
+import { BarbarianBadge, BarbarianTrack, CityPanel, CkDialogs, CkLevels, CkPlayerMeta, boardRequest, ProgressPanel, promotable, wallSpots, type BoardPick } from './ck';
 import { chooseDisplay, reportSlow, simpleDisplay } from '../display';
 import { keepShot } from '../shots';
 import { changesFor, cuesFor, enterGame, musicOn, setMusic, setSound, sing, soundOn } from '../sound';
 import { SpotCard, spotOrder } from './Spot';
 import { Journal } from './Journal';
+import { homesOf, titlesOf } from './titles';
 import { AbsenceDialog, useRecap } from './Absence';
 import { GuideDialog } from '../guide';
 import { modeOf } from '../modes';
@@ -674,7 +675,8 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
     meta?.setAttribute('content', space ? '#1d1b47' : season.water[2]);
     return paintBar;
   }, [myCall, view.paused]);
-  const next = useNextGame(room.id, me !== null && !myCall);
+  const waitingGame = useNextGame(room.id, me !== null && !myCall);
+  const next = !myCall && view.phase !== 'ended' ? waitingGame : null;
   const ckItems = view.ck && me !== null ? knightItems(view, me, hand, run, setPick) : [];
 
   /** Ce qu'on peut faire tout de suite dans « Construire ». */
@@ -992,7 +994,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
               )}
             </>
           )}
-          {next && !myCall && view.phase !== 'ended' && (
+          {next && (
             <button className="btn lg next-game" onClick={() => navigate(`/r/${next.id}`)}>
               <span className="clip">À toi aussi : {next.name}</span>
               <Icon name="forward" />
@@ -1003,7 +1005,8 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
               {view.fateCount !== null && view.fateCount !== undefined ? 'Tirer une carte' : 'Lancer les dés'}
             </button>
           )}
-          {myTurn && view.phase === 'main' && view.rolled && (
+          {/* Mon tour, mais on attend les autres : ces boutons sont tous inertes, l'autre partie prend leur place. */}
+          {myTurn && view.phase === 'main' && view.rolled && !next && (
             <>
               <div className="menu-wrap">
                 <button className="btn lg" disabled={!canBuild} title="Touche C" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label={canBuild && options ? `Construire, ${options} choix possible${options > 1 ? 's' : ''}` : undefined}>
@@ -1135,7 +1138,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
                     {hanami && <span title="Tronçons de rail posés">{tracksOf(hanami, i)} rail{tracksOf(hanami, i) > 1 ? 's' : ''}</span>}
                     {space && <span title="Niveaux">moteurs {space.engines[i] ?? 0} · boucliers {space.shields[i] ?? 0}</span>}
                   </div>
-                  {titles.length > 0 && <div className="titles">{titles.join(' · ')}</div>}
+                  {titles.length > 0 && <div className="titles">{titles.map((x) => x.text).join(' · ')}</div>}
                 </div>
               );
             })}
@@ -1192,23 +1195,6 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
       {toast && <Toast key={toast.text} text={toast.text} err={toast.err} />}
     </div>
   );
-}
-
-/** Ce qui rapporte des points à ce joueur, en plus de ses constructions. */
-function titlesOf(view: GameView, i: number): string[] {
-  const { space, hanami, energy, crossing } = view;
-  const delivered = crossing ? townsOf(view.board).filter((t) => crossing.delivered[t.id].includes(i)).length : 0;
-  const stations = hanami ? hanamiPoints(view, i) : 0;
-  return [
-    ...(view.longestRoad?.player === i ? [space ? `Grand explorateur, ${view.longestRoad.length} systèmes` : hanami ? `Maître du rail, ${view.longestRoad.length} tronçons` : `Route ${view.longestRoad.length}`] : []),
-    ...(view.largestArmy?.player === i ? [space ? 'Escorte' : 'Armée'] : []),
-    ...(view.ck ? ckTitles(view, i) : []),
-    ...(delivered ? [`${delivered} bourg${delivered > 1 ? 's livrés' : ' livré'}`] : []),
-    ...(crossing?.east === i ? ['Bout du monde'] : []),
-    ...(energy?.clear?.player === i ? [`Ciel clair, ${energy.clear.size} centrales`] : []),
-    ...(stations > 0 ? [`Chef de ${stations} gare${stations > 1 ? 's' : ''}`] : []),
-    ...(space?.medals[i] ? [`${space.medals[i]} repaire${space.medals[i] > 1 ? 's' : ''} de pirates`] : []),
-  ];
 }
 
 /** Une autre de tes parties où c'est aussi à toi : on y passe d'un appui, sans repasser par l'accueil. */
@@ -1439,22 +1425,16 @@ function Victory({ view, room, busy, onReplay, onClose }: { view: GameView; room
         <h2 className="crown">{view.winner === view.me ? 'Tu as gagné !' : `${view.players[view.winner!].name} gagne`}</h2>
         <div className="muted">En {view.turnNumber} tours{view.me !== null && view.winner !== view.me ? `, et tu finis ${rank(ranking.findIndex((p) => p.i === view.me) + 1)}` : ''}.</div>
         <ol className="podium">
-          {ranking.map((p) => {
-            const mine = Object.values(view.buildings).filter((b) => b.owner === p.i);
-            const cities = mine.filter((b) => b.kind === 'city').length;
-            const homes = mine.length - cities;
-            const [home, city] = view.space ? ['base', 'station'] : ['colonie', 'ville'];
-            return (
+          {ranking.map((p) => (
               <li key={p.i} className={p.i === view.winner ? 'first' : ''}>
                 <span className="dot" style={{ background: p.color }} />
                 <span className="grow">
                   <strong>{p.name}</strong>
-                  <small>{[homes && `${homes} ${home}${homes > 1 ? 's' : ''}`, cities && `${cities} ${city}${cities > 1 ? 's' : ''}`, ...titlesOf(view, p.i)].filter(Boolean).join(' · ')}</small>
+                  <small>{[...homesOf(view, p.i), ...titlesOf(view, p.i)].map((x) => x.text).join(' · ')}</small>
                 </span>
                 <b className="num">{p.points}</b>
               </li>
-            );
-          })}
+          ))}
         </ol>
         {view.me !== null && (
           <div className="replay">

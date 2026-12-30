@@ -133,12 +133,6 @@ export const CkLevels = ({ view, p }: { view: GameView; p: number }) => (
 );
 
 /** Titres d'un joueur qui valent des points : métropoles, marchand, défenseur. */
-export function ckTitles(view: GameView, p: number): string[] {
-  const ck = view.ck!;
-  const metro = TRACKS.filter((t) => ck.metropolis[t] !== null && view.buildings[ck.metropolis[t]!]?.owner === p);
-  return [...metro.map((t) => `Métropole ${TRACK_LABEL[t].toLowerCase()}`), ...(ck.merchant?.player === p ? ['Marchand'] : []), ...((ck.defender[p] ?? 0) > 0 ? [`Défenseur ×${ck.defender[p]}`] : [])];
-}
-
 // ───────────────────────── Améliorations ─────────────────────────
 
 export function CityPanel({ view, run, canAct, onClose }: { view: GameView; run: (a: Action) => Promise<boolean>; canAct: boolean; onClose: () => void }) {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, autoPlay, createGame, publicPoints, validRoads, validSettlements, viewFor, waitingOn } from '../src/shared/engine';
 import { handLimit, knightMoves, knightSpots } from '../src/shared/ck';
-import { TRACKS, type Action, type GameState, type ProgressCard } from '../src/shared/types';
+import { Rng } from '../src/shared/board';
+import { botMove } from '../src/shared/bots';
+import { TRACKS, type Action, type CkRequest, type GameState, type ProgressCard } from '../src/shared/types';
 
 const T0 = 1_700_000_000_000;
 const players = ['Axel', 'Léa', 'Marc'].map((name, seat) => ({ seat, name, color: '#fff' }));
@@ -167,5 +169,38 @@ describe('Cités et Remparts', () => {
     expect(viewFor(s, 2).ck!.reveal).toBeUndefined();
     s = act(s, 0, { type: 'pickFrom', progress: 1 });
     expect(s.ck!.progress[0]).toEqual(['crane']);
+  });
+
+  /** Barbares sur le point d'attaquer, repoussés à égalité par les joueurs 0 et 1. */
+  function tied(cards: ProgressCard[]): GameState {
+    const s = ready();
+    s.ck!.barbarian = 6;
+    for (const p of [0, 1]) s.ck!.knights[knightSpots(s, p)[0]] = { owner: p, level: 3, active: true, activatedOn: 1, promotedOn: -1 };
+    s.ck!.decks = { science: cards, trade: [], politics: [] };
+    return rollUntil(s, (x) => x.ck!.event === 'barbarian');
+  }
+
+  it('à égalité de défense, ne demande rien quand il ne reste aucune carte progrès', () => {
+    const r = tied([]);
+    expect(r.ck).toMatchObject({ barbarian: 0, attacks: 1, defender: {} });
+    expect(r.pending?.kind).not.toBe('respond');
+  });
+
+  it('à égalité de défense, la dernière carte prise ne laisse pas de choix vide aux autres', () => {
+    let s = tied(['crane']);
+    expect(waitingOn(s)).toEqual([0, 1]);
+    s = act(s, 1, { type: 'respond', option: TRACKS.indexOf('science') });
+    expect(s.ck!.progress[1]).toEqual(['crane']);
+    expect(s.pending?.kind).not.toBe('respond');
+  });
+
+  it('une partie enregistrée avec un choix vide repart, avec un bot comme avec un absent', () => {
+    const s = ready();
+    const request = (): CkRequest => ({ type: 'option', ctx: 'defender', reason: 'Égalité de défense', options: [] });
+    s.pending = { kind: 'respond', requests: { 1: request(), 2: request() } };
+    expect(autoPlay(s, T0 + 1000).state.pending).toBeNull();
+    let b = s;
+    for (const p of [1, 2]) b = act(b, p, botMove(b, p, 'medium', new Rng(1))!);
+    expect(b.pending).toBeNull();
   });
 });

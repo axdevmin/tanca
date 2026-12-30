@@ -291,46 +291,61 @@ function schedule(roomId: string) {
   const s = room && loadState(room);
   armReminder(roomId);
   if (!room || !s || s.phase === 'ended' || s.paused) return;
-  const next = nextBotAction(roomId, s);
-  const wait = next ? botDelay(next.action) : Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1);
-  timers.set(roomId, setTimeout(() => (next ? runBot(roomId) : expire(roomId)), wait));
+  let wait: number | null;
+  try {
+    const next = nextBotAction(roomId, s);
+    wait = next && botDelay(next.action);
+  } catch {
+    // Le bot ne sait pas quoi jouer : `runBot` le notera et laissera jouer l'automate.
+    wait = 1000;
+  }
+  if (wait !== null) timers.set(roomId, setTimeout(() => runBot(roomId), wait));
+  else timers.set(roomId, setTimeout(() => expire(roomId), Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1)));
+}
+
+/** L'automate joue pour ceux qu'on attend. S'il échoue, cette partie attend une heure ; les autres n'en savent rien. */
+function playFor(roomId: string, s: GameState) {
+  let r: ReturnType<typeof autoPlay>;
+  try {
+    r = autoPlay(s, Date.now());
+  } catch (e) {
+    console.error(`[tanca] ${roomId} : échec du jeu automatique`, e);
+    s.deadline = Date.now() + 3600_000;
+    clearTimeout(timers.get(roomId));
+    timers.set(roomId, setTimeout(() => expire(roomId), 3600_000 + 100));
+    return;
+  }
+  commit(roomId, r.state, r.events);
 }
 
 function runBot(roomId: string) {
   const room = store.getRoom(roomId);
   const s = room && loadState(room);
   if (!room || !s) return;
-  const next = nextBotAction(roomId, s);
-  if (!next) return schedule(roomId);
+  let next: ReturnType<typeof nextBotAction> = null;
+  let res: ReturnType<typeof applyAction>;
   try {
-    const res = applyAction(s, next.player, next.action, Date.now());
-    if (next.player === s.current) {
-      const c = botTurnCount.get(roomId);
-      botTurnCount.set(roomId, c && c.turn === s.turnNumber ? { turn: c.turn, n: c.n + 1 } : { turn: s.turnNumber, n: 1 });
-    }
-    commit(roomId, res.state, res.events);
+    next = nextBotAction(roomId, s);
+    if (!next) return schedule(roomId);
+    res = applyAction(s, next.player, next.action, Date.now());
   } catch (e) {
     // Un coup de bot refusé ne doit jamais bloquer la partie : on laisse jouer l'automate.
-    console.error(`[tanca] ${roomId} : coup de bot refusé`, next.action, e);
-    const r = autoPlay(s, Date.now());
-    commit(roomId, r.state, r.events);
+    console.error(`[tanca] ${roomId} : coup de bot refusé`, next?.action, e);
+    return playFor(roomId, s);
   }
+  if (next.player === s.current) {
+    const c = botTurnCount.get(roomId);
+    botTurnCount.set(roomId, c && c.turn === s.turnNumber ? { turn: c.turn, n: c.n + 1 } : { turn: s.turnNumber, n: 1 });
+  }
+  commit(roomId, res.state, res.events);
 }
 
 function expire(roomId: string) {
   const room = store.getRoom(roomId);
   const s = room && loadState(room);
   if (!room || !s || s.phase === 'ended') return;
-  const now = Date.now();
-  if (s.deadline > now) return schedule(roomId);
-  try {
-    const r = autoPlay(s, now);
-    commit(roomId, r.state, r.events);
-  } catch (e) {
-    console.error(`[tanca] ${roomId} : échec du jeu automatique`, e);
-    s.deadline = now + 3600_000;
-    schedule(roomId);
-  }
+  if (s.deadline > Date.now()) return schedule(roomId);
+  playFor(roomId, s);
 }
 
 // ───────────────────────── HTTP ─────────────────────────
