@@ -212,7 +212,8 @@ export class Store {
     this.db.prepare(`DELETE FROM push_subs WHERE room_id = ? AND seat = ?`).run(roomId, seat);
   }
 
-  createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at' | 'reminded_for' | 'next_id'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[]) {
+  /** `at` : numéro de chaque siège, qui est aussi sa couleur ; à la suite par défaut. */
+  createRoom(r: Omit<RoomRow, 'state' | 'status' | 'updated_at' | 'reminded_for' | 'next_id'>, colors: string[], bots: ({ level: SeatRow['bot']; name: string } | null)[], at: number[] = bots.map((_, i) => i)) {
     this.db
       .prepare(
         `INSERT INTO rooms (id, name, password_hash, owner_hash, seats_count, turn_hours, mode, turn_seconds, board, vp, dice, scenario, ck, gentle, season, status, state, created_at, updated_at)
@@ -223,12 +224,15 @@ export class Store {
     for (let i = 0; i < r.seats_count; i++) {
       const b = bots[i];
       // Un siège bot est « pris » d'office ; son jeton ne correspond à aucun jeton réel.
-      ins.run(r.id, i, colors[i], b ? b.name : null, b ? 'bot' : null, b ? r.created_at : null, b ? b.level : null);
+      ins.run(r.id, at[i], colors[at[i]], b ? b.name : null, b ? 'bot' : null, b ? r.created_at : null, b ? b.level : null);
     }
   }
 
-  listRooms(): RoomRow[] {
-    return this.db.prepare(`SELECT * FROM rooms ORDER BY updated_at DESC LIMIT 200`).all() as unknown as RoomRow[];
+  /** Les derniers actifs. Les solos sont comptés à part : ils bougent sans cesse et chasseraient les salons qui attendent des joueurs. */
+  listRooms(max = 200): RoomRow[] {
+    const alone = `(SELECT COUNT(*) FROM seats WHERE room_id = rooms.id AND bot IS NULL) = 1`;
+    const pick = (where: string) => this.db.prepare(`SELECT * FROM rooms WHERE ${where} ORDER BY updated_at DESC LIMIT ?`).all(max) as unknown as RoomRow[];
+    return [...pick(`NOT ${alone}`), ...pick(alone)].sort((a, b) => b.updated_at - a.updated_at);
   }
 
   playingRooms(): RoomRow[] {
@@ -249,7 +253,7 @@ export class Store {
    * Refait les sièges d'un salon en attente. Un joueur assis garde sa place si son siège reste humain.
    * Renvoie, pour chaque ancien siège, son nouveau numéro (absent s'il a été libéré).
    */
-  replaceSeats(roomId: string, list: { from: number | null; bot: { level: NonNullable<SeatRow['bot']>; name: string } | null }[], colors: string[]): Map<number, number> {
+  replaceSeats(roomId: string, list: { from: number | null; color?: number; bot: { level: NonNullable<SeatRow['bot']>; name: string } | null }[], colors: string[]): Map<number, number> {
     const old = this.seats(roomId);
     const moved = new Map<number, number>();
     const subs = this.db.prepare(`SELECT * FROM push_subs WHERE room_id = ?`).all(roomId) as { seat: number; endpoint: string; p256dh: string; auth: string; created_at: number }[];
@@ -257,7 +261,8 @@ export class Store {
     try {
       this.db.prepare(`DELETE FROM seats WHERE room_id = ?`).run(roomId);
       const ins = this.db.prepare(`INSERT INTO seats (room_id, idx, color, name, token_hash, claimed_at, last_seen, bot) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-      list.forEach((x, i) => {
+      list.forEach((x, n) => {
+        const i = x.color ?? n;
         const prev = old.find((o) => o.idx === x.from && !o.bot && o.token_hash);
         if (x.bot) ins.run(roomId, i, colors[i], x.bot.name, 'bot', Date.now(), null, x.bot.level);
         else if (prev) {

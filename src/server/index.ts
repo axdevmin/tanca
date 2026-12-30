@@ -19,6 +19,7 @@ import { applyAction, autoPlay, createGame, GameError, publicPoints, setPaused, 
 import { BOT_MAX_ACTIONS_PER_TURN, botDelay, botMove, type BotLevel } from '../shared/bots';
 import { Rng } from '../shared/board';
 import { seasonFor } from '../shared/seasons';
+import { botNames, isSolo, type Place } from '../shared/table';
 import { PLAYER_COLORS, type GameEvent, type GameState } from '../shared/types';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient } from '../shared/api';
 
@@ -90,6 +91,8 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
   const state = loadState(room);
   const online = onlineSeats(roomId);
   const next = room.status === 'ended' ? rematchOf(store, room) : undefined;
+  const seats = store.seats(roomId);
+  const solo = isSolo(seats);
   return {
     id: room.id,
     name: room.name,
@@ -104,7 +107,8 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     gentle: !!room.gentle,
     season: room.season,
     locked: !!room.password_hash,
-    seats: store.seats(roomId).map((s) => ({
+    solo,
+    seats: seats.map((s) => ({
       idx: s.idx,
       name: s.name,
       color: PLAYER_COLORS[s.idx] ?? s.color,
@@ -119,7 +123,7 @@ function summary(roomId: string, mySeat: number | null = null): RoomSummary | nu
     waitingFor: state ? waitingOn(state).map((i) => state.players[i].name) : [],
     turnNumber: state?.turnNumber ?? 0,
     paused: !!state?.paused,
-    deadline: state && state.phase !== 'ended' ? state.deadline : null,
+    deadline: state && state.phase !== 'ended' && !solo ? state.deadline : null,
     mySeat,
     next: next ? { id: next.id, status: next.status, names: store.seats(next.id).flatMap((s) => (s.name && !s.bot ? [s.name] : [])) } : null,
     rematch: store.previousRoom(roomId) !== null,
@@ -154,8 +158,14 @@ function commit(roomId: string, state: GameState, events: GameEvent[], keep = fa
   notifyTrade(roomId, prev, state, events);
   store.saveState(roomId, state, state.phase === 'ended' ? 'ended' : 'playing');
   broadcastState(roomId, state, events);
+  // Chaque annonce recharge tous les accueils ouverts. Un solo n'en fait que quand les bots rendent la main, et à la fin.
+  if (!solo(roomId) || state.phase === 'ended' || (humansDue(roomId, state) && !(prev && humansDue(roomId, prev)))) io.emit('lobby');
   schedule(roomId);
 }
+
+const solo = (roomId: string) => isSolo(store.seats(roomId));
+/** Attend-on au moins un humain ? */
+const humansDue = (roomId: string, s: GameState) => waitingOn(s).some((p) => humanSeat(roomId, s, p) !== null);
 
 // ───────────────────────── Notifications push ─────────────────────────
 // Le joueur qui doit agir est prévenu sur ses appareils abonnés, sauf s'il a la partie à l'écran.
@@ -173,7 +183,7 @@ function humanSeat(roomId: string, s: GameState, p: number): number | null {
 /** Une notification par partie : la plus récente remplace l'ancienne. */
 function tell(room: RoomRow, s: GameState, p: number, body: string, opts: { quiet?: boolean; ttl?: number } = {}) {
   const seat = humanSeat(room.id, s, p);
-  if (seat === null || seatOnScreen(room.id, seat)) return;
+  if (seat === null || seatOnScreen(room.id, seat) || solo(room.id)) return;
   void push.send(room.id, seat, { title: room.name, body, url: `/r/${room.id}`, tag: `tanca-${room.id}`, quiet: opts.quiet }, opts.ttl).catch(() => {});
 }
 
@@ -202,9 +212,9 @@ function armReminder(roomId: string, retry = 0) {
   reminders.delete(roomId);
   const room = store.getRoom(roomId);
   const s = room && loadState(room);
-  if (!room || !s || s.phase === 'ended' || s.paused || room.reminded_for === s.deadline) return;
+  if (!room || !s || s.phase === 'ended' || s.paused || room.reminded_for === s.deadline || solo(roomId)) return;
   const at = remindAt(s, room.mode);
-  if (at === null || !waitingOn(s).some((p) => humanSeat(roomId, s, p) !== null)) return;
+  if (at === null || !humansDue(roomId, s)) return;
   reminders.set(roomId, setTimeout(() => remind(roomId), Math.min(Math.max(retry, at - Date.now()), 2 ** 31 - 1)));
 }
 
@@ -254,11 +264,10 @@ function notifyTurn(roomId: string, prev: GameState | null, next: GameState) {
 }
 
 // ───────────────────────── Bots et délais ─────────────────────────
-// Un minuteur par salon : soit le prochain coup d'un bot, soit l'échéance du tour.
+// Un minuteur par salon : soit le prochain coup d'un bot, soit l'échéance du tour. En solo, pas d'échéance : on joue quand on veut.
 
 const timers = new Map<string, NodeJS.Timeout>();
 const botTurnCount = new Map<string, { turn: number; n: number }>();
-const BOT_NAMES = ['Ada', 'Basile', 'Capucine', 'Dorian', 'Élise', 'Félix'];
 
 function botLevels(roomId: string, s: GameState): (BotLevel | null)[] {
   const seats = store.seats(roomId);
@@ -300,7 +309,7 @@ function schedule(roomId: string) {
     wait = 1000;
   }
   if (wait !== null) timers.set(roomId, setTimeout(() => runBot(roomId), wait));
-  else timers.set(roomId, setTimeout(() => expire(roomId), Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1)));
+  else if (!solo(roomId)) timers.set(roomId, setTimeout(() => expire(roomId), Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1)));
 }
 
 /** L'automate joue pour ceux qu'on attend. S'il échoue, cette partie attend une heure ; les autres n'en savent rien. */
@@ -398,6 +407,12 @@ app.get('/api/rooms', (_req, res) => {
 /** Message d'un réglage refusé : les nôtres sont en français, ceux de zod restent génériques. */
 const issue = (e: { issues: { code: string; message: string }[] }) => e.issues.find((i) => i.code === 'custom')?.message ?? 'Champs invalides.';
 
+/** Donne son prénom à chaque bot, sans doubler celui d'un joueur. */
+function withBots<T extends Place>(seats: T[], players: string[]) {
+  const names = botNames(seats.filter((s) => s.kind !== 'human').map((s) => s.color), players);
+  return seats.map((s) => ({ ...s, bot: s.kind === 'human' ? null : { level: s.kind, name: names.shift()! } }));
+}
+
 const newRoomId = () => newToken().slice(0, 10).replace(/[-_]/g, 'x');
 
 app.post('/api/rooms', (req, res) => {
@@ -428,10 +443,14 @@ app.post('/api/rooms', (req, res) => {
       created_at: now,
     },
     PLAYER_COLORS,
-    d.seats.map((kind, i) => (kind === 'human' ? null : { level: kind, name: BOT_NAMES[i] })),
+    withBots(d.seats, d.me ? [d.me.name] : []).map((s) => s.bot),
+    d.seats.map((s) => s.color),
   );
-  const room = store.getRoom(id)!;
-  res.json({ id, access: roomAccess(room), owner });
+  const token = newToken();
+  if (d.me) store.claimSeat(id, d.me.color, d.me.name, sha256(token));
+  res.json({ id, access: roomAccess(store.getRoom(id)!), owner, ...(d.me ? { seat: d.me.color, token } : {}) });
+  // Seul face aux bots, tout le monde est déjà là.
+  maybeStart(id);
   io.emit('lobby');
 });
 
@@ -580,11 +599,8 @@ app.patch('/api/rooms/:id', (req, res) => {
     const body = editWaitingSchema.safeParse(raw);
     if (!body.success) return void res.status(400).json({ error: issue(body.error) });
     const d = body.data;
-    const moved = store.replaceSeats(
-      room.id,
-      d.seats.map((x, i) => ({ from: x.from, bot: x.kind === 'human' ? null : { level: x.kind, name: BOT_NAMES[i] } })),
-      PLAYER_COLORS,
-    );
+    const staying = store.seats(room.id).flatMap((s) => (s.name && !s.bot && d.seats.some((x) => x.from === s.idx && x.kind === 'human') ? [s.name] : []));
+    const moved = store.replaceSeats(room.id, withBots(d.seats, staying), PLAYER_COLORS);
     store.updateRoom(room.id, {
       name: d.name,
       mode: d.mode,
@@ -733,7 +749,6 @@ function broadcastState(roomId: string, state: GameState, events: GameEvent[]) {
     s.emit('state', { view: viewFor(state, p), events, undo: takebacks.last(roomId, p) });
   }
   pushRoom(roomId);
-  io.emit('lobby');
 }
 
 io.use((socket, next) => {
@@ -825,6 +840,8 @@ io.on('connection', (socket: IoSocket) => {
     const p = s ? playerIndex(s, socket.data.seat) : null;
     if (!r || !s || p === null) return reply({ ok: false, error: 'Seuls les joueurs peuvent mettre en pause.' });
     if (r.mode !== 'live') return reply({ ok: false, error: 'La pause est réservée aux parties en direct.' });
+    // Un solo mis en pause avant de perdre son chrono peut toujours reprendre.
+    if (paused && solo(roomId)) return reply({ ok: false, error: 'En solo, rien ne presse : pas besoin de pause.' });
     try {
       commit(roomId, setPaused(s, p, !!paused, Date.now()), []);
       reply({ ok: true });

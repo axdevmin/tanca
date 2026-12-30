@@ -1,15 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import type { RoomSummary } from '../../shared/api';
 import { api, creds, navigate, owners } from '../api';
+import { modeName } from '../modes';
 import { Modal } from '../ui';
-import { ModeField, RoomFields, settingsBody, settingsOf, TurnTimeSelect, turnSecondsOf } from './RoomForm';
+import { FineFields, maxSeats, ModeField, PaceField, rulesBody, rulesOf, SeasonField, SeatsField, seatsOf, TurnTimeSelect, turnSecondsOf } from './RoomForm';
 
 /** Administrer un salon : réglages et suppression, avec le mot de passe du salon. */
 export function AdminRoom({ room, onClose, removing = false }: { room: RoomSummary; onClose: () => void; removing?: boolean }) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState(room.name);
   const [newPassword, setNewPassword] = useState('');
-  const [v, setV] = useState(() => settingsOf(room));
+  const [v, setV] = useState(() => rulesOf(room));
+  const [all, setSeats] = useState(() => seatsOf(room));
   const [confirm, setConfirm] = useState(removing);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -19,8 +21,9 @@ export function AdminRoom({ room, onClose, removing = false }: { room: RoomSumma
   const allowed = owner || !!password;
   const waiting = room.status === 'waiting';
   const set = (p: Partial<typeof v>) => setV({ ...v, ...p });
+  const seats = all.slice(0, maxSeats(v));
   // Joueurs assis dont le siège disparaît ou passe à un bot.
-  const evicted = waiting ? room.seats.filter((s) => s.claimed && !s.bot && !v.seats.some((x) => x.from === s.idx && x.kind === 'human')).map((s) => s.name) : [];
+  const evicted = waiting ? room.seats.filter((s) => s.claimed && !s.bot && !seats.some((x) => x.from === s.idx && x.kind === 'human')).map((s) => s.name) : [];
 
   async function run(f: () => Promise<void>) {
     setBusy(true);
@@ -36,7 +39,7 @@ export function AdminRoom({ room, onClose, removing = false }: { room: RoomSumma
     e.preventDefault();
     void run(async () => {
       const base = { name, ...(open ? { newPassword: null } : newPassword ? { newPassword } : {}) };
-      const settings = waiting ? { ...base, ...settingsBody(v), seats: v.seats.map(({ from, kind }) => ({ from, kind })) } : { ...base, turnSeconds: turnSecondsOf(v) };
+      const settings = waiting ? { ...base, ...rulesBody(v, seats.length), seats: seats.map(({ from, color, kind }) => ({ from, color, kind })) } : { ...base, turnSeconds: turnSecondsOf(v) };
       const r = await api<{ access: string }>('PATCH', `/api/rooms/${room.id}`, { password, settings }, owners.headers(room.id));
       creds.setAccess(room.id, r.access);
       onClose();
@@ -56,9 +59,9 @@ export function AdminRoom({ room, onClose, removing = false }: { room: RoomSumma
 
   if (confirm)
     return (
-      <Modal title={`Supprimer « ${room.name} » ?`} onClose={back}>
+      <Modal title={room.solo ? `Supprimer ton solo « ${modeName(room)} » ?` : `Supprimer « ${room.name} » ?`} onClose={back}>
         <p className="muted" style={{ margin: 0 }}>
-          {room.status === 'playing' ? 'La partie en cours, son journal' : 'Le salon, son journal'} et sa discussion seront effacés pour tous les joueurs. C’est définitif.
+          {room.solo ? 'La partie et son journal seront effacés.' : `${room.status === 'playing' ? 'La partie en cours, son journal' : 'Le salon, son journal'} et sa discussion seront effacés pour tous les joueurs.`} C’est définitif.
         </p>
         {removing && !owner && (
           <div className="field">
@@ -70,7 +73,7 @@ export function AdminRoom({ room, onClose, removing = false }: { room: RoomSumma
         {err && <div className="error" role="alert">{err}</div>}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button className="btn" onClick={back}>
-            Garder le salon
+            {room.solo ? 'Garder la partie' : 'Garder le salon'}
           </button>
           <button className="btn danger" disabled={busy || !allowed} onClick={remove}>
             Supprimer définitivement
@@ -81,7 +84,7 @@ export function AdminRoom({ room, onClose, removing = false }: { room: RoomSumma
 
   return (
     <Modal title="Administrer le salon" onClose={onClose} wide>
-      <form className="col" style={{ gap: 16 }} onSubmit={save}>
+      <form className="col make" onSubmit={save}>
         {!owner && (
           <div className="field">
             <label htmlFor="ap">Mot de passe actuel</label>
@@ -110,7 +113,10 @@ export function AdminRoom({ room, onClose, removing = false }: { room: RoomSumma
             {waiting ? (
               <>
                 <ModeField v={v} set={set} />
-                <RoomFields v={v} set={set} />
+                <SeatsField v={v} seats={seats} onChange={setSeats} />
+                <PaceField v={v} set={set} />
+                <SeasonField v={v} set={set} />
+                <FineFields v={v} set={set} seats={seats.length} />
               </>
             ) : (
               <div className="field">

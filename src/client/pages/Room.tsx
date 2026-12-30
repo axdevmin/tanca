@@ -1,5 +1,5 @@
 import { syncPush } from '../pwa';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { Ack, ChatMessage, ClientToServer, RoomSummary, ServerToClient, StatePayload } from '../../shared/api';
 import type { Action } from '../../shared/types';
@@ -10,7 +10,7 @@ import { BOT_LEVEL_LABEL } from '../../shared/bots';
 import { GuideDialog } from '../guide';
 import { modeName, modeOf } from '../modes';
 import { Game } from '../game/Game';
-import { Icon, Logo, Modal } from '../ui';
+import { Icon, initial, Logo, Modal, Robot, seatInk } from '../ui';
 import { useShape, Vista, vistaArt } from '../vista';
 import { AdminRoom } from './AdminRoom';
 import { JoinRoom } from './Lobby';
@@ -255,7 +255,13 @@ function WaitingRoom({ room, onSeat, chat, say, connected }: { connected: boolea
                 const isMine = room.mySeat === s.idx;
                 return (
                   <div key={s.idx} className={`seat ${s.claimed ? '' : 'free'} ${isMine ? 'mine' : ''}`}>
-                    <span className="seat-token" style={{ '--c': PLAYER_COLORS[s.idx] } as CSSProperties} />
+                    {s.bot ? (
+                      <Robot color={s.idx} size={38} />
+                    ) : (
+                      <span className={`hex ${s.claimed ? '' : 'free'}`} style={seatInk(s.idx)} aria-hidden="true">
+                        <i>{s.claimed && initial(s.name)}</i>
+                      </span>
+                    )}
                     <div className="grow">
                       <strong>{s.claimed ? s.name : 'Siège libre'}</strong>
                       <div className="muted">

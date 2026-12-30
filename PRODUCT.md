@@ -16,13 +16,15 @@ Jouer ensemble à un jeu de colons en ligne sans être tous présents au même m
 La même partie se joue en différé (un tour par jour, avec notification) ou en direct (tours chronométrés), avec des bots pour compléter la table et sans compte à créer.
 
 ## Operating Context
-- Parcours : mot de passe du site, hall, salon, choix du siège, partie.
+- Parcours à plusieurs : mot de passe du site, accueil, création (on est déjà assis) ou choix du siège, salon, partie.
+- Parcours en solo : accueil, création, partie. Ni salon, ni attente.
 - Application installable (PWA) : la notification « à toi » ouvre directement la partie.
 - Un tour : dés, production, construction ou échange, fin du tour.
 - Les bots, l'échéance du tour et la pause font avancer ou arrêter la partie sans action du joueur.
 
 ## Capabilities and Constraints
 - 2 à 6 joueurs, humains ou bots ; salons ouverts ou protégés par mot de passe.
+- Un solo (une personne, des bots) n'a ni chrono, ni pause, ni notification : personne n'attend. Tout le monde peut le regarder pour l'instant ; à terme, il ne sera visible que de son joueur.
 - Extensions : Paquet du destin, Grande tablée, Archipel, Cités et Remparts. Ces noms sont choisis et ne changent pas ; les règles suivent les jeux officiels.
 - Modes propres à Tanca : Constellations (espace). Nom, carte, règles, dessins et textes sont les nôtres ; les suivants (cartes régionales) suivront la même règle.
 - Vocabulaire du jeu : colonie, ville, route, navire, brume, corsaire, rempart, chevalier, métropole, cratère.

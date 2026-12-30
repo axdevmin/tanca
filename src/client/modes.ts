@@ -1,6 +1,7 @@
 // Les modes de jeu tels qu'on les présente : une image, un nom, une phrase.
 
 import type { RoomSummary } from '../shared/api';
+import { BOT_LEVEL_LABEL } from '../shared/bots';
 import { ownWorld, SCENARIOS } from '../shared/scenarios';
 import type { ScenarioId } from '../shared/types';
 
@@ -23,5 +24,11 @@ type Choice = { ck: boolean; scenario: RoomSummary['scenario'] | '' };
 
 export const modeOf = (r: Choice) => MODES.find((m) => m.key === (r.ck ? 'ck' : ownWorld(r.scenario) ? r.scenario : r.scenario ? 'isles' : 'base'))!;
 export const modeName = (r: Choice) => modeOf(r).name + (modeOf(r).key === 'isles' ? ` : ${SCENARIOS[r.scenario as ScenarioId].name}` : '');
+/** « contre 3 bots moyens », ou « contre 3 bots » s'ils n'ont pas tous le même niveau. */
+export function against(r: Pick<RoomSummary, 'seats'>): string {
+  const levels = r.seats.flatMap((s) => (s.bot ? [BOT_LEVEL_LABEL[s.bot]] : []));
+  const s = levels.length > 1 ? 's' : '';
+  return `contre ${levels.length} bot${s}${levels.every((l) => l === levels[0]) ? ` ${levels[0]}${s}` : ''}`;
+}
 /** Image du mode, en attendant la vraie carte de la partie. */
 export const modeArt = (r: Choice) => `/art/modes/${r.ck ? 'ck' : r.scenario || 'base'}.webp`;

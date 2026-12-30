@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CARDS, type Card, type ResMap } from '../shared/types';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { CARDS, PLAYER_COLORS, type Card, type ResMap } from '../shared/types';
 import { artOf, label } from './skin';
 
 const PATHS: Record<string, ReactNode> = {
@@ -58,6 +58,36 @@ export function Icon({ name, size = 20 }: { name: keyof typeof PATHS | string; s
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {PATHS[name]}
     </svg>
+  );
+}
+
+/** Couleurs de joueur assez claires pour porter un dessin sombre : bleu, blanc et rose. */
+const DARK_INK = new Set([1, 2, 5]);
+/** La couleur d'un siège et l'encre qui se lit dessus. */
+export const seatInk = (color: number) => ({ '--c': PLAYER_COLORS[color], '--ink': DARK_INK.has(color) ? '#241a14' : '#fff' }) as CSSProperties;
+/** L'initiale d'un joueur, pour sa pastille. */
+export const initial = (name: string | null) => [...(name ?? '').trim()][0]?.toUpperCase() ?? '';
+
+/** Un bot : toujours cette tête de robot, à la couleur de son siège. Un joueur a une pastille ronde ou un pion. */
+export function Robot({ color, size = 24 }: { color: number; size?: number }) {
+  return (
+    <svg className="robot" width={size} height={size} viewBox="0 0 24 24" style={seatInk(color)} aria-hidden="true">
+      <path className="line" d="M12 6V3.4M2.2 12.5v4M21.8 12.5v4" />
+      <circle className="line knob" cx="12" cy="2.6" r="1.5" />
+      <rect className="head" x="4" y="6.4" width="16" height="15.6" rx="4.6" />
+      <path className="look" d="M9 12.1v1.8M15 12.1v1.8" />
+      <path className="grin" d="M9.4 18.1h5.2" />
+    </svg>
+  );
+}
+
+/** Autour d'une table : la pastille ronde d'un joueur, la tête d'un bot, ou une place libre. */
+export function Face({ seat, small }: { seat: { idx: number; name: string | null; bot: unknown; claimed: boolean }; small?: boolean }) {
+  if (seat.bot) return <Robot color={seat.idx} size={small ? 20 : 26} />;
+  return (
+    <span className={`face ${small ? 'small' : ''} ${seat.claimed ? '' : 'open'}`} style={seatInk(seat.idx)} aria-hidden="true">
+      {seat.claimed && !small && initial(seat.name)}
+    </span>
   );
 }
 

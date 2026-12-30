@@ -243,19 +243,20 @@ select.input {
   border-radius: var(--r-md); border: 1.5px solid var(--border-strong); background: var(--raised);
 }
 .segmented button span { font-size: 14.5px; color: var(--text-2); }
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.modes button, .maps button { display: flex; padding: 0; text-align: left; cursor: pointer; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--border-strong); overflow: hidden; }
-.modes button { flex-direction: column; padding-bottom: 10px; }
-.modes img { width: calc(100% - 3px); margin: 1.5px 1.5px 8px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12.5px 12.5px 0 0; }
-.modes strong { font-family: var(--display); font-size: 17px; font-weight: 600; line-height: 1.2; }
-.modes :is(strong, span, small) { padding-inline: 11px; }
-.modes span, .maps span span { font-size: 14px; line-height: 1.3; color: var(--text-2); }
+.modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.modes button { display: flex; flex-direction: column; padding: 0 0 9px; text-align: left; cursor: pointer; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--border-strong); overflow: hidden; }
+.modes img { width: calc(100% - 3px); margin: 1.5px 1.5px 8px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 12.5px 12.5px 0 0; }
+.modes strong { font-family: var(--display); font-size: 16px; font-weight: 600; line-height: 1.2; }
+.modes :is(strong, small) { padding-inline: 11px; }
 .modes small { margin-top: auto; padding-top: 5px; font-size: 14px; font-weight: 700; color: var(--text-2); }
-.modes button:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.modes button:last-child:nth-child(odd) img { aspect-ratio: 2 / 1; }
-.modes button.on, .maps button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
+.modes button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
 .modes button.on img { width: calc(100% - 6px); margin: 3px 3px 6.5px; border-radius: 11px 11px 0 0; }
-/* La météo : sept vignettes de la même côte. */
+/* La huitième case : l'aide du mode choisi. */
+.modes .help { flex-direction: row; align-items: center; justify-content: center; gap: 8px; padding: 12px; background: var(--button); box-shadow: var(--thick); }
+.modes .help strong { padding: 0; font: 800 15px/1.3 var(--sans); }
+.mode-say { display: flex; align-items: center; gap: 12px; }
+.mode-say p { flex: 1; font-size: 15px; color: var(--text-2); }
+/* La saison : la même côte, quatre fois. */
 .skies { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 /* Au hasard : les quatre saisons en bandeau, au-dessus de chacune. */
 .skies button:first-child { grid-column: 1 / -1; }
@@ -266,10 +267,53 @@ select.input {
 .skies small { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .skies button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
 .skies button.on img { width: calc(100% - 6px); margin: 3px 3px 5.9px; border-radius: 11px 11px 0 0; }
-.maps { display: grid; gap: 8px; margin-top: 6px; }
-.maps button { align-items: center; gap: 12px; padding: 8px 12px 8px 8px; }
-.maps img { flex: none; width: 88px; height: 66px; object-fit: cover; border-radius: 9px; }
-.maps span { display: block; }
+/* Deux grands choix, toujours côte à côte : solo ou à plusieurs, en direct ou en différé. */
+.pair { grid-template-columns: 1fr 1fr; }
+.pair button { padding: 11px 13px 13px; }
+.pair strong { font-family: var(--display); font-weight: 600; font-size: 19px; line-height: 1.2; }
+/* Un choix court : nombre de bots ou de joueurs, niveau, carte. */
+.picks { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.picks button { min-height: 48px; padding: 7px 4px 9px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--border-strong); cursor: pointer; line-height: 1.2; }
+.picks strong { display: block; font-size: 16px; }
+.picks .num { font-size: 20px; font-weight: 600; }
+.picks span { display: block; font-size: 14px; color: var(--text-2); }
+.picks button.on, .hues button.on { background: var(--pick-muted); box-shadow: inset 0 0 0 3px var(--pick); }
+.make { gap: 24px; }
+.make .error { margin-block: -2px; }
+.block { display: flex; flex-direction: column; gap: 12px; }
+.block h3 { font-size: 20px; }
+.block .note, .field .note { font-size: 15px; color: var(--text-2); }
+.two { display: grid; gap: 14px; }
+.levels { display: grid; gap: 8px; }
+.levels > div { display: flex; align-items: center; gap: 10px; }
+.levels .name { width: 82px; }
+/* La couleur : le pion du joueur, et son nom. */
+.hues { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.hues button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 7px; border: 0; border-radius: var(--r-md); background: transparent; cursor: pointer; font-size: 14px; font-weight: 600; }
+.hues button:hover:not(.on) { background: var(--hover); }
+.hex { position: relative; display: grid; place-items: center; flex: none; width: 34px; height: 38px; font: 600 16px/1 var(--display); color: var(--ink); }
+.hex::before, .hex::after { content: ''; position: absolute; inset: 0; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--wood); }
+.hex::after { inset: 3px; background: var(--c); }
+.hex i { position: relative; z-index: 1; font-style: normal; }
+.hex.free::before { background: var(--border-strong); }
+.hex.free::after { background: var(--surface); }
+/* La table qu'on est en train de composer. */
+.party { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 10px 4px; margin: 0; padding: 12px 8px 13px; list-style: none; border-radius: var(--r-md); background: var(--paper); }
+.party li { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; text-align: center; font-size: 14px; color: var(--text-2); line-height: 1.25; }
+.party :is(.hex, .robot) { margin-bottom: 4px; }
+.party strong { max-width: 100%; font-size: 15px; color: var(--text); }
+
+/* Autour d'une table : un joueur est un disque à son initiale, un bot une tête de robot. */
+.face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--c); color: var(--ink); box-shadow: 0 0 0 1.5px var(--ring); font: 600 14px/1 var(--display); }
+.face.small { width: 16px; height: 16px; }
+.face.open { background: transparent; border: 1.5px dashed var(--border-strong); box-shadow: none; }
+.robot { flex: none; overflow: visible; }
+.robot :is(path, circle, rect) { stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.robot .line { fill: none; stroke: var(--mark); }
+.robot .knob { fill: var(--mark); }
+.robot .head { fill: var(--c); stroke: var(--mark); stroke-width: 1.6; }
+.robot :is(.look, .grin) { fill: none; stroke: var(--ink); }
+.robot .look { stroke-width: 2.8; }
 .segmented button.on { border-color: var(--pick); box-shadow: inset 0 0 0 1px var(--pick); background: var(--pick-muted); }
 
 /* ───────── Accueil et salon ───────── */
@@ -335,8 +379,6 @@ select.input {
 .seated li { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .seated .on { font-weight: 800; }
 .seated b { font-size: 17px; }
-.seated .open { background: transparent; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
-.seated i { display: none; }
 
 /* L'action qui ouvre une table : sous le pouce sur un téléphone, en tête de liste ailleurs. */
 .make-bar { position: fixed; z-index: 5; inset: auto 0 0; padding: 30px 16px calc(16px + var(--safe-bottom)); display: flex; background: linear-gradient(transparent, var(--paper) 42%); pointer-events: none; }
@@ -390,7 +432,6 @@ select.input {
 .room-name { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
 .room-name [role=img] { display: inline-flex; color: var(--text-2); }
 .seat-dots { display: flex; gap: 5px; flex: none; }
-.seat-dots .open { background: transparent; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
 .skeleton { height: 70px; border-radius: var(--r-lg); background: var(--surface); animation: wait 1.2s ease-in-out infinite alternate; }
 @keyframes wait { to { opacity: .55; } }
 
@@ -416,9 +457,6 @@ select.input {
 .seat { display: flex; align-items: center; gap: 12px; min-height: 70px; padding: 11px 16px; flex-wrap: wrap; }
 .seat + .seat { border-top: 1px solid var(--border); }
 .seat.mine { background: var(--mine); }
-.seat-token { width: 34px; height: 38px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); display: grid; place-items: center; background: var(--wood); flex: none; }
-.seat-token::after { content: ''; width: 28px; height: 32px; clip-path: inherit; background: var(--c); }
-.seat.free .seat-token { background: var(--border-strong); }
 
 /* ───────── Partie ───────── */
 
@@ -707,7 +745,7 @@ dialog.modal.wide:has(.modes) { width: min(780px, calc(100vw - 32px)); }
 dialog.modal:focus { outline: 0; }
 .aside-back { position: fixed; z-index: 45; left: 50%; bottom: calc(76px + var(--safe-bottom)); translate: -50% 0; min-height: 52px; border-radius: 18px; }
 .game:has(.aside-back) :is(.board-note, .board-dice) { display: none; }
-.stick { position: sticky; bottom: 14px; box-shadow: 0 0 0 14px var(--surface); }
+.stick { position: sticky; z-index: 2; bottom: 14px; box-shadow: 0 0 0 14px var(--surface); }
 .btn.primary.stick:not(:disabled) { box-shadow: inset 0 -4px 0 var(--sun-deep), 0 0 0 14px var(--surface), 0 14px 0 14px var(--surface); }
 .btn.stick:disabled { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border), 0 0 0 14px var(--surface); }
 .modal-body { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
@@ -810,16 +848,12 @@ dialog.modal h2 { font-size: 24px; }
   .board-list table { background: var(--raised); border-radius: var(--r-lg); box-shadow: var(--slab); border-collapse: separate; border-spacing: 0; }
   .board-list :is(th, td):first-child { padding-left: 18px; }
   .board-list :is(th, td):last-child { padding-right: 14px; }
-  .modes { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .skies { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .skies button:first-child { grid-column: span 2; }
   .skies button:first-child img { aspect-ratio: 2.64; }
-  .modes button { grid-column: span 2; }
-  .modes button:nth-child(n + 4):nth-child(n + 4) { grid-column: span 3; }
-  .modes button:nth-child(n + 4) img { aspect-ratio: 2 / 1; }
-  .maps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .maps button { flex-direction: column; align-items: stretch; gap: 6px; }
-  .maps img { width: 100%; height: auto; aspect-ratio: 16 / 10; }
+  .mode-say .btn { display: none; }
+  .two { grid-template-columns: 240px minmax(0, 1fr); align-items: start; gap: 20px; }
+  .two.even { grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 901px) {
   .narrow-only { display: none !important; }
@@ -896,9 +930,8 @@ dialog.modal h2 { font-size: 24px; }
   .board-list thead { display: none; }
   .board-list td:nth-child(2) { width: 100%; padding-left: 12px; }
   .board-list tr:first-child td { border-top: 0; }
-  .board-list .tab { padding-inline: 7px; font-size: 14.5px; }
+  .board-list .tab { padding-inline: 5px; font-size: 14.5px; }
   .board-list .count { margin-left: 1px; }
-  .board-list small .dot { width: 12px; height: 12px; }
   .board-list .seat-dots { gap: 4px; }
   .menu { position: fixed; inset: auto 0 0; width: auto; max-height: 74dvh; border-radius: 26px 26px 0 0; padding: 10px 8px calc(12px + var(--safe-bottom)); }
   .menu-back { background: rgb(var(--shade) / .5); }
@@ -958,8 +991,6 @@ dialog.modal h2 { font-size: 24px; }
 }
 /* Très étroit : l'image de Construire cède la place aux trois boutons. */
 @media (max-width: 350px) {
-  .skies { gap: 5px; }
-  .skies span { font-size: 13px; }
   .hand-actions .btn { padding-inline: 4px; font-size: 16px; white-space: nowrap; }
   .scores { gap: 4px; padding-inline: 6px; }
   .scores span { padding-inline: 3px; gap: 3px; }
@@ -999,13 +1030,18 @@ dialog.modal h2 { font-size: 24px; }
   .entrance .logo { width: auto; height: 74px; }
   .entrance .wordmark { height: 38px !important; }
 }
-/* Lignes d'un téléphone : l'initiale dans la pastille, le nom reste lu à voix haute. */
 @media (max-width: 639px) {
+  /* Modes et saisons défilent de côté : le reste du formulaire tient sous le pouce. */
+  .modes, .skies { display: flex; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: 16px; margin-inline: -16px; padding: 1px 16px; scrollbar-width: none; }
+  .modes button { flex: 0 0 142px; scroll-snap-align: start; }
+  .modes .help { display: none; }
+  .skies button { flex: 0 0 92px; scroll-snap-align: start; }
+  .skies button:first-child img { aspect-ratio: 5 / 4; }
+  .board-list .tabs { gap: 2px; }
+  /* Lignes d'un téléphone : l'initiale dans la pastille, le nom reste lu à voix haute. */
   .game-card .where, .game-card .seated .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .game-card .seated { gap: 4px 10px; }
   .game-card .seated li { gap: 4px; }
-  .game-card .seated .dot { display: grid; place-items: center; width: 22px; height: 22px; }
-  .game-card .seated i { display: block; font: 600 14px/1 var(--display); }
 }
 @media (max-width: 900px) {
   /* Le menu de l'accueil : un seul bouton rond, deux choix. */

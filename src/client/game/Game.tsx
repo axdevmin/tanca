@@ -453,6 +453,8 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
     const t = setInterval(() => setNow(Date.now()), room.mode === 'live' ? 1000 : 15000);
     return () => clearInterval(t);
   }, [room.mode]);
+  /** En solo, rien ne presse : ni chrono, ni pause, ni discussion. */
+  const solo = room.solo;
   const live = room.mode === 'live';
   const paused = view.paused ?? null;
   const left = view.deadline - (paused ? paused.at : now);
@@ -668,7 +670,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
     setReadUpTo(lastMsg);
     localStorage.setItem(readKey, String(lastMsg));
   }, [reading, lastMsg, chatReady]);
-  const unread = readUpTo < 0 ? 0 : chat.filter((m) => m.id > readUpTo && m.seat !== meP?.seat).length;
+  const unread = solo || readUpTo < 0 ? 0 : chat.filter((m) => m.id > readUpTo && m.seat !== meP?.seat).length;
   useEffect(() => {
     // La barre du téléphone suit l'en-tête.
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -694,7 +696,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
   // Ce qu'on attend des autres, quand ce n'est pas un tour ordinaire.
   const owed = view.phase === 'ended' || !view.pending ? '' : ({ discard: 'Défausse', gold: 'Choix', respond: 'Réponse' } as Record<string, string>)[view.pending.kind];
   // Quand la consigne est posée sur le plateau, l'en-tête ne la répète pas.
-  const what = !connected ? 'Connexion perdue, on réessaie…' : paused ? 'Le chrono est arrêté.' : myCall ? (call && !boardPick?.idle ? where : status) : owed ? `${owed} ${de(names(waiting))}` : where;
+  const what = !connected ? 'Connexion perdue, on réessaie…' : paused ? (solo ? 'Les bots attendent.' : 'Le chrono est arrêté.') : myCall ? (call && !boardPick?.idle ? where : status) : owed ? `${owed} ${de(names(waiting))}` : where;
   // L'en-tête dit déjà à qui c'est : on montre le dernier vrai coup.
   const lastMove = [...view.log].reverse().find((e) => !e.text.startsWith('Au tour d'));
   const mine = myCall && !paused && view.phase !== 'ended';
@@ -713,7 +715,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
   const askBell = quiet && !tip && !belled && me !== null && !myCall && !live && view.phase !== 'ended' && pushSupport() !== 'no' && !pushOn(room.id) && !pushSettled(room.id) && room.seats.some((s) => !s.bot && s.idx !== meP!.seat);
   const closeBell = () => (localStorage.setItem('tanca.cloche', '1'), setBelled(true));
   const local = pushSupport() === 'no' && 'Notification' in window && Notification.permission === 'default';
-  const bell = me !== null && view.phase !== 'ended' && (pushSupport() !== 'no' || local);
+  const bell = me !== null && !solo && view.phase !== 'ended' && (pushSupport() !== 'no' || local);
   const told = pushOn(room.id);
   /** Réglages à deux états : le nom ne change pas, c'est l'interrupteur qui dit où on en est. */
   const looks: Switch = {
@@ -740,10 +742,11 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
       setNow(Date.now());
     },
   };
+  const sideLabel = solo ? 'Joueurs et journal' : 'Joueurs, journal et discussion';
   const player: Switch = { icon: music ? 'music' : 'musicOff', label: 'Musique', on: music, go: toggleMusic };
   const switches = [speaker, ...(sound ? [player] : []), ...(bell ? [alerts] : []), looks];
   const quick = [
-    ...(live && me !== null && view.phase !== 'ended' ? [{ icon: paused ? 'play' : 'pause', label: paused ? 'Reprendre' : 'Mettre en pause', go: togglePause }] : []),
+    ...(live && me !== null && view.phase !== 'ended' && (!solo || paused) ? [{ icon: paused ? 'play' : 'pause', label: paused ? 'Reprendre' : 'Mettre en pause', go: togglePause }] : []),
     { icon: 'stats', label: 'Statistiques', go: () => (setDetails(false), setPanel(panel === 'stats' ? null : 'stats')) },
     { icon: 'rules', label: 'Aide et règles', go: () => setModal('rules') },
     { icon: 'palette', label: 'Thème', go: () => setModal('theme') },
@@ -762,7 +765,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
           </div>
           <div className="what clip">{what}</div>
         </div>
-        {view.phase !== 'ended' && (
+        {view.phase !== 'ended' && !solo && (
           <span className={`clock ${live && !paused && left < 15000 ? 'low' : ''}`} title={live ? 'Avant le passage au joueur suivant' : 'Avant le jeu automatique'}>
             {remaining(left, live)}
           </span>
@@ -783,7 +786,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
         <button className="btn ghost icon narrow-only speaker" onClick={() => void speaker.go()} aria-pressed={speaker.on} aria-label={speaker.label}>
           <Icon name={speaker.icon} />
         </button>
-        <button ref={opener} className="btn ghost icon narrow-only" style={{ position: 'relative' }} onClick={() => show(unread ? 'chat' : 'crew')} aria-label="Joueurs, journal et discussion" aria-expanded={details}>
+        <button ref={opener} className="btn ghost icon narrow-only" style={{ position: 'relative' }} onClick={() => show(unread ? 'chat' : 'crew')} aria-label={sideLabel} aria-expanded={details}>
           <Icon name="menu" size={22} />
           {unread > 0 && <span className="badge">{unread}</span>}
         </button>
@@ -805,7 +808,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
           <div className="paused-veil">
             <div>
               <h2>Partie en pause</h2>
-              <span>Mise en pause par {view.players[paused.by].name}. Le chrono et les bots attendent.</span>
+              <span>Mise en pause par {view.players[paused.by].name}. {solo ? 'Les bots attendent.' : 'Le chrono et les bots attendent.'}</span>
               {me !== null && (
                 <button className="btn primary lg" onClick={togglePause}>
                   Reprendre la partie
@@ -1083,7 +1086,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
         </div>
       </section>
 
-      <aside className={`g-side ${details ? 'open' : ''}`} data-tab={tab} aria-label="Joueurs, journal et discussion">
+      <aside className={`g-side ${details ? 'open' : ''}`} data-tab={tab} aria-label={sideLabel}>
         <div className="side-head">
           <h2 className="grow clip">{room.name}</h2>
           <button ref={closer} className="btn ghost icon" onClick={() => setDetails(false)} aria-label="Retour au plateau">
@@ -1091,7 +1094,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
           </button>
         </div>
         <div className="tabs narrow-only" role="tablist">
-          {(['crew', 'log', 'chat'] as const).map((t) => (
+          {(solo ? (['crew', 'log'] as const) : (['crew', 'log', 'chat'] as const)).map((t) => (
             <button key={t} className={`tab ${tab === t ? 'on' : ''}`} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
               {TAB_LABEL[t]}
               {t === 'chat' && unread > 0 && <span className="badge">{unread}</span>}
@@ -1102,10 +1105,10 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
           <div className="grow">
             <h2 className="wide-only clip">{room.name}</h2>
             <span className="muted">
-              {turnText} · {turnLabel(room).replace('un tour toutes les ', '').replace(' par tour', '')} / tour · {room.vp} pts
+              {turnText} · {solo ? 'en solo' : `${turnLabel(room).replace('un tour toutes les ', '').replace(' par tour', '')} / tour`} · {room.vp} pts
             </span>
           </div>
-          <ShareButton roomId={room.id} small />
+          {!solo && <ShareButton roomId={room.id} small />}
           {myCred && <ResumeLink roomId={room.id} />}
         </div>
 
@@ -1166,7 +1169,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
           ))}
         </div>
 
-        <Feed view={view} me={me} chat={chat} say={say} tab={tab === 'chat' ? 'chat' : 'log'} setTab={setTab} unread={unread} open={details} />
+        <Feed view={view} me={me} solo={solo} chat={chat} say={say} tab={tab === 'chat' ? 'chat' : 'log'} setTab={setTab} unread={unread} open={details} />
       </aside>
 
       {crossing && modal === 'convoy' && <ConvoyDialog view={view} can={canBuild} run={run} onClose={() => setModal(null)} />}
@@ -1197,7 +1200,7 @@ export function Game({ room, payload, chat, chatReady, act: send, undo, pause, s
   );
 }
 
-/** Une autre de tes parties où c'est aussi à toi : on y passe d'un appui, sans repasser par l'accueil. */
+/** Une autre partie à plusieurs où c'est aussi à toi : on y passe d'un appui, sans repasser par l'accueil. */
 function useNextGame(here: string, idle: boolean) {
   const [next, setNext] = useState<RoomSummary | null>(null);
   useEffect(() => {
@@ -1209,7 +1212,7 @@ function useNextGame(here: string, idle: boolean) {
         listRooms()
           .then((rooms) => {
             const mine = creds.allSeats();
-            const ready = rooms.filter((r) => r && r.id !== here && mine[r.id] && r.status === 'playing' && !r.paused && r.waitingFor.includes(mine[r.id].name));
+            const ready = rooms.filter((r) => r && !r.solo && r.id !== here && mine[r.id] && r.status === 'playing' && !r.paused && r.waitingFor.includes(mine[r.id].name));
             if (live) setNext(ready.sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))[0] ?? null);
           })
           .catch(() => {}));
@@ -1311,7 +1314,7 @@ function Dice({ dice, rolling, red }: { dice: [number, number] | null; rolling: 
 type SideTab = 'crew' | 'log' | 'chat';
 const TAB_LABEL: Record<SideTab, string> = { crew: 'Joueurs', log: 'Journal', chat: 'Discussion' };
 
-function Feed({ view, me, chat, say, tab, setTab, unread, open }: { view: GameView; me: number | null; chat: ChatMessage[]; say: (t: string) => Promise<Ack>; tab: 'log' | 'chat'; setTab: (t: SideTab) => void; unread: number; open: boolean }) {
+function Feed({ view, me, solo, chat, say, tab, setTab, unread, open }: { view: GameView; me: number | null; solo: boolean; chat: ChatMessage[]; say: (t: string) => Promise<Ack>; tab: 'log' | 'chat'; setTab: (t: SideTab) => void; unread: number; open: boolean }) {
   const [text, setText] = useState('');
   const feed = useRef<HTMLDivElement>(null);
 
@@ -1329,10 +1332,12 @@ function Feed({ view, me, chat, say, tab, setTab, unread, open }: { view: GameVi
         <button className={`tab ${tab === 'log' ? 'on' : ''}`} role="tab" aria-selected={tab === 'log'} onClick={() => setTab('log')}>
           Journal
         </button>
-        <button className={`tab ${tab === 'chat' ? 'on' : ''}`} role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>
-          Discussion
-          {unread > 0 && <span className="badge">{unread}</span>}
-        </button>
+        {!solo && (
+          <button className={`tab ${tab === 'chat' ? 'on' : ''}`} role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>
+            Discussion
+            {unread > 0 && <span className="badge">{unread}</span>}
+          </button>
+        )}
       </div>
       <div className={`feed ${tab === 'log' ? 'log' : ''}`} ref={feed}>
         {tab === 'log'

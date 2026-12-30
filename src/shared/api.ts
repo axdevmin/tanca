@@ -33,12 +33,15 @@ export interface RoomSummary {
   /** Saison demandée ; au hasard, elle se découvre au départ. */
   season: SeasonChoice;
   seats: SeatInfo[];
+  /** Une seule personne contre des bots : ni chrono, ni pause, ni notification. */
+  solo: boolean;
   createdAt: number;
   updatedAt: number;
   /** Nom du joueur attendu, si la partie est en cours. */
   waitingFor: string[];
   turnNumber: number;
   paused: boolean;
+  /** Fin du délai ; null en solo, où rien ne presse. */
   deadline: number | null;
   mySeat?: number | null;
   /** Partie terminée : celle qui la suit, si quelqu'un a relancé la table, et les joueurs déjà assis. */

@@ -1,6 +1,7 @@
 // « Rejouer » : la même table et les mêmes réglages, dans un nouveau salon.
 // Les bots reviennent d'office ; chaque joueur, lui, reprend sa place quand il le décide.
 
+import { isSolo } from '../shared/table';
 import { PLAYER_COLORS } from '../shared/types';
 import type { RoomRow, SeatRow, Store } from './db';
 import { sha256 } from './security';
@@ -20,10 +21,12 @@ export function rematchName(name: string): string {
 export const rematchOf = (store: Store, room: RoomRow): RoomRow | undefined => (room.next_id ? store.getRoom(room.next_id) : undefined);
 
 export function openRematch(store: Store, old: RoomRow, id: string, ownerHash: string, now: number): RoomRow {
+  const seats = store.seats(old.id);
   store.createRoom(
-    { ...old, id, name: rematchName(old.name), owner_hash: ownerHash, created_at: now },
+    { ...old, id, name: isSolo(seats) ? old.name : rematchName(old.name), owner_hash: ownerHash, created_at: now },
     PLAYER_COLORS,
-    store.seats(old.id).map((s) => (s.bot ? { level: s.bot, name: s.name! } : null)),
+    seats.map((s) => (s.bot ? { level: s.bot, name: s.name! } : null)),
+    seats.map((s) => s.idx),
   );
   store.setNext(old.id, id);
   return store.getRoom(id)!;

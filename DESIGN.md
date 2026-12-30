@@ -43,7 +43,7 @@ L'interface est faite des mêmes objets que le plateau : boutons, cartes et pann
 
 L'accueil, l'entrée et le salon s'ouvrent sur le jeu : un plateau en grand (`Vista`, `src/client/vista.tsx`), puis une feuille de papier au bord ondulé, avec un titre et une seule action. Sur grand écran ou téléphone couché, la feuille devient une fiche posée sur l'image, à gauche.
 
-- Une seule action jaune par écran : « Jouer mon tour » quand c'est à toi, « Nouvelle partie » si tu n'as aucune partie, « Copier le lien » une fois assis au salon. Exception : au salon, tous les sièges libres portent le leur, c'est le même choix.
+- Une seule action jaune par écran : « Jouer mon tour » quand c'est à toi, « Reprendre » quand la fenêtre montre un solo, « Nouvelle partie » si tu n'as aucune partie, « Copier le lien » une fois assis au salon. Exception : au salon, tous les sièges libres portent le leur, c'est le même choix.
 - Sur l'image, rien que le logo et des boutons pleins (`.btn.paper`) : jamais de texte courant.
 - Sans partie à montrer, l'image est celle du mode à la saison choisie ; hors partie, le Classique à la saison du calendrier (`seasonOf`).
 - La barre du téléphone prend la couleur du haut de l'image.
@@ -51,15 +51,24 @@ L'accueil, l'entrée et le salon s'ouvrent sur le jeu : un plateau en grand (`Vi
 
 ## L'accueil
 
-- Dans la fenêtre, la partie la plus urgente : celle qui t'attend avec le moins de temps, sinon la première en cours. Sa grande vue est la vraie, prise sur l'appareil (`liveShots.ts`), et apparaît par-dessus l'image du mode dès qu'elle est prête.
-- Dessous, « Tes autres parties », toutes visibles d'un coup : lignes sur téléphone (carte à gauche, initiales dans les pastilles), fiches sur grand écran. Celle qui t'attend porte une étiquette jaune et passe devant.
+- Dans la fenêtre, la partie à plusieurs qui t'attend avec le moins de temps, sinon la dernière qui a bougé, solo compris. L'étiquette « À toi de jouer » est réservée aux parties à plusieurs : un solo ne fait attendre personne. Sa grande vue est la vraie, prise sur l'appareil (`liveShots.ts`), et apparaît par-dessus l'image du mode dès qu'elle est prête.
+- Dessous, tes autres parties en deux groupes, « Avec des joueurs » puis « En solo » (un groupe vide disparaît) : lignes sur téléphone (carte à gauche, initiales dans les pastilles), fiches sur grand écran. Celle qui t'attend porte une étiquette jaune et passe devant. Un solo porte le nom de son mode, dit où tu en es et contre qui, et n'a qu'une action : supprimer.
+- **Joueur ou bot, d'un coup d'œil** : un joueur est un disque à son initiale, un bot une tête de robot, une place libre un cercle en pointillé (`Face`, `Robot` dans `src/client/ui.tsx`). La forme les sépare, jamais la couleur seule, et l'ordre est toujours joueurs, places libres, bots. La même tête de robot sert à la création et au salon.
 - Sans vue de la partie : l'image du mode, jamais celle d'un autre mode.
 - « Nouvelle partie » reste sous le pouce sur téléphone, en tête de liste ailleurs. Thème et déconnexion sont dans le menu rond.
-- Les autres salons sont dans une liste, avec la vignette de leur mode.
+- « Autres parties » est une liste à onglets, avec la vignette du mode : à rejoindre, à regarder, solos des autres (au nom de leur joueur), terminées.
 
-## Le choix du mode
+## Nouvelle partie
 
-Première question de « Nouvelle partie » : une carte en image par mode (`art/modes/`, de vraies parties de bots rendues par `drawModes()` dans `scripts/illustrations.ts`), avec une phrase et le nombre de joueurs. Archipel ouvre le choix de sa carte. Viennent ensuite les sièges, le rythme, le nom ; le reste est replié sous « Réglages fins », dont la ligne de résumé dit les valeurs choisies. Les modes sont décrits dans `src/client/modes.ts`.
+Première question : **Solo** ou **À plusieurs** (`src/client/pages/NewGame.tsx`). Le reste en découle, et l'appareil retient la dernière réponse avec ses réglages : la partie suivante se lance d'un appui.
+
+- **Solo** : le mode, toi (nom et couleur), tes adversaires (combien, quel niveau), la saison. « Jouer contre 3 bots » ouvre la partie.
+- **À plusieurs** : le mode, toi, la table (joueurs, bots en plus), le rythme, la saison, puis nom et mot de passe repliés. « Créer et envoyer le lien » ouvre le salon, où tu es déjà assis.
+- La table se dessine à mesure : ton pion, les places à inviter, les bots avec leur prénom et leur niveau. Chaque bot garde le prénom de sa couleur ; il en change si un joueur le porte.
+- Un choix court tient sur une ligne (`.picks`), un choix entre deux chemins sur deux grandes touches (`.pair`). Les deux se marquent avec `--pick`.
+- Le reste est replié sous « Réglages fins », dont la ligne de résumé dit les valeurs choisies.
+
+**Le mode** se choisit sur une carte en image (`art/modes/`, de vraies parties de bots rendues par `drawModes()` dans `scripts/illustrations.ts`), avec le nombre de bots ou de joueurs ; sa phrase est dessous. Archipel ouvre le choix de sa carte. Sur téléphone, modes et saisons défilent de côté, et le choix en cours est amené sous les yeux à l'ouverture. Les modes sont décrits dans `src/client/modes.ts`. L'administration d'un salon reprend les mêmes champs (`RoomForm.tsx`), avec les sièges un par un.
 
 ## L'aide de chaque mode
 
@@ -185,7 +194,7 @@ Sur téléphone, le plateau passe d'abord : en-tête et points sur deux lignes f
 
 Le gagnant d'abord (« Tu as gagné ! »), une poignée de confettis à sa couleur, puis le classement avec ce qui a rapporté les points de chacun. « Regarder le plateau » laisse l'île visible.
 
-« Rejouer » est l'action principale, toujours visible même si la liste défile. Il ouvre un nouveau salon, « Nom (2) » : les bots y sont déjà, les autres joueurs y sont invités (fin de partie, bandeau jaune de l'accueil, notification) et la partie ne démarre que quand tous ont repris leur place.
+« Rejouer » est l'action principale, toujours visible même si la liste défile. Il ouvre un nouveau salon, « Nom (2) » : les bots y sont déjà, les autres joueurs y sont invités (fin de partie, bandeau jaune de l'accueil, notification) et la partie ne démarre que quand tous ont repris leur place. Un solo garde son nom et repart aussitôt.
 
 ## Sons
 

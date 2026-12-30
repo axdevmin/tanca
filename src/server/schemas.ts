@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ownWorld, SCENARIOS } from '../shared/scenarios';
 import { seasonNow, SEASONS } from '../shared/seasons';
-import type { Action, ScenarioId } from '../shared/types';
+import { PLAYER_COLORS, type Action, type ScenarioId } from '../shared/types';
 
 const res = z.enum(['wood', 'brick', 'sheep', 'wheat', 'ore']);
 const qty = z.number().int().min(0).max(19);
@@ -81,7 +81,9 @@ type Missing = Exclude<Action['type'], z.infer<typeof actionUnion>['type']>;
 export const allActionsCovered: [Missing] extends [never] ? true : Missing = true;
 
 const seatKind = z.enum(['human', 'easy', 'medium', 'hard']);
+const color = z.number().int().min(0).max(PLAYER_COLORS.length - 1);
 const roomName = z.string().trim().min(1).max(40);
+const playerName = z.string().trim().min(1).max(20);
 const roomPassword = z.string().min(3).max(100);
 /** Absent : inchangé ; null : le salon devient ouvert. */
 const newPassword = roomPassword.nullable().optional();
@@ -104,6 +106,7 @@ const settings = {
 
 interface Combo {
   kinds: string[];
+  colors: number[];
   mode: 'live' | 'async';
   turnSeconds: number;
   dice: 'dice' | 'deck';
@@ -114,6 +117,7 @@ interface Combo {
 /** Réglages incompatibles entre eux ; null si tout va bien. */
 function comboError(r: Combo): string | null {
   if (!r.kinds.includes('human')) return 'Il faut au moins un joueur humain.';
+  if (new Set(r.colors).size !== r.colors.length) return 'Deux sièges ont la même couleur.';
   if (r.scenario && r.kinds.length > 4) return `${ownWorld(r.scenario) ? SCENARIOS[r.scenario].name : 'L’Archipel'} se joue à 4 au plus.`;
   if (r.ck && (r.kinds.length > 4 || r.scenario || r.dice !== 'dice')) return 'Cités et Remparts se joue à 4 au plus, aux dés, sans Archipel.';
   if (r.board === 'small' && (r.kinds.length > 4 || r.scenario || r.ck)) return 'La Partie éclair se joue à 4 au plus, en mode Classique.';
@@ -126,12 +130,19 @@ export const createRoomSchema = z
     ...settings,
     /** Absent : salon ouvert à tous ceux qui ont accès au site. */
     password: roomPassword.optional(),
-    /** Un élément par siège : humain ou niveau de bot. */
-    seats: z.array(seatKind).min(2).max(6),
+    /** Un élément par siège : sa couleur, et humain ou niveau de bot. Un onglet ouvert avant le choix des couleurs n'envoie que le second. */
+    seats: z
+      .array(z.union([seatKind, z.object({ color, kind: seatKind })]))
+      .min(2)
+      .max(6)
+      .transform((l) => l.map((s, i) => (typeof s === 'string' ? { color: i, kind: s } : s))),
+    /** Celui qui crée la partie s'y assoit aussitôt. */
+    me: z.object({ name: playerName, color }).optional(),
   })
   .superRefine((r, ctx) => {
-    const message = comboError({ ...r, kinds: r.seats });
+    const message = comboError({ ...r, kinds: r.seats.map((s) => s.kind), colors: r.seats.map((s) => s.color) });
     if (message) ctx.addIssue({ code: 'custom', message });
+    if (r.me && !r.seats.some((s) => s.color === r.me!.color && s.kind === 'human')) ctx.addIssue({ code: 'custom', message: 'Ta couleur n’est pas à cette table.' });
   });
 
 /** Avant le départ, tout se règle ; `from` est l'ancien numéro du siège, null pour un nouveau. */
@@ -139,10 +150,14 @@ export const editWaitingSchema = z
   .object({
     ...settings,
     newPassword,
-    seats: z.array(z.object({ from: z.number().int().min(0).max(5).nullable(), kind: seatKind })).min(2).max(6),
+    seats: z
+      .array(z.object({ from: color.nullable(), color: color.optional(), kind: seatKind }))
+      .min(2)
+      .max(6)
+      .transform((l) => l.map((s, i) => ({ ...s, color: s.color ?? i }))),
   })
   .superRefine((r, ctx) => {
-    const message = comboError({ ...r, kinds: r.seats.map((x) => x.kind) });
+    const message = comboError({ ...r, kinds: r.seats.map((x) => x.kind), colors: r.seats.map((x) => x.color) });
     if (message) ctx.addIssue({ code: 'custom', message });
     const from = r.seats.flatMap((x) => (x.from === null ? [] : [x.from]));
     if (new Set(from).size !== from.length) ctx.addIssue({ code: 'custom', message: 'Siège en double.' });
@@ -151,7 +166,7 @@ export const editWaitingSchema = z
 /** Partie lancée : seuls le nom, le mot de passe et le temps par tour changent. */
 export const editPlayingSchema = z.object({ name: roomName, newPassword, turnSeconds });
 
-export const claimSchema = z.object({ name: z.string().trim().min(1).max(20) });
+export const claimSchema = z.object({ name: playerName });
 export const passwordSchema = z.object({ password: z.string().min(1).max(200) });
 
 export const pushSubSchema = z.object({
