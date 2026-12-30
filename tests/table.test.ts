@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Store } from '../src/server/db';
 import { openRematch } from '../src/server/rematch';
 import { createRoomSchema, editWaitingSchema } from '../src/server/schemas';
-import { botNames, isSolo, placesFor } from '../src/shared/table';
+import { botNames, isSolo, placesFor, trimSeats } from '../src/shared/table';
 import { PLAYER_COLORS } from '../src/shared/types';
 
 const human = { bot: null };
@@ -32,6 +32,17 @@ describe('la table', () => {
     expect(botNames([0, 1, 4], ['Axel'])).toEqual(['Ada', 'Basile', 'Élise']);
     expect(botNames([0, 1], ['ada '])).toEqual(['Capucine', 'Basile']);
     expect(botNames([0, 1, 2, 3, 4], ['Félix'])).toEqual(['Ada', 'Basile', 'Capucine', 'Dorian', 'Élise']);
+  });
+
+  it('en passant à moins de places, garde les joueurs assis, puis les bots', () => {
+    const free = (color: number) => ({ color, kind: 'human' as const });
+    const lou = { color: 5, kind: 'human' as const, player: 'Lou' };
+    const robot = { color: 4, kind: 'easy' as const };
+    const six = [free(0), free(1), free(2), free(3), robot, lou];
+    expect(trimSeats(six, 4).map((s) => s.color)).toEqual([0, 1, 4, 5]);
+    expect(trimSeats(six, 6)).toEqual(six);
+    // Un joueur dont on a donné la place à un bot n'est plus assis.
+    expect(trimSeats([{ ...lou, kind: 'easy' as const }, { ...lou, color: 1 }], 1).map((s) => s.color)).toEqual([1]);
   });
 });
 

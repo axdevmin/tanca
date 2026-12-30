@@ -264,7 +264,7 @@ function notifyTurn(roomId: string, prev: GameState | null, next: GameState) {
 }
 
 // ───────────────────────── Bots et délais ─────────────────────────
-// Un minuteur par salon : soit le prochain coup d'un bot, soit l'échéance du tour. En solo, pas d'échéance : on joue quand on veut.
+// Un minuteur par salon : soit le prochain coup d'un bot, soit l'échéance du tour. En solo, le joueur n'a pas d'échéance : il joue quand il veut.
 
 const timers = new Map<string, NodeJS.Timeout>();
 const botTurnCount = new Map<string, { turn: number; n: number }>();
@@ -309,7 +309,8 @@ function schedule(roomId: string) {
     wait = 1000;
   }
   if (wait !== null) timers.set(roomId, setTimeout(() => runBot(roomId), wait));
-  else if (!solo(roomId)) timers.set(roomId, setTimeout(() => expire(roomId), Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1)));
+  // L'échéance reste le filet d'un solo où l'on attendrait un bot sans coup à jouer.
+  else if (!solo(roomId) || !humansDue(roomId, s)) timers.set(roomId, setTimeout(() => expire(roomId), Math.min(Math.max(0, s.deadline - Date.now()) + 100, 2 ** 31 - 1)));
 }
 
 /** L'automate joue pour ceux qu'on attend. S'il échoue, cette partie attend une heure ; les autres n'en savent rien. */

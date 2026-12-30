@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { RoomSummary } from '../../shared/api';
 import { api, creds, navigate, owners } from '../api';
+import { trimSeats } from '../../shared/table';
 import { modeName } from '../modes';
 import { Modal } from '../ui';
 import { FineFields, maxSeats, ModeField, PaceField, rulesBody, rulesOf, SeasonField, SeatsField, seatsOf, TurnTimeSelect, turnSecondsOf } from './RoomForm';
@@ -21,7 +22,7 @@ export function AdminRoom({ room, onClose, removing = false }: { room: RoomSumma
   const allowed = owner || !!password;
   const waiting = room.status === 'waiting';
   const set = (p: Partial<typeof v>) => setV({ ...v, ...p });
-  const seats = all.slice(0, maxSeats(v));
+  const seats = trimSeats(all, maxSeats(v));
   // Joueurs assis dont le siège disparaît ou passe à un bot.
   const evicted = waiting ? room.seats.filter((s) => s.claimed && !s.bot && !seats.some((x) => x.from === s.idx && x.kind === 'human')).map((s) => s.name) : [];
 

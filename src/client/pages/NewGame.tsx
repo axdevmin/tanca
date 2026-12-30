@@ -104,7 +104,8 @@ export function NewGame({ onClose }: { onClose: () => void }) {
         password: (!solo && pw) || undefined,
         seats: places,
         me: { name: me, color: d.color },
-        ...rulesBody(v, places.length),
+        // Le rythme ne se choisit pas en solo : celui de la dernière partie à plusieurs n'a rien à y faire.
+        ...rulesBody(solo ? { ...v, mode: 'async' } : v, places.length),
       });
       creds.setAccess(r.id, r.access);
       creds.setSeat(r.id, { seat: r.seat, token: r.token, name: me });

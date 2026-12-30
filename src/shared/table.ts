@@ -29,3 +29,10 @@ export function botNames(colors: readonly number[], players: readonly string[]):
   const spare = BOT_NAMES.filter((n) => !usual.includes(n) && !players.some((p) => same(n, p)));
   return usual.map((n) => n ?? spare.shift()!);
 }
+
+/** Réduit la table à `max` places sans déranger l'ordre : les places libres partent d'abord, puis les bots, et les joueurs assis en dernier. */
+export function trimSeats<T extends { kind: SeatKind; player?: string }>(seats: T[], max: number): T[] {
+  const rank = (s: T) => (s.player && s.kind === 'human' ? 0 : s.kind === 'human' ? 2 : 1);
+  const kept = new Set([...seats].sort((a, b) => rank(a) - rank(b)).slice(0, max));
+  return seats.filter((s) => kept.has(s));
+}
